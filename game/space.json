@@ -1,0 +1,8 @@
+{
+  "description": "A Haryana-themed cozy delivery game set in a small village, inspired by a tiny-planet courier game.",
+  "entry": "index.html",
+  "name": "Haryana Delivery Game",
+  "platformVersion": 15,
+  "runtime": "static",
+  "slug": "haryana-delivery-game"
+}

@@ -1,0 +1,509 @@
+{
+ "anchors": {
+  "_contract": "Layout owns coordinates. Quests reference anchor ids only. Each anchor needs: pos, facing, interact_radius_m=4.2, vehicle_parking (cycle/scooter/tractor bay clear of NPC collider), beacon_clearance (pin visible from 40m).",
+  "canal_bridge": {
+   "npc": null,
+   "role": "route chokepoint: tractor/scooter crossing, buffalo hazard"
+  },
+  "chaupal": {
+   "also": "sarpanch nearby for Q6, kabaddi arena edge",
+   "name": "Tau Ramphal",
+   "npc": "tau"
+  },
+  "dadi_home": {
+   "name": "Dadi Phoolwati",
+   "npc": "dadi"
+  },
+  "dhaba": {
+   "also": "scooter parking",
+   "name": "Raju Dhaba Wala",
+   "npc": "raju"
+  },
+  "pond_bank": {
+   "item": "master_pagdi",
+   "note": "item must sit on the bank the dialogue names; current pagdiPos (-15.6,4.1) is not at the pond - fix placement or dialogue",
+   "npc": null
+  },
+  "school": {
+   "name": "Master Ji",
+   "npc": "master"
+  },
+  "temple": {
+   "name": "Pandit Ji",
+   "npc": "pandit"
+  },
+  "tractor_field": {
+   "also": "tractor parking, mustard field edge",
+   "name": "Baljeet (Tractor Wala)",
+   "npc": "baljeet"
+  },
+  "tubewell": {
+   "name": "Kaka Jai Singh",
+   "npc": "kisan"
+  },
+  "workshop": {
+   "name": "Mistri Suresh",
+   "npc": "mistri"
+  },
+  "yadro_shop": {
+   "npc": null,
+   "role": "theme anchor / daak ghar / spawn + quest board"
+  }
+ },
+ "campaign_quests": [
+  {
+   "carry": "Lassi da bada glass",
+   "carry_route_m": 45,
+   "dropoff": "tau@chaupal",
+   "fragile": true,
+   "id": "q1_lassi",
+   "intended_mode": "run",
+   "n": 1,
+   "pickup": "dadi@dadi_home",
+   "title": "Tau ke liye lassi",
+   "unlocks_minigame": "sprint"
+  },
+  {
+   "carry": "Garam rotis",
+   "carry_route_m": 95,
+   "dropoff": "baljeet@tractor_field",
+   "fragile": true,
+   "id": "q2_rotis",
+   "intended_mode": "cycle",
+   "n": 2,
+   "pickup": "raju@dhaba",
+   "title": "Baljeet ke garam rotis",
+   "unlocks": "tractor_permission",
+   "unlocks_minigame": "kite"
+  },
+  {
+   "carry": "Sahi wala tiffin",
+   "carry_route_m": 130,
+   "choice_at_pickup": true,
+   "dropoff": "kisan@tubewell",
+   "fragile": true,
+   "id": "q3_tiffin",
+   "intended_mode": "cycle",
+   "n": 3,
+   "pickup": "raju@dhaba",
+   "title": "Uljhe hue tiffin (paheli)",
+   "unlocks": "scooter_key",
+   "unlocks_minigame": "stack"
+  },
+  {
+   "carry": "Naya nut-bolt set",
+   "carry_route_m": 160,
+   "dropoff": "kisan@tubewell",
+   "fragile": false,
+   "id": "q4_bolt",
+   "intended_mode": "scooter_road",
+   "n": 4,
+   "note": "first scooter leg: road is fast, field shortcut is not - route choice is the gameplay",
+   "pickup": "mistri@workshop",
+   "title": "Tractor ka nut-bolt",
+   "unlocks_minigame": "bucket"
+  },
+  {
+   "carry": "Tau ka sandesha",
+   "carry_route_m": null,
+   "dropoff": "guddu@wandering",
+   "fragile": false,
+   "id": "q5_guddu",
+   "intended_mode": "scooter_road",
+   "n": 5,
+   "note": "moving target: beacon must NOT pinpoint Guddu (current targetPos returns his live pos). Show search-zone ring + clue landmarks (peepal/pond/chaupal), beacon appears inside 25m. Stars on find time.",
+   "par_s_fixed": 75,
+   "pickup": "tau@chaupal",
+   "search_radius_m": 90,
+   "title": "Guddu ko dhoondho",
+   "unlocks_minigame": "kabaddi"
+  },
+  {
+   "carry": "Shaadi ka nyota",
+   "carry_route_m": 180,
+   "dropoff": "sarpanch@chaupal",
+   "fragile": true,
+   "id": "q6_nyota",
+   "intended_mode": "scooter_road",
+   "n": 6,
+   "note": "longest fragile leg: scooter speed vs stability, tractor is safe-but-slow alternative - both can 3-star via mode-specific par? NO: par is fixed to intended mode, tractor earns 2 stars safely. Player chooses risk.",
+   "pickup": "pandit@temple",
+   "title": "Shaadi ka nyota",
+   "unlocks": "pagdi_laam_wrap (existing doneQuest===5)"
+  },
+  {
+   "carry": "Master ji ki pagdi",
+   "carry_route_m": 120,
+   "dropoff": "master@school",
+   "fragile": true,
+   "id": "q7_pagdi",
+   "intended_mode": "cycle",
+   "n": 7,
+   "note": "finale approach on cycle through school gali; then festival minigame + results",
+   "pickup": "item@pond_bank",
+   "title": "Master ji ki khoyi pagdi"
+  }
+ ],
+ "date": "2026-12-14",
+ "integration_contract": {
+  "layout_supplies": [
+   "anchor positions + parking bays",
+   "navmesh/A* route_m per leg (runtime)",
+   "surface per route segment (road/packed/field/mud/water) for scooter/tractor caps"
+  ],
+  "npc_supplies": [
+   "npc ids dadi/tau/raju/baljeet/mistri/kisan/pandit/sarpanch/master/guddu",
+   "two-shot dialogue framing per exchange",
+   "idle/talk anims; Guddu wander bounds = search zone"
+  ],
+  "quest_engine_events": [
+   "quest_offered",
+   "pickup_dialogue_closed(timer_start)",
+   "delivered(stars,elapsed,stability)",
+   "spilled(leg_reset)",
+   "minigame_unlocked/won",
+   "unlock_granted(id)"
+  ],
+  "save_state": [
+   "questIdx/stepIdx",
+   "questStars[]",
+   "challengesWon",
+   "unlock flags",
+   "flowersGot",
+   "score/rupees/combo",
+   "vehicle parked positions"
+  ],
+  "vehicles_supplies": [
+   "cycle/scooter/tractor top+accel+brake as speeds_mps",
+   "mount radius 4.2m matching interact",
+   "stability drain hooks: speed, bump kind, surface"
+  ]
+ },
+ "known_bugs_to_fix": [
+  "par floor 18s + Euclidean distance (see par_formula.replaces)",
+  "unlocked colours defined twice with different sets (line ~4659 vs ~4771); second definition locks the equipped mustard kurta/indigo pagdi on the title screen",
+  "pagdi item position does not match pond dialogue",
+  "Guddu beacon pinpoints a search target",
+  "festival ladoo spawns at baraat mover, possibly far from player",
+  "minigame invite fires 1.6s after delivery while next quest beacon already active - queue invite until player is idle/not in dialogue, and never while carrying",
+  "spill during Q3 choice quest must reset _choiceDone or the paheli is skipped on retry"
+ ],
+ "minigames": [
+  {
+   "check": "320m at cycle effective 7.0 = 46s + 5 ring approaches; 65s is a real but fair limit. Current: 83m in 65s on foot - trivial, and it gates the cycle you need to enjoy it. Rings must force bridge + gali + field-edge surfaces.",
+   "goal": "5 checkpoint rings",
+   "id": "sprint",
+   "intended_mode": "cycle",
+   "name": "Cycle Sprint",
+   "reward": {
+    "score": "300 + 6*seconds_left",
+    "stars": 1,
+    "unlock": "own cycle + hara pagdi wrap"
+   },
+   "route_m": 320,
+   "time_s": 65,
+   "unlock_after_quest": 1
+  },
+  {
+   "check": "Current spawns up to 38m away, 6 catches in 45s = luck. Spawn next kite 25-45m from player, drift 1.6 m/s, catch radius 3.0m; 60s at run/cycle mix.",
+   "goal": "catch 6 kites",
+   "id": "kite",
+   "name": "Patang Pakdo",
+   "reward": {
+    "score": "340 + 5*seconds_left",
+    "stars": 1,
+    "unlock": "neela kurta"
+   },
+   "spawn_radius_m": 45,
+   "time_s": 60,
+   "unlock_after_quest": 2
+  },
+  {
+   "check": "No travel; pure timing, zone shrinks 0.17 -> 0.093. Keep as-is; it is the rest beat between rides.",
+   "goal": "timing needle, 8 bundles, 3 wobbles = fail",
+   "id": "stack",
+   "name": "Gathri Bandho",
+   "reward": {
+    "score": 260,
+    "stars": 1,
+    "unlock": "safed kurta"
+   },
+   "time_s": null,
+   "unlock_after_quest": 3
+  },
+  {
+   "check": "Current route 17m in 75s. 85m at capped 2.8 effective ~2.4 = 35s of balancing; 75s allows 2-3 spill recoveries.",
+   "goal": "pond -> chaupal balancing water",
+   "id": "bucket",
+   "name": "Balti Sambhalo",
+   "reward": {
+    "score": "360 - 45*spills + 3*seconds_left",
+    "stars": 1,
+    "unlock": "baingani kurta"
+   },
+   "route_m": 85,
+   "speed_cap_mps": 2.8,
+   "spills_allowed": 4,
+   "time_s": 75,
+   "unlock_after_quest": 4
+  },
+  {
+   "arena_m": "14 x 11 at chaupal",
+   "check": "Balanced as-is; defenders must not path through chaupal props. Tag teleport + 2.2s invuln (existing) is fair.",
+   "defender_speed_mps": "2.55-3.15 vs run 3.6",
+   "goal": "5 tokens, 4 defenders, 3 lives",
+   "id": "kabaddi",
+   "name": "Kabaddi Dodge",
+   "reward": {
+    "score": "380 + 5*seconds_left",
+    "stars": 1,
+    "unlock": "safed pagdi wrap"
+   },
+   "time_s": 45,
+   "unlock_after_quest": 5
+  },
+  {
+   "check": "Spawn around the PLAYER/baraat within 18m, not wherever the baraat mover is (current spawnMithai can strand ladoos across the map). Timeout still shows results (existing) - keep.",
+   "goal": "catch 12 ladoo",
+   "id": "festival",
+   "name": "Shaadi ki Baraat (finale)",
+   "reward": {
+    "score": "50 per ladoo",
+    "then": "results screen"
+   },
+   "spawn_radius_m": 18,
+   "time_s": 80,
+   "unlock_after_quest": 7
+  }
+ ],
+ "notes": "Route metres are NAVMESH/A* route lengths, never Euclidean and never hard-coded par seconds. Layout specialist places anchors; runtime recomputes par from actual route at pickup (see par_formula). target_route_m is the placement budget layout must hit within tolerance, or par/stars rescale automatically.",
+ "par_formula": {
+  "handling_covers": "mount/dismount, final approach inside 4.2m interact radius, one wrong turn",
+  "handling_s": 6,
+  "par_s": "route_m / effective_speed[intended_mode] + handling_s",
+  "relaxed_mode": {
+   "par_multiplier": 1.6,
+   "stability_drain_multiplier": 0.5,
+   "stars_unchanged": true
+  },
+  "replaces": "parTime = max(18, dist/3.4 + 10) - the 18s floor vs 2-6s actual carries made 3 stars free; Euclidean dist also ignores canal/bridge detours",
+  "stars": {
+   "1": "delivered at all - NO hard fail on timeout, ever",
+   "2": "elapsed <= 1.45 * par_s (fragile stability <45 caps at 2, existing rule)",
+   "3": "elapsed <= par_s AND (not fragile OR stability >= 45)"
+  },
+  "timer_pauses": [
+   "dialogue open",
+   "pause menu",
+   "minigame active",
+   "spill recovery toast"
+  ],
+  "timer_starts": "when pickup dialogue closes (existing deliveryStart at stepIdx==1), not when quest is offered - reading is never punished"
+ },
+ "pehchaan_ranks": {
+  "max_stars": "7 quests x3 + 5 minigames x1 = 26",
+  "note": "Mela Hero lowered 24 -> 22: at 24 it demanded near-perfection (24/26); 22 = strong run with a few 2-stars.",
+  "thresholds": {
+   "0": "Naya Courier",
+   "11": "Pakka Daakiya",
+   "17": "Gaon ka Star",
+   "2": "Pehchana Chehra",
+   "22": "Mela Hero",
+   "6": "Apna Daakiya"
+  }
+ },
+ "proof_quest": {
+  "budget_s": 180,
+  "dialogue_budget": {
+   "exchanges": 6,
+   "lines_each": "2-3 (trim current 3-line scripts for proof)",
+   "seconds_each": 7
+  },
+  "fail_states": "None hard. Spill -> return to pickup NPC, leg timer resets, stars for that leg cap at 2. Timeout -> 1 star, quest still completes.",
+  "id": "proof_01_teen_daak",
+  "legs": [
+   {
+    "approach_route_m": 15,
+    "carry": "Lassi da bada glass",
+    "carry_route_m": 45,
+    "dropoff_anchor": "chaupal",
+    "dropoff_npc": "tau",
+    "fragile": true,
+    "from_anchor": "yadro_shop",
+    "hazards": [
+     "one buffalo crossing the gali mid-leg, bell/wait or detour"
+    ],
+    "id": "proof_lassi",
+    "intended_mode": "run",
+    "pickup_anchor": "dadi_home",
+    "pickup_npc": "dadi",
+    "teaches": "beacon, E-talk two-shot, fragile stability (sprint spills), star timer"
+   },
+   {
+    "approach_mode": "run",
+    "approach_route_m": 30,
+    "carry": "Garam rotis (kapde mein)",
+    "carry_route_m": 95,
+    "dropoff_anchor": "tractor_field",
+    "dropoff_npc": "baljeet",
+    "fragile": true,
+    "hazards": [
+     "bridge crest bump - stability hit if taken flat-out"
+    ],
+    "id": "proof_rotis",
+    "intended_mode": "cycle",
+    "pickup_anchor": "dhaba",
+    "pickup_npc": "raju",
+    "teaches": "mount/dismount, cycle lean/braking, canal bridge crossing at speed",
+    "vehicle": {
+     "loaner": true,
+     "note": "Raju lends his cycle for this leg; owning it is the Cycle Sprint unlock. Mount prompt must appear within the 4.2m interact radius.",
+     "spawn_anchor": "dhaba",
+     "type": "cycle"
+    }
+   },
+   {
+    "approach_route_m": 0,
+    "carry": "Trolley bhar ke anaaj + nut-bolt set",
+    "carry_route_m": 120,
+    "choice_minigame": {
+     "at": "dropoff",
+     "budget_s": 15,
+     "note": "Mistri's 3 nut-bolt sets, pick by clue (existing Q3 choice UI reused) - wrong pick costs combo only, retry in place",
+     "type": "tiffin_paheli"
+    },
+    "dropoff_anchor": "workshop",
+    "dropoff_npc": "mistri",
+    "fragile": false,
+    "hazards": [
+     "mud shortcut caps scooter/cycle, tractor wades; one tight gali turn"
+    ],
+    "heavy": true,
+    "id": "proof_bolt_trolley",
+    "intended_mode": "tractor",
+    "pickup_anchor": "tractor_field",
+    "pickup_npc": "baljeet",
+    "teaches": "tractor weight, reverse, ford/field shortcut vs road, choice paheli",
+    "vehicle": {
+     "note": "heavy load: on foot/cycle this leg is allowed but slow and stability-capped; tractor spool-up, suspension, braking and cornering are the showpiece (Ratin 22:12)",
+     "permission": "Baljeet grants it in dialogue - first tractor drive is earned, not free-roam",
+     "spawn_anchor": "tractor_field",
+     "type": "tractor"
+    }
+   }
+  ],
+  "purpose": "One completable-in-3-minutes chain teaching the whole loop: walk+fragile -> cycle -> tractor-heavy, dialogue two-shot each end, one choice minigame, stars + unlock at the end. This is the P0 approval quest; full campaign below is gated on it feeling right.",
+  "title": "Teen Daak (proof slice)",
+  "unlock_on_complete": [
+   "cycle_sprint_minigame",
+   "quest_board_at_yadro_shop",
+   "pagdi_hara_wrap"
+  ]
+ },
+ "schema": "ram-ram-daakiya/quests@1",
+ "scoring": {
+  "combo": "x1..x5, +1 per delivery/flower/minigame win, 12s window, reset on bump/spill/wrong choice (existing)",
+  "delivery_base": 150,
+  "flowers": {
+   "each": "+50 score (x combo), +5 rupees",
+   "total": 26,
+   "unlocks_at": [
+    5,
+    12,
+    20,
+    26
+   ]
+  },
+  "fragile_bonus": "round(stability) if fragile",
+  "pickup": 40,
+  "rupees": "40 + 25 * stars",
+  "time_bonus": "max(0, round((1.45*par_s - elapsed) * 4))"
+ },
+ "speeds_mps": {
+  "cycle": {
+   "accel": 2.9,
+   "brake": 8.5,
+   "effective": 7.0,
+   "top": 9.5
+  },
+  "cycle_gear": {
+   "effective": 7.8,
+   "top": 10.5,
+   "unlock": "12 stars (existing cycleTier=2 + bell)"
+  },
+  "jog": {
+   "effective": 2.5,
+   "top": 2.8
+  },
+  "run": {
+   "effective": 3.0,
+   "note": "default intended on-foot pace; effective = top x ~0.83 for accel/turns/colliders",
+   "top": 3.6
+  },
+  "scooter_road": {
+   "accel": 7.0,
+   "brake": 11.0,
+   "effective": 10.0,
+   "top": 13.5
+  },
+  "scooter_soft": {
+   "effective": 6.0,
+   "note": "field/mud/water cap; mud also caps non-tractor at 4.5",
+   "top": 8.5
+  },
+  "sprint": {
+   "effective": 4.6,
+   "note": "fragile cargo drains stability above 5 m/s (existing 5.5/s); sprint is a risk choice, never required for 3 stars",
+   "top": 5.6
+  },
+  "tractor": {
+   "accel": 1.55,
+   "brake": 3.4,
+   "effective": 5.0,
+   "note": "heavy: slow spool, uphill x0.72, wades ford at 2.0, fragile drain x0.25 - the safe heavy hauler, not the fast one",
+   "top": 7.2
+  },
+  "walk": {
+   "effective": 1.5,
+   "source": "index.html human speeds",
+   "top": 1.7
+  }
+ },
+ "unlock_graph": {
+  "flowers_5_12_20": [
+   "hara wrap / neela kurta / safed wrap (dedupe vs minigame rewards - same colour from two sources must toast once)"
+  ],
+  "note": "Scooter and tractor are currently free from minute one (nearestVehicle), which deletes the progression Ratin asked for. Gate by permission flags above; free-roam after campaign unlocks all.",
+  "proof_complete_or_q1": [
+   "sprint minigame"
+  ],
+  "q2_complete": [
+   "tractor permission",
+   "kite minigame"
+  ],
+  "q3_complete": [
+   "scooter key (dhaba parking)",
+   "stack minigame"
+  ],
+  "q4_complete": [
+   "bucket minigame"
+  ],
+  "q5_complete": [
+   "kabaddi minigame"
+  ],
+  "q6_complete": [
+   "laal pagdi wrap"
+  ],
+  "sprint_win": [
+   "own cycle (anywhere summon)",
+   "hara pagdi wrap"
+  ],
+  "stars_12": [
+   "gear cycle 10.5 m/s + bell (bell scatters buffalo - hazard counterplay)"
+  ],
+  "start": [
+   "run/sprint",
+   "3 kurta + 3 pagdi colours"
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+# Build/audit output from the Muse space runtime
+.space-build/
+.space-build-cloudflare/
+.space-build-cvm/
+.harness/
+audits/
+# Third-party downloads and reference captures stay out of the repo
+free-assets/
+messenger-reference/
+# Blender backups / temp
+*.blend1
+*.blend@
+__pycache__/
+.DS_Store

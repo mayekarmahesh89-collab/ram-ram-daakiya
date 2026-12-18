@@ -1,0 +1,73 @@
+{
+  "gate0_transport_spike": {
+    "file": "gate0_spike.glb",
+    "sha256": "3e2d53d03c9d57c981c4e9310f0cfedabc3f85c5570e8aef5ebf66678aab6f55",
+    "bytes": 24228,
+    "purpose": "dummy/blockout transport proof only - not final asset quality",
+    "blender": "not on PATH in build VM 2026-12-12; reinstall/pin 4.0.2 pending",
+    "fallback": "procedural volumetric blockout in scene, never cutout"
+  },
+  "assets": {
+    "chr_courier_m": {
+      "route": "Blender GLB skinned (pending)",
+      "height_m": 1.62,
+      "head_m": 0.27,
+      "hips_x_m": 0.098,
+      "hip_y_m": 0.86,
+      "thigh_m": 0.41,
+      "shin_m": 0.38,
+      "ankle_m": 0.07,
+      "scene_status": "procedural volumetric blockout/fallback"
+    },
+    "veh_tractor": {
+      "route": "hybrid GLB body + code wheels (pending GLB body)",
+      "dims_m": [
+        3.72,
+        1.92,
+        2.45
+      ],
+      "wheelbase_m": 2.18,
+      "rear_R_m": 0.72,
+      "front_R_m": 0.43,
+      "kingpin_track_m": 1.28,
+      "seat_m": 1.36,
+      "grips_m": 1.72,
+      "pedals_m": 0.55,
+      "scene_status": "procedural volumetric fallback"
+    },
+    "bld_house_tiled_01": {
+      "route": "parametric code kit",
+      "dims_m": [
+        6.4,
+        5.2
+      ],
+      "wall_m": 0.23,
+      "plinth_m": 0.45,
+      "door_m": [
+        0.9,
+        1.8
+      ],
+      "eave_m": 2.9,
+      "ridge_m": 4.35
+    },
+    "env_tree_neem_01": {
+      "route": "procedural solid",
+      "height_m": 9.0,
+      "canopy_m": [
+        7.0,
+        6.6
+      ],
+      "canopy_bottom_min_m": 3.4
+    },
+    "env_road_main_01": {
+      "route": "procedural station table, mesh=physics",
+      "paved_m": 8.0,
+      "shoulder_m": 0.7,
+      "formation_m": 9.4,
+      "crown_m": 0.035,
+      "bump_m": 0.08
+    }
+  },
+  "legacy": "LEGACY-CUTOUT - not true-3D; rollback ?assets=legacy",
+  "p0_route": "?scene=p0-proof&assets=3d"
+}
