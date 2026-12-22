@@ -1,3 +1,4 @@
+import { TrafficEngineVoices, type TrafficSource } from './trafficAudio.ts'; // Drive32 w28
 // Procedural WebAudio engine/vehicle sound. No assets, no AudioContext
 // until resume() is called from a user gesture (autoplay policy + Ratin
 // should never get blasted on page load). Master gain is deliberately
@@ -8,15 +9,28 @@
 // load (rev blip at standstill, harder bark under load). RPM is smoothed
 // with a per-vehicle time constant — tractor/truck spool lazily, scooter
 // snaps. Cycle has NO engine: chain noise + wind only.
-import { SPECS, type VehicleId } from '../sim/vehicles';
+import { SPECS, type VehicleId } from '../sim/vehicles.ts';
+import {
+  DEFAULT_AUDIO_SETTINGS, mergeAudioSettings, type AudioSettings,
+} from './audioSettings.ts'; // Drive28 B58 (L9 B4)
+import {
+  HANDPUMPS, VillageSoundscape, spatialize, type Listener,
+} from './soundscape.ts'; // Drive28 B58 placed village ambience
+import { ANIMAL_VOICES, animalRenderMix } from './animalVoices.ts'; // Drive30 w03; Drive54 w07 mix
+import { footstepSpec, varyStep, animalStepSpec, distanceLowpassHz,
+  voicePitchMul, AUDIBLE_FLOOR, newStepBudget, stepBudgetTry,
+  type StepBudget } from './stepAudio.ts'; // Drive37 X09; Drive43 voicePitchMul wired; Drive49 w09 budget
 
 interface Profile {
-  idleRpm: number;
-  maxRpm: number;
+  // Drive24 W17: idle/redline derived from sim SPECS (were duplicated
+  // here and guaranteed to drift); dead `gears` field deleted.
   /** Oscillator fundamental = rpm/60 * firing (cylinders/2 for 4-stroke). */
   firing: number;
-  gears: number; // 1 = CVT / direct (no pitch steps)
   wave: OscillatorType;
+  /** Drive24 W17: 2nd/3rd partial gains. Idle fundamentals of the
+   *  tractor/auto/truck (16-30 Hz) are below laptop-speaker rolloff;
+   *  harmonics carry the pitch in the 60-400 Hz band that reproduces. */
+  harm: [number, number];
   subWave: OscillatorType;
   subRatio: number; // sub oscillator freq / fundamental
   subGain: number;
@@ -30,17 +44,15 @@ interface Profile {
 }
 
 const PROFILES: Record<VehicleId, Profile> = {
-  // Petrol 4-cyl: mid growl, 5 gears, classic dual-tone horn.
+  // Petrol 4-cyl: mid growl, 6 gears (sim SPECS), classic dual-tone horn.
   pickup: {
-    idleRpm: 800, maxRpm: 5200, firing: 2, gears: 5,
-    wave: 'sawtooth', subWave: 'square', subRatio: 0.5, subGain: 0.35,
+    firing: 2, wave: 'sawtooth', harm: [0.45, 0.22], subWave: 'square', subRatio: 0.5, subGain: 0.35,
     filterIdle: 500, filterMax: 2600, engineGain: 0.5, noiseGain: 0.1,
     putter: 0.08, spoolS: 0.03, hornHz: [440, 554], // drive9 spool .09->.03: smeared gear pitch-drop
   },
   // No engine at all — profile values unused except horn (bell).
   cycle: {
-    idleRpm: 0, maxRpm: 1, firing: 1, gears: 1,
-    wave: 'sine', subWave: 'sine', subRatio: 1, subGain: 0,
+    firing: 1, wave: 'sine', harm: [0, 0], subWave: 'sine', subRatio: 1, subGain: 0,
     filterIdle: 400, filterMax: 400, engineGain: 0, noiseGain: 0,
     putter: 0, spoolS: 0.1, hornHz: [2093, 2093],
   },
@@ -48,46 +60,549 @@ const PROFILES: Record<VehicleId, Profile> = {
   // muffled filter that barely opens. Direct drive feel, no gear steps
   // pronounced enough to hear over the putter.
   tractor: {
-    idleRpm: 650, maxRpm: 2200, firing: 2, gears: 1,
-    wave: 'sawtooth', subWave: 'sine', subRatio: 0.5, subGain: 0.7,
-    filterIdle: 260, filterMax: 750, engineGain: 0.65, noiseGain: 0.06,
-    putter: 0.55, spoolS: 0.22, hornHz: [330, 415],
+    firing: 2, wave: 'sawtooth', harm: [0.7, 0.45], subWave: 'sine', subRatio: 0.5, subGain: 0.35, // Drive24 sub .7->.35: 11Hz inaudible, was pumping compressor
+    filterIdle: 260, filterMax: 750, engineGain: 0.65, noiseGain: 0.11, // Drive32 v04: open stack was quietest exhaust (.06 < truck .12)
+    putter: 0.55, spoolS: 0.11, /* Drive24 halved: double-smoothing smear */ hornHz: [330, 415],
   },
   // CVT single: revs jump with throttle and hang there, buzzy square,
   // bright filter. No gear steps — that IS the scooter sound.
   scooter: {
-    idleRpm: 1400, maxRpm: 7500, firing: 1, gears: 1,
-    wave: 'square', subWave: 'sawtooth', subRatio: 2, subGain: 0.18,
+    firing: 1, wave: 'square', harm: [0.25, 0.4], subWave: 'sawtooth', subRatio: 2, subGain: 0.18,
     filterIdle: 700, filterMax: 3400, engineGain: 0.34, noiseGain: 0.08,
-    putter: 0.22, spoolS: 0.11, hornHz: [660, 660],
+    putter: 0.22, spoolS: 0.04, hornHz: [660, 660], // Drive34: was .11 = tractor-lazy, contradicting 'scooter snaps' above; CVT sim rpm already lags (rate 6/3)
   },
   // Auto-rickshaw single-cylinder: nasal putter, strong chug, mid filter.
   auto: {
-    idleRpm: 950, maxRpm: 4600, firing: 1, gears: 3,
-    wave: 'sawtooth', subWave: 'square', subRatio: 0.5, subGain: 0.3,
+    firing: 1, wave: 'sawtooth', harm: [0.55, 0.35], subWave: 'square', subRatio: 0.5, subGain: 0.3,
     filterIdle: 450, filterMax: 1800, engineGain: 0.46, noiseGain: 0.09,
-    putter: 0.5, spoolS: 0.14, hornHz: [554, 554],
+    putter: 0.5, spoolS: 0.07, /* Drive24 halved (see tractor) */ hornHz: [554, 554],
   },
-  // Big diesel: lowest idle, 6 gears, deep sub, slow spool, air-horn lows.
+  // Big diesel: lowest idle, 5 gears (sim SPECS), deep sub, slow spool, air-horn lows.
   truck: {
-    idleRpm: 600, maxRpm: 2600, firing: 3, gears: 6,
-    wave: 'sawtooth', subWave: 'sine', subRatio: 0.5, subGain: 0.8,
+    firing: 3, wave: 'sawtooth', harm: [0.65, 0.4], subWave: 'sine', subRatio: 0.5, subGain: 0.35, // Drive24 sub .8->.35 (see tractor)
     filterIdle: 240, filterMax: 950, engineGain: 0.6, noiseGain: 0.12,
-    putter: 0.18, spoolS: 0.2, hornHz: [370, 440],
+    putter: 0.18, spoolS: 0.1, /* Drive24 halved (see tractor) */ hornHz: [370, 440],
   },
 };
 
 const MASTER_GAIN = 0.18;
+
+/** Drive57 w08 engine render mix. Profile engineGain is documented
+ *  as the PEAK before master, but the old render stacked the
+ *  fundamental at unity ON TOP of sub+harm gains: stack sums
+ *  1.83 (scooter) .. 2.50 (tractor), so full-load engine peaked
+ *  at 0.62..1.63 pre-master — 5.3..8.0 dB over plan, tractor/
+ *  truck/pickup/auto all >1.0. Behind MASTER_GAIN 0.18 that is
+ *  -10.7..-14.8 dBFS into a -18 dB / 8:1 compressor: the engine
+ *  alone held the limiter in gain reduction continuously, so
+ *  every crisp transient sharing the bus/master (screech onset,
+ *  shift clunk, footstep heel, suspension thock) was squashed
+ *  and pumped on the 0.25 s release. Same defect class as the
+ *  Drive54 animal / Drive56 screech-tone mixes, on the loudest
+ *  continuous voice. Partials are now normalised to sum 1 with
+ *  their ratios preserved exactly (fund:sub:h2:h3 =
+ *  1:subGain:harm[0]:harm[1]); putter AM peaks at 1 (base
+ *  1-depth + depth), so the stack peak bound is engineLevel
+ *  itself, max engineGain (x1.1 kickdown blip). Timbre/ratio
+ *  unchanged; engine sits at its planned level and transients
+ *  stop fighting the limiter — screech/footstep/clunk gain
+ *  5-8 dB of relative crispness against the engine. */
+export function engineRenderMix(kind: VehicleId | null):
+    { fund: number; sub: number; harm: [number, number];
+      stack: number; peak: number } {
+  const p = kind ? PROFILES[kind] : null;
+  if (!p) return { fund: 0, sub: 0, harm: [0, 0], stack: 0, peak: 0 };
+  const stack = 1 + p.subGain + p.harm[0] + p.harm[1];
+  return { fund: 1 / stack, sub: p.subGain / stack,
+    harm: [p.harm[0] / stack, p.harm[1] / stack],
+    stack, peak: p.engineGain };
+}
 const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
+// Drive36 w10: tyre-roar weight per gaadi (chunky diesel tyres
+// roar, scooter tyre whispers); pickup anchor 1 = Drive24 level.
+const TYRE_GAIN: Record<VehicleId, number> = {
+  pickup: 1, cycle: 0, tractor: 1.35, scooter: 0.55, auto: 0.8, truck: 1.45,
+};
+
+/** Drive36 w10 engine load sign. throttle<0 is BOTH service brake
+ *  (forward) and reverse demand; |throttle| (Drive32 v04b) made
+ *  hard forward braking bark at full load, open the filter and
+ *  kill overrun. Forward brake = near-zero load, reverse/standstill
+ *  reverse demand = lug. loadExtra (grade soot) only under power. */
+export function engineLoad(throttle: number, signedKmh: number,
+    loadExtra = 0): number {
+  const thr = isFinite(throttle) ? throttle : 0;
+  const kmh = isFinite(signedKmh) ? signedKmh : 0;
+  const extra = clamp01(isFinite(loadExtra) ? loadExtra : 0);
+  if (thr > 0) return clamp01(thr + extra);
+  if (thr < 0 && kmh < -0.5) return clamp01(-thr * 0.85 + extra);
+  if (thr < 0 && Math.abs(kmh) <= 0.5) return clamp01(-thr * 0.7);
+  return clamp01(-thr * 0.1); // forward braking: engine-braking hint only
+}
+
+/** Drive42 w17 stall voice scale. sim/stall.ts has always emitted
+ *  rpmScale "1 normal, sputter sag, 0 stalled (audio/HUD)" and
+ *  .25 while cranking, but nothing consumed it: a drowned engine
+ *  kept idling, and holding W while stalled gave full-load bark
+ *  (engineLoad reads raw throttle) at idle pitch. rpm scales the
+ *  rpmFrac (pitch sag toward idle); gain scales engine+exhaust
+ *  level, floored at .3 while cranking so the starter churn is
+ *  audible, exactly 0 stalled. NaN/absent = no info = running. */
+export function stallVoiceScale(rpmScale = 1):
+    { rpm: number; gain: number } {
+  const s = clamp01(isFinite(rpmScale) ? rpmScale : 1);
+  return { rpm: s, gain: s === 0 ? 0 : Math.max(0.3, s) };
+}
+
+/** Drive51 w07 stall-event one-shots. sim/stall.ts has emitted
+ *  edge events since B25 with the contract `audio.onEvents(...)`,
+ *  but main consumed only rpmScale (Drive42 w17): sputter/stalled/
+ *  crank/restarted at least bend the continuous engine voice,
+ *  while bogged/stuck/recovered/pedal-bog (rpmScale 1) were
+ *  text-prompt-only — the gaadi sank into the nahar in silence.
+ *  One plan per StallEvent; gains pre-master, under crash/shove.
+ *  Engine events on the cycle (no engine) and any event on foot
+ *  are misroutes and stay silent. Crank pulses span the sim's
+ *  CRANK_S .8 s so starter churn ends when `restarted` fires. */
+export interface StallEventPlan {
+  gain: number; hz: number; to: number; dur: number;
+  pulses: number; pulseGap: number;
+  noiseHz: number; noiseGain: number;
+}
+export function stallEventPlan(event: string,
+    kind: VehicleId | null): StallEventPlan | null {
+  if (!kind) return null;
+  const heavy = kind === 'tractor' || kind === 'truck';
+  const light = kind === 'scooter' || kind === 'auto';
+  const f = heavy ? 0.78 : light ? 1.3 : 1;      // pitch by mass
+  const g = heavy ? 1.15 : light ? 0.85 : 1;     // level by mass
+  const P = (gain: number, hz: number, to: number, dur: number,
+      pulses: number, pulseGap: number, noiseHz: number,
+      noiseGain: number): StallEventPlan => ({
+    gain: gain * g, hz: hz * f, to: to * f, dur, pulses, pulseGap,
+    noiseHz, noiseGain: noiseGain * g });
+  switch (event) {
+    case 'sputter':  // intake drowning: three coughs, pitch sagging
+      return kind === 'cycle' ? null
+        : P(0.13, 150, 78, 0.13, 3, 0.16, 700, 0.08);
+    case 'stalled':  // final cough + die (rpmScale then holds 0)
+      return kind === 'cycle' ? null
+        : P(0.19, 118, 44, 0.34, 2, 0.22, 520, 0.10);
+    case 'crank':    // starter churn across CRANK_S
+      return kind === 'cycle' ? null
+        : P(0.11, 96, 88, 0.14, 5, 0.16, 1500, 0.05);
+    case 'restarted': // catch flare as rpmScale returns to 1
+      return kind === 'cycle' ? null
+        : P(0.15, 170, 430, 0.30, 1, 0, 900, 0.06);
+    case 'bogged':   // mud suck as sinkage takes the wheels
+      return P(0.16, 74, 40, 0.30, 1, 0, 380, 0.12);
+    case 'stuck':    // belly-grounded thud, heaviest of the set
+      return P(0.21, 58, 32, 0.42, 1, 0, 300, 0.13);
+    case 'recovered': // soft release, deliberately not a jingle
+      return P(0.07, 230, 350, 0.22, 1, 0, 800, 0.04);
+    case 'pedal-bog': // cycle only: chain/mud squelch, no engine
+      return kind === 'cycle'
+        ? { gain: 0.10, hz: 0, to: 0, dur: 0.26, pulses: 2,
+            pulseGap: 0.18, noiseHz: 950, noiseGain: 0.11 }
+        : null;
+    default: return null;
+  }
+}
+
+/** Drive36 w10 ambience exposure: masking is engine presence +
+ *  load + speed, not speed alone. Parked idling tractor no longer
+ *  gets on-foot ambience; cycle at 32 keeps village audible. */
+export function ambienceExposure(kind: VehicleId | null,
+    kmh: number, load: number): number {
+  if (!kind) return 1;
+  const k = Math.abs(isFinite(kmh) ? kmh : 0);
+  const l = clamp01(isFinite(load) ? load : 0);
+  if (kind === 'cycle') return Math.max(0.35, 1 - k / 70);
+  return Math.max(0.1, Math.min(0.75,
+    0.75 - 0.55 * clamp01(k / 55) - 0.2 * l));
+}
+
+/** Drive36 w10 wet splash voice plan: level = max per-tyre spray
+ *  (sim water.ts, already speed/submergence scaled). Band noise
+ *  brightens with road speed; silent dry. */
+export function wetVoiceParams(level: number, kmh: number):
+    { gain: number; hz: number } {
+  const l = clamp01(isFinite(level) ? level : 0);
+  const k = Math.abs(isFinite(kmh) ? kmh : 0);
+  return { gain: 0.17 * Math.pow(l, 1.2), hz: 900 + Math.min(1800, k * 32) };
+}
+
+/** Drive16 skid/screech gate recalibrated .45 -> .12. The .45 gate
+ *  was sized for the pre-drive12 inflated slipMag; main.ts now sends
+ *  calibrated levels (normal corner/full-lock/launch ~0, S-brake
+ *  ~.59, Shift brake/drift ~1, launch chirp ~.3), so .45 was a
+ *  second threshold eating real events (hard-brake howl arrived at
+ *  .34 audible). .12 is onset shaping only: mild slides (beta
+ *  ~6deg) fade in faintly, calibrated events pass near full. */
+export const SKID_GATE = 0.12;
+export function skidAudibleLevel(level: number): number {
+  const l = clamp01(isFinite(level) ? level : 0);
+  if (l <= SKID_GATE) return 0;
+  // Smoothstep rescale: quiet onset just past the gate, full at 1.
+  const t = (l - SKID_GATE) / (1 - SKID_GATE);
+  return t * t * (3 - 2 * t);
+}
+
+/** Drive36 w10 tyre voice plan. CONTRACT CHANGE: level is raw slip
+ *  (main no longer pre-multiplies muffle — that plus SKID_GATE
+ *  smoothstep made dirt 21% / grass ~0.3% of tarmac gain, not
+ *  45%/18%). Surface gain applied ONCE here: tarmac 1, dirt .64,
+ *  grass .47, with pitch/Q drop. Pitch/gain also ride road speed
+ *  (anchors exact at 50 km/h: 1660 Hz/Q4.8/gain.48 at full slip);
+ *  16 km/h howl sits lower/quieter than 110 km/h drift. */
+export function skidVoiceParams(level: number, muffle = 1, kmh = 50):
+    { gain: number; hz: number; q: number; toneGain: number;
+      crunchGain: number } {
+  const l = clamp01(isFinite(level) ? level : 0);
+  const m = clamp01(isFinite(muffle) ? muffle : 1);
+  const k = Math.abs(isFinite(kmh) ? kmh : 50);
+  const speedHz = Math.max(0.82, Math.min(1.3, 0.75 + k * 0.005));
+  const speedGain = Math.max(0.9, Math.min(1.15, 0.85 + k * 0.003));
+  // Drive43: loose surfaces lose the howl, not just volume. Below
+  // muffle .5 (dirt .45, grass .18) noise gain falls extra and the
+  // tonal stick-slip layer (below) crossfades out entirely; the
+  // energy returns as crunchGain (gravel spray band + rumble feed
+  // in main), so a dirt drift crunches instead of quietly howling.
+  const loose = m < 0.5 ? 0.55 + 0.9 * m : 1;
+  const gain = Math.pow(l, 1.35) * 0.48 * (0.35 + 0.65 * m) * loose
+    * speedGain;
+  const toneMix = Math.max(0, Math.min(1, (m - 0.5) / 0.35));
+  return {
+    gain,
+    hz: (680 + l * 980) * (0.55 + 0.45 * m) * speedHz,
+    q: (1.6 + l * 3.2) * (0.45 + 0.55 * m),
+    // Drive43 stick-slip tonal partials at hz / hz*2.02 under the
+    // noise breath: peak 0.38x noise gain on tarmac (render mix
+    // below enforces it), 0 on dirt/grass.
+    toneGain: gain * 0.38 * toneMix * toneMix,
+    crunchGain: Math.pow(l, 1.2) * 0.14 * (1 - m),
+  };
+}
+
+/** Drive56 w02 screech tone render mix. The plan above promises
+ *  a tonal peak of 0.38x the noise gain, but the old render
+ *  stacked it unnormalised: partial gains 1 + 0.45 through a
+ *  tone gain whose flutter LFO added a further +-30% of
+ *  toneGain at full slip, so the tone actually peaked at
+ *  1.45 * 1.3 = 1.885x toneGain (0.72x noise gain, 0.344
+ *  pre-master at full tarmac slip, noise+tone bound 0.824
+ *  into the limiter). The flutter depth also ignored the ABS
+ *  judder factor, so judder ducked the base but not the
+ *  flutter riding on it. This mix keeps the partial ratio
+ *  (1 : 0.45) and the flutter depth ratio (0.3 x level of
+ *  base, so the trough ratio is unchanged) but normalises
+ *  both, making the rendered tone peak exactly
+ *  toneGain x judder at every level. */
+export function skidToneRenderMix(toneGain: number, level: number,
+    judder = 1): { base: number; flutterDepth: number;
+      partials: readonly [number, number] } {
+  const tone = isFinite(toneGain) ? Math.max(0, toneGain) : 0;
+  const l = clamp01(isFinite(level) ? level : 0);
+  const j = clamp01(isFinite(judder) ? judder : 1);
+  const depthRatio = 0.3 * l;
+  const base = tone * j / (1 + depthRatio);
+  return { base, flutterDepth: base * depthRatio,
+    partials: [1 / 1.45, 0.45 / 1.45] };
+}
+
+/** Drive43 per-vehicle locked-wheel longitudinal slip (Drive42 w02
+ *  measured rear long-slip at handbrake lock). The old hb/brake
+ *  ramps were pickup-calibrated: tractor lock .41 never cleared
+ *  SKID_GATE (silent), scooter barely. Normalising by the locked
+ *  value makes a locked axle the same audible event on every
+ *  gaadi. Cycle value is an estimate (no w02 measurement). */
+export const LOCK_SLIP: Record<VehicleId, number> = {
+  pickup: 0.75, cycle: 0.60, tractor: 0.41, scooter: 0.51,
+  auto: 0.59, truck: 0.64,
+};
+const ramp01 = (x: number, a: number, b: number): number =>
+  Math.max(0, Math.min(1, (x - a) / (b - a)));
+
+/** Drive43 handbrake-lock screech term 0..0.70 from rear long-slip,
+ *  per-vehicle normalised (see LOCK_SLIP). Locked axle = 0.70 on
+ *  every gaadi (audible ~0.74); onset at 60% of locked slip. */
+export function handbrakeTerm(kind: VehicleId, rearLongSlip: number): number {
+  if (!isFinite(rearLongSlip)) return 0;
+  return ramp01(rearLongSlip / LOCK_SLIP[kind], 0.60, 0.98) * 0.70;
+}
+
+/** Drive43 service-brake lock term from longitudinal slip, not
+ *  combined utilisation (tractor/auto/truck hard stops never
+ *  reached the old util>.68 gate and were silent). Pedal gate
+ *  separates a real stop from launch/corner long-slip; speed gate
+ *  keeps a standstill pedal press silent. Cap 0.75. */
+export function brakeLockTerm(kind: VehicleId, maxLongSlip: number,
+    brakePedal: number, speedMs: number): number {
+  if (!isFinite(maxLongSlip) || !(brakePedal > 0.3)
+      || !(Math.abs(speedMs) > 1.5)) return 0;
+  return ramp01(maxLongSlip / LOCK_SLIP[kind], 0.60, 0.98) * 0.75
+    * ramp01(brakePedal, 0.3, 0.6);
+}
+
+/** Drive43 brake pad/drum voice plan: light-pedal low-speed squeal
+ *  (the village-speed brake sound), drums groan lower than discs,
+ *  cycle rim-brake highest. Heat/warn raise gain+pitch so fade is
+ *  heard before the pedal goes long. abs = |absPulse| 0..1 for
+ *  judder depth. Gain capped 0.045 pre-master. */
+export function brakeVoiceParams(kind: VehicleId | null, pedal: number,
+    kmh: number, warn01 = 0, heat = 0, absPulse = 0):
+    { gain: number; hz: number; abs: number } {
+  const baseHz: Record<VehicleId, number> = { pickup: 3200, cycle: 3400,
+    tractor: 1500, scooter: 3000, auto: 1600, truck: 1800 };
+  if (!kind || !isFinite(pedal) || pedal <= 0.12)
+    return { gain: 0, hz: kind ? baseHz[kind] : 3000, abs: 0 };
+  const k = Math.abs(isFinite(kmh) ? kmh : 0);
+  const warn = clamp01(isFinite(warn01) ? warn01 : 0);
+  const ht = clamp01(isFinite(heat) ? heat : 0);
+  // Squeal window: light-mid pedal, rolling but not highway. A hard
+  // stop is lock screech + ABS, not pad squeal; warn reopens it.
+  const pedalWin = ramp01(pedal, 0.12, 0.25)
+    * (1 - 0.75 * ramp01(pedal, 0.6, 0.9) * (1 - warn));
+  const speedWin = ramp01(k, 2, 6) * (1 - ramp01(k, 28, 45));
+  const gain = Math.min(0.045, 0.028 * pedalWin * speedWin
+    * (0.55 + 0.45 * ht) * (1 + warn));
+  return { gain, hz: baseHz[kind] * (1 + 0.18 * warn),
+    abs: clamp01(Math.abs(isFinite(absPulse) ? absPulse : 0)) };
+}
+
+/** Drive47 w10b render gain for the brake squeal sine. update()
+ *  used gain*(1-0.6*abs) + abs*0.012 unconditionally, but abs
+ *  passes through even when the squeal window makes gain 0
+ *  (highway >=45 km/h, crawl <=2 km/h): a hard ABS stop then
+ *  rendered a constant 0.012 sine at baseHz (3200 Hz pickup)
+ *  that the window exists to silence, and at 40 km/h/pedal 0.9
+ *  it rendered 0.0102 against a plan gain of 0.00113 (9.0x).
+ *  ABS judder must AM the squeal, not create it (absThump +
+ *  skid judder are the hard-stop ABS cues). Scale the additive
+ *  term by clamp01(gain/0.012): bit-identical to the old render
+ *  wherever gain >= 0.012 (the in-window squeal, e.g. 0.0154 at
+ *  pedal 0.35/15 km/h), exactly 0 when gain is 0, and the
+ *  additive term never exceeds gain, so render <= 1.4*gain. */
+export function brakeRenderGain(gain: number, abs: number): number {
+  const g = isFinite(gain) ? Math.max(0, gain) : 0;
+  const a = clamp01(Math.abs(isFinite(abs) ? abs : 0));
+  return g * (1 - 0.6 * a) + a * 0.012 * clamp01(g / 0.012);
+}
+
+/** Drive34 launch-chirp plan (see body). */
+export function launchChirp(longSlip: number, gear: number,
+    kmh: number, throttle: number): number {
+  // Drive34: keyed on LONGITUDINAL slip (wheelLongSlip = |fx|/capX),
+  // not combined friction-ellipse utilisation. Util saturates in
+  // ordinary gear-1/CVT cornering (probe: cycle@20 util .87,
+  // scooter@25 .77, long slip .01/.15), so the old util term howled
+  // through tight corners under throttle; straight pickup launch
+  // long slip .74 = util .74, so the real chirp is unchanged.
+  // Capped .7: a chirp, not a burnout howl. NaN-safe.
+  if (!(throttle > 0) || gear !== 1 || !(kmh < 28)
+      || !isFinite(longSlip)) return 0;
+  return Math.max(0, Math.min(1, (longSlip - .62) / .33)) * .7;
+}
+
+/** Drive32 w18 reverse-gear whine plan. readout.kmh is unsigned
+ *  (Math.abs in vehicles.ts), so reverse was inaudible-by-design:
+ *  main now passes SIGNED kmh to update() (every existing use
+ *  already Math.abs-es it). Geared fleet only: cycle has no
+ *  gearbox, scooter CVT has no reverse whine. Gain stays well
+ *  under idle engine level; pitch rides reverse speed. */
+export function reverseWhine(signedKmh: number, kind: VehicleId | null):
+    { gain: number; hz: number } {
+  if (!kind || kind === 'cycle' || kind === 'scooter'
+      || !isFinite(signedKmh) || signedKmh > -1.5)
+    return { gain: 0, hz: 520 };
+  const rev = clamp01((-signedKmh - 1.5) / 14);
+  return { gain: 0.055 * Math.pow(rev, 0.8),
+           hz: Math.min(1250, 520 + -signedKmh * 48) };
+}
+
+/** Drive32 w18 hold-to-honk cap: a stuck key / lost keyup must
+ *  never drone forever. Release is scheduled at start; hornStop
+ *  (main polls the KeyH key set every frame) normally beats it. */
+export const HORN_HOLD_CAP_S = 2.5;
+
+/** Drive32 w18 horn voice plan: dual-tone square softened by a
+ *  detuned chorus partial per tone (the single square pair read
+ *  harsh/kettle at 0.11 a side). Peak per tone 0.09+0.04 stays
+ *  near the old 0.11; cycle stays a struck bell, no sustain. */
+export function hornTonePlan(kind: VehicleId):
+    { bell: boolean; tones: { hz: number; gain: number; detuneCents: number }[] } {
+  const [a, b] = PROFILES[kind].hornHz;
+  if (kind === 'cycle')
+    return { bell: true, tones: [{ hz: a, gain: 0.22, detuneCents: 0 }] };
+  const tones = [];
+  for (const hz of [a, b]) {
+    tones.push({ hz, gain: 0.09, detuneCents: 0 });
+    tones.push({ hz, gain: 0.04, detuneCents: 7 });
+  }
+  return { bell: false, tones };
+}
+
+/** Drive46 w10 horn-back peak budget. One answering gaadi is dual
+ *  square tones at vol each, so its peak is 2*vol (0.20 close).
+ *  main rolls p=0.4 for every driver traffic within 30 m (max 4)
+ *  with delays 0.35-1.05 s over a 0.34 s envelope, so answers can
+ *  overlap: unbounded, four close answers peak 0.80 pre-master,
+ *  3.1x the player's own horn peak (2*(0.09+0.04)=0.26) from
+ *  supposedly distant traffic. Cap the summed peak of overlapping
+ *  answers at one close answer (0.20): first answer unchanged,
+ *  later overlapping answers scale into the remaining budget.
+ *  overlapPeak = summed 2*vol of already-scheduled answers whose
+ *  envelopes overlap this one. Returns per-tone vol; 0 = silent. */
+export const HORN_BACK_PEAK_CAP = 0.20;
+export function hornBackVol(distM: number, overlapPeak = 0): number {
+  if (!isFinite(distM) || distM < 0) return 0;
+  const vol = 0.10 * Math.min(1, 14 / Math.max(6, distM));
+  const used = isFinite(overlapPeak) ? Math.max(0, overlapPeak) : 0;
+  return Math.max(0, Math.min(vol, (HORN_BACK_PEAK_CAP - used) / 2));
+}
+
+/** Drive44 w11 gear-shift clunk plan. A shift was pitch-dip only:
+ *  the tractor lever visibly reaches (main shiftT) and the torque
+ *  cuts, but the box itself was silent. Mechanical thock + selector
+ *  click, heaviest on tractor/truck, absent on cycle (no box) and
+ *  scooter (CVT, shiftS 0 — shifting never fires there anyway).
+ *  Kickdown (rpm rising into the shift) clicks brighter/louder
+ *  than a lift-off upshift; load firms the thock. Gain pre-master,
+ *  under the engine bark it punctuates. */
+export function shiftClunkPlan(kind: VehicleId | null,
+    kickdown: boolean, load: number):
+    { gain: number; thudHz: number; clickHz: number; decay: number }
+    | null {
+  if (!kind || kind === 'cycle' || kind === 'scooter') return null;
+  const base: Record<string, [number, number, number]> = {
+    // [gain, thudHz, clickHz]
+    pickup: [0.10, 150, 1900], auto: [0.11, 135, 1650],
+    tractor: [0.17, 95, 1150], truck: [0.16, 88, 1050],
+  };
+  const [g, thud, click] = base[kind];
+  const l = clamp01(isFinite(load) ? load : 0);
+  return {
+    gain: g * (0.7 + 0.45 * l) * (kickdown ? 1.15 : 1),
+    thudHz: thud, clickHz: click * (kickdown ? 1.18 : 1),
+    decay: kind === 'tractor' || kind === 'truck' ? 0.16 : 0.11,
+  };
+}
+
+/** Drive44 w11 suspension creak / bottom-out plan from SuspPose
+ *  hitVel (peak |wheel travel velocity|, sim/suspension.ts B32 —
+ *  computed every step, consumed by nobody: breakers, potholes and
+ *  landings were camera-thump + rumble only). Calibration anchors
+ *  from that file: flat 0, kachcha washboard @30 peak 1.10,
+ *  pothole 1.17, bund 1.27, breaker 1.56 @30 / 1.10 @50, step
+ *  face 5.38. Creak onset 0.85 keeps washboard chatter sparse
+ *  (trigger refractory does the rest); >=1.9 is bump-stop country
+ *  and thumps. Cycle/scooter forks creak lighter and higher. */
+export const SUSP_CREAK_ONSET = 0.85;
+export function suspCreakPlan(kind: VehicleId | null, hitVel: number):
+    { gain: number; hz: number; decay: number; bottom: boolean }
+    | null {
+  if (!kind || !isFinite(hitVel) || hitVel < SUSP_CREAK_ONSET)
+    return null;
+  const t = clamp01((hitVel - SUSP_CREAK_ONSET) / 1.1);
+  const light = kind === 'cycle' || kind === 'scooter';
+  const heavy = kind === 'tractor' || kind === 'truck';
+  return {
+    gain: (light ? 0.035 : heavy ? 0.075 : 0.06) * (0.35 + 0.65 * t)
+      + (hitVel >= 1.9 ? 0.07 : 0),
+    hz: (light ? 720 : heavy ? 330 : 460) * (1 + 0.25 * t),
+    decay: 0.14 + 0.12 * t,
+    bottom: hitVel >= 1.9,
+  };
+}
+
+/** Drive44 w11 suspension trigger edge: hitVel stays over onset
+ *  for ~10 frames per breaker (suspension.ts B32 note), so fire
+ *  on the upward crossing only, with a refractory so washboard
+ *  cannot machine-gun but the rear axle (~0.34 s behind the front
+ *  at village speed) still gets its own creak. Pure: caller owns
+ *  prevHitVel/lastAt state. */
+export function suspTrigger(prevHitVel: number, hitVel: number,
+    sinceLastS: number): boolean {
+  return isFinite(prevHitVel) && isFinite(hitVel)
+    && prevHitVel < SUSP_CREAK_ONSET && hitVel >= SUSP_CREAK_ONSET
+    && sinceLastS >= 0.3;
+}
+
+/** Drive44 w11 landing thump plan: airborne -> contact. Mirrors
+ *  main's camera thump gate (airT > .12 s) so ear and eye agree;
+ *  a crest skim under that stays silent. hitVel at touchdown
+ *  firms it when the suspension also slams. */
+export function landingPlan(kind: VehicleId | null, airS: number,
+    hitVel: number): { gain: number; thudHz: number } | null {
+  if (!kind || !isFinite(airS) || airS <= 0.12) return null;
+  const t = clamp01((airS - 0.12) / 0.45);
+  const hit = clamp01((isFinite(hitVel) ? hitVel : 0) / 2.5);
+  const mass = kind === 'tractor' || kind === 'truck' ? 1.25
+    : kind === 'cycle' || kind === 'scooter' ? 0.55 : 1;
+  return { gain: Math.min(0.3, (0.08 + 0.16 * t + 0.08 * hit) * mass),
+    thudHz: kind === 'cycle' || kind === 'scooter' ? 110 : 72 };
+}
+
+/** Drive44 w11 parcel cardboard plan. Pickup/delivery had only
+ *  the reward jingle — the box itself never sounded, though the
+ *  FSM has exact grasp-closed / released contact events (main
+ *  ignored grasp-closed entirely). Grasp = soft cardboard scuff;
+ *  release = set-down thud. Heavy lands lower/louder; fragile is
+ *  lighter with a contents rattle (rendered as a second tick). */
+export function parcelThudPlan(parcelKind: string,
+    phase: 'grasp' | 'release'):
+    { gain: number; thudHz: number; decay: number; rattle: boolean } {
+  const heavy = parcelKind === 'heavy', fragile = parcelKind === 'fragile';
+  const set = phase === 'release';
+  return {
+    gain: (set ? 0.16 : 0.07) * (heavy ? 1.35 : fragile ? 0.7 : 1),
+    thudHz: heavy ? 78 : fragile ? 130 : 102,
+    decay: set ? 0.2 : 0.12,
+    rattle: fragile,
+  };
+}
+
+/** Drive44 w11 canal-entry splash plan. setWet's continuous spray
+ *  voice fades in, so driving off the bank into the nahar had no
+ *  entry transient — the single most dramatic water moment.
+ *  Fire only on a dry->wet jump at road speed: bogged wheelspin
+ *  spray at standstill and slow ford wading stay on the
+ *  continuous voice. Re-arm requires drying below 0.10 first
+ *  (caller compares against previous level), refractory in caller. */
+export function splashEntryPlan(prevWet: number, wet: number,
+    kmh: number): { gain: number; hz: number } | null {
+  if (!isFinite(prevWet) || !isFinite(wet) || !isFinite(kmh))
+    return null;
+  if (prevWet >= 0.1 || wet <= 0.32 || Math.abs(kmh) <= 7) return null;
+  const t = clamp01((wet - 0.32) / 0.5)
+    * clamp01((Math.abs(kmh) - 7) / 25);
+  return { gain: 0.08 + 0.13 * t, hz: 1100 + 900 * t };
+}
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
+  // Drive28 B58 bus split: `master` is now the SFX bus (every existing
+  // one-shot/continuous voice already connects here, unchanged);
+  // `out` carries the calibrated MASTER_GAIN x settings.master and
+  // the music bus (stings) joins there, so SFX slider never ducks a
+  // sting and master slider/mute govern everything.
   private master: GainNode | null = null;
+  private out: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private soundscape: VillageSoundscape | null = null;
+  private settings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
+  private listener: Listener = { x: -18, z: 50, heading: 0 };
+  private dusk = 0; // day-cycle hook (0 = late afternoon today)
   private muted = false;
+  private pendingBell = false; // Drive30 w01 opening bell before first gesture
   private kind: VehicleId | null = null;
+  private trafficVoices: TrafficEngineVoices | null = null; // Drive32 w28
 
   // Persistent engine graph (built once in resume()).
   private osc: OscillatorNode | null = null;
+  private fundGain: GainNode | null = null; // Drive57 w08 normalised fundamental
+  private harmOsc: OscillatorNode[] = []; // Drive24 W17 2x/3x partials
+  private harmGain: GainNode[] = [];
   private sub: OscillatorNode | null = null;
   private subGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
@@ -106,37 +621,216 @@ export class GameAudio {
   private skidGain: GainNode | null = null;
   private skidFilter: BiquadFilterNode | null = null;
   private skidLevel = 0;
+  // Drive43 screech variety: stick-slip tonal partials + flutter,
+  // stereo pan from per-tyre slip centroid, gravel crunch band.
+  private skidPan: StereoPannerNode | null = null;
+  private skidToneOsc: OscillatorNode[] = [];
+  private skidToneGain: GainNode | null = null;
+  private skidFlutterDepth: GainNode | null = null;
+  private skidCrunchGain: GainNode | null = null;
+  // Drive43 brake pad/drum squeal + ABS judder state (setBrake).
+  private brakeOsc: OscillatorNode | null = null;
+  private brakeGain: GainNode | null = null;
+  private brakeState = { pedal: 0, absPulse: 0, warn: 0, heat: 0 };
+  private lastAbsThumpAt = -9;
   private scrapeGain: GainNode | null = null;
   private scrapeFilter: BiquadFilterNode | null = null;
+  private scrapePan: StereoPannerNode | null = null; // Drive25 W10-B
   private scrapeLevel = 0;
-  private lastCrashAt = -1;
+  private rumbleGain: GainNode | null = null;
+  private rumbleFilter: BiquadFilterNode | null = null;
+  private rumbleLevel = 0; private rumbleRough = 0;
+  private tyreLevel = 0; // Drive24 W17 tarmac-ness 0..1 for tyre roar
+  private tyreGain: GainNode | null = null;
+  private wetGain: GainNode | null = null; // Drive36 w10 splash voice
+  private wetFilter: BiquadFilterNode | null = null;
+  private wetLevel = 0; private lastKmh = 0; // w10 splash + skid speed
+  private wasShifting = false; private shiftGain = 0.45; // w10 up-dip/down-blip latch
+  private lastClunkAt = -9; // Drive44 w11 shift-clunk refractory
+  private prevHitVel = 0; private lastCreakAt = -9; // w11 susp trigger
+  private suspAirS = 0; private suspWasAir = false; // w11 landing edge
+  private lastSplashAt = -9; // w11 canal-entry refractory
+  private revOsc: OscillatorNode | null = null; // Drive32 w18 reverse whine
+  private revGain: GainNode | null = null;
+  private hornNodes: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
+  private tyreFilter: BiquadFilterNode | null = null;
+  private bus: GainNode | null = null; // Drive24 W17 ducked continuous bus
+  private appliedKind: VehicleId | null = null; // osc.type set on change only
+  private crankT = 0; private crankDur = 0.4; // Drive24 starter crank
+  private overrun = 0; // Drive24 lift-off character 0..1, decays
+  private lastCrashAt = -9;
+  private lastStallAt: Record<string, number> = {}; // Drive51 w07 per-event refractory
+  private lastAnimalAt: Record<string, number> = {}; // w03 per-voice rate limit
+  private stepBudget: StepBudget = newStepBudget(); // X09 footfall budget, Drive49 w09
+  private lastCrashS = 0; // Drive25 W10-B2: strength of last sounded crash
   private noiseBuf: AudioBuffer | null = null;
+  // Drive10 detail: ambience bed + impact duck.
+  private duckGain: GainNode | null = null;
+  private ambGain: GainNode | null = null;   // village pink-noise bed
+  private leafGain: GainNode | null = null;  // wind-in-trees band
+  private leafFilter: BiquadFilterNode | null = null;
+  private ambT = 0; private birdT = 2.5; private stepAlt = false;
 
   private rpm = 0; // smoothed
   private load = 0; // smoothed 0..1
 
   /** Call from a user gesture (click/keydown). Safe to call repeatedly. */
   async resume(): Promise<void> {
-    if (!this.ctx) this.build();
+    if (!this.ctx) { this.build(); // Million W33: hidden tab must not drone forever
+      document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else void this.ctx.resume(); }); }
     if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume();
   }
 
-  setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(muted ? 0 : MASTER_GAIN, this.ctx.currentTime, 0.03);
+  setMuted(muted: boolean): void { this.setSettings({ muted }); }
+
+  /** Drive28 B58: persisted audio settings (schema in audioSettings.ts,
+   *  shared with diary/accessibility UI). Safe before resume(): values
+   *  are stored and applied in build(). Defaults = today's mix. */
+  getSettings(): AudioSettings { return { ...this.settings }; }
+  setSettings(patch: Partial<AudioSettings>): void {
+    this.settings = mergeAudioSettings(this.settings, patch);
+    this.muted = this.settings.muted;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.out?.gain.setTargetAtTime(
+      this.muted ? 0 : MASTER_GAIN * this.settings.master, t, 0.03);
+    this.master?.gain.setTargetAtTime(this.settings.sfx, t, 0.03);
+    this.musicBus?.gain.setTargetAtTime(this.settings.music, t, 0.03);
+  }
+
+  /** Drive28 B58: listener pose for placed ambience + dusk 0..1 for
+   *  the crickets/owl layer (stub until the day cycle lands). */
+  setListener(x: number, z: number, heading: number, dusk = 0): void {
+    this.listener = { x, z, heading };
+    this.dusk = Math.max(0, Math.min(1, isFinite(dusk) ? dusk : 0));
+  }
+
+  /** Drive28 B58 dialogue voice-blip, pitched per speaker. */
+  voiceBlip(speakerName: string, lineChars = 40): void {
+    if (!this.muted) this.soundscape?.voiceBlip(speakerName, lineChars);
+  }
+
+  /** Drive28 B58 rank/unlock sting (music bus). */
+  sting(kind: 'rank' | 'unlock'): void {
+    if (!this.muted) this.soundscape?.sting(kind);
+  }
+
+  /** Drive30 w01 opening temple bell. Before the first user gesture
+   *  there is no AudioContext (autoplay policy): hold the strike and
+   *  sound it on the first update() after resume, never drop it. */
+  templeBell(): void {
+    if (this.muted) return;
+    if (this.soundscape && this.ctx?.state === 'running')
+      this.soundscape.templeBell(this.listener);
+    else this.pendingBell = true; }
+
+  /** Drive28 B58 handpump interact: squeak+splash if a pump prop
+   *  (buildings.ts positions) is within 3 m. Returns whether it fired
+   *  so the caller can say() only on a real interact. */
+  handpumpNear(x: number, z: number, heading: number): boolean {
+    if (!this.soundscape || this.muted) return false;
+    let best: { gain: number; pan: number; dist: number } | null = null;
+    for (const [px, pz] of HANDPUMPS) {
+      const s = spatialize({ x, z, heading }, px, pz, 6, 0.1);
+      if (!best || s.dist < best.dist) best = s;
+    }
+    if (!best || best.dist > 3) return false;
+    this.soundscape.handpump(Math.max(0.05, best.gain), best.pan);
+    return true;
+  }
+
+
+  /** Drive51 w07: render sim/stall.ts edge events (contract in
+   *  that file's header, unconsumed until now — see stallEventPlan).
+   *  One-shots on master like crash/footstep, so a crash duck does
+   *  not swallow the stall cough. Per-event refractory guards a
+   *  substep burst / vehicle-switch machine reset re-firing. */
+  onStallEvents(events: readonly string[],
+      kind: VehicleId | null): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    for (const ev of events) {
+      const plan = stallEventPlan(ev, kind);
+      if (!plan || t - (this.lastStallAt[ev] ?? -9) < 0.35) continue;
+      this.lastStallAt[ev] = t;
+      for (let i = 0; i < plan.pulses; i++) {
+        const at = t + i * plan.pulseGap;
+        const fade = 1 - i * 0.14; // coughs/churn decay, not stack
+        if (plan.hz > 0) {
+          const osc = ctx.createOscillator(), og = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(plan.hz, at);
+          osc.frequency.exponentialRampToValueAtTime(
+            Math.max(30, plan.to), at + plan.dur);
+          og.gain.setValueAtTime(0, at);
+          og.gain.linearRampToValueAtTime(plan.gain * fade, at + 0.015);
+          og.gain.exponentialRampToValueAtTime(0.0001, at + plan.dur);
+          osc.connect(og).connect(this.master);
+          osc.start(at); osc.stop(at + plan.dur + 0.03);
+        }
+        if (plan.noiseGain > 0 && this.noiseBuf) {
+          const src = ctx.createBufferSource();
+          src.buffer = this.noiseBuf;
+          const f = ctx.createBiquadFilter();
+          f.type = 'lowpass'; f.frequency.value = plan.noiseHz;
+          const ng = ctx.createGain();
+          ng.gain.setValueAtTime(0, at);
+          ng.gain.linearRampToValueAtTime(
+            plan.noiseGain * fade, at + 0.02);
+          ng.gain.exponentialRampToValueAtTime(0.0001, at + plan.dur);
+          src.connect(f).connect(ng).connect(this.master);
+          src.start(at, Math.random() * 1.5);
+          src.stop(at + plan.dur + 0.03);
+        }
+      }
     }
   }
 
   /**
    * Per-frame update. vehicleKind null = on foot (engine/wind fade out).
-   * throttle -1..1 (negative = brake/reverse), dt seconds.
+   * speedKmh SIGNED since Drive32 w18 (negative = reversing, feeds
+   * the reverse whine; all other uses Math.abs it). throttle -1..1
+   * (negative = brake/reverse), dt seconds. stallRpmScale is
+   * sim/stall.ts rpmScale (w17, see stallVoiceScale).
    * No-op until resume() has run.
    */
   update(vehicleKind: VehicleId | null, speedKmh: number, throttle: number, dt: number,
-         simRpmFrac = -1, shifting = false): void {
+         simRpmFrac = -1, shifting = false, loadExtra = 0,
+         stallRpmScale = 1): void {
+    // Drive32 v04 loadExtra: grade/lug soot load (sim/exhaust dark)
+    // so exhaust noise barks uphill, not only with pedal position.
+    // Drive16: seated 1-6 switch carried the old vehicle's smoothed
+    // rpm/load into the new profile (scooter redline -> tractor idled
+    // at ~1078rpm pitch 0.5s later while HUD showed 650). Reset so
+    // the new engine starts at its own idle, like entering on foot.
+    if (vehicleKind !== this.kind) {
+      this.hornStop(); // Drive32 w18: held horn never survives a gaadi swap
+      this.rpm = 0; this.load = 0; this.overrun = 0;
+      // Drive44 w11: shift/suspension latches must not survive a
+      // swap or exit-mid-shift — a stale wasShifting swallowed the
+      // next shift's dip (and would swallow its clunk); stale
+      // airborne state would thump on entering a parked gaadi.
+      this.wasShifting = false; this.prevHitVel = 0;
+      this.suspAirS = 0; this.suspWasAir = false;
+      // Drive24 W17 starter crank on entering/switching (not cycle):
+      // pitch/level ramp in update() instead of idle fading from silence.
+      this.crankDur = vehicleKind === 'tractor' || vehicleKind === 'truck' ? 0.55 : 0.4;
+      this.crankT = vehicleKind && vehicleKind !== 'cycle' && Math.abs(speedKmh) < 5 ? this.crankDur : 0; // no fake stall on seated switch at speed
+    }
     this.kind = vehicleKind;
     if (!this.ctx || !this.osc || !this.sub || !this.engineGain) return;
+    if (this.pendingBell && this.ctx.state === 'running' && !this.muted) {
+      this.pendingBell = false; this.soundscape?.templeBell(this.listener); }
+    this.lastKmh = speedKmh; // Drive36 w10: setSkid reads road speed
+    this.updateAmbience(vehicleKind, Math.abs(speedKmh), dt);
+    // Drive28 B58 placed village layer; same exposure law as
+    // updateAmbience (full on foot, ducked under engine+speed).
+    // Drive32 w18: not gated on muted — out gain is 0 when muted,
+    // and freezing the scheduler made unmute resume mid-gust with
+    // stale timers. Events rendered while muted are inaudible.
+    this.soundscape?.update(this.listener, dt,
+      ambienceExposure(vehicleKind, speedKmh, this.load), // w10 load-aware
+      this.dusk);
     const t = this.ctx.currentTime;
     const tc = 0.04; // param smoothing; avoids zipper noise at 60 Hz calls
     const speed = Math.abs(speedKmh);
@@ -146,17 +840,34 @@ export class GameAudio {
       this.windGain?.gain.setTargetAtTime(0, t, 0.1);
       this.chainGain?.gain.setTargetAtTime(0, t, 0.08);
       this.exhaustGain?.gain.setTargetAtTime(0, t, 0.08);
-      this.setSkid(0); this.scrapeLevel = 0;
+      this.setSkid(0); this.scrapeLevel = 0; this.setRumble(0, 0, 0);
+      // Drive24: setRumble is store-only now; update() is sole writer,
+      // so the on-foot branch must zero the gains itself.
+      this.rumbleGain?.gain.setTargetAtTime(0, t, 0.06);
+      this.tyreGain?.gain.setTargetAtTime(0, t, 0.08);
+      this.revGain?.gain.setTargetAtTime(0, t, 0.06); // w18 reverse whine
       this.scrapeGain?.gain.setTargetAtTime(0, t, 0.05);
+      this.wetGain?.gain.setTargetAtTime(0, t, 0.08); // w10 splash
+      this.brakeGain?.gain.setTargetAtTime(0, t, 0.06); // Drive43
       this.rpm = 0;
       return;
     }
 
     const p = PROFILES[vehicleKind];
     const speedFrac = clamp01(speed / SPECS[vehicleKind].maxKmh);
-    const loadTarget = clamp01(throttle);
+    // Drive36 w10: signed load (engineLoad) — forward braking must
+    // not bark; reverse lug kept. See helper.
+    const loadTarget = engineLoad(throttle, speedKmh, loadExtra);
     const step = Math.max(0, Math.min(dt, 0.1));
-    this.load += (loadTarget - this.load) * Math.min(1, step / 0.12);
+    // Drive24 W17 lift-off: throttle released from load at speed ->
+    // overrun (filter opens, exhaust crackles) instead of the mix
+    // just closing to the 0.45 floor. Decays ~0.5 s.
+    if (loadTarget < 0.2 && this.load > 0.5 && speed > 18) this.overrun = 1; // w10 lift+brake too
+    this.overrun *= Math.exp(-step * 2.2);
+    if (loadTarget > 0.3) this.overrun = 0;
+    // Drive36 w10: bark attacks fast (tau .06), hangs on lift (tau .18).
+    this.load += (loadTarget - this.load)
+      * (1 - Math.exp(-step / (loadTarget > this.load ? 0.06 : 0.18)));
 
     // RPM comes from the sim gearbox (Gate0 fix): pitch drop, torque cut
     // and jolt are the same event. Fallback derivation only if caller
@@ -170,41 +881,89 @@ export class GameAudio {
       if (throttle < 0) rpmFrac *= 0.75;
     }
 
-    const rpmTarget = p.idleRpm + (p.maxRpm - p.idleRpm) * rpmFrac;
-    if (this.rpm === 0) this.rpm = p.idleRpm; // start at idle, not silence-sweep
+    const stall = stallVoiceScale(stallRpmScale); // w17 pitch sag
+    rpmFrac *= stall.rpm;
+    const spec = SPECS[vehicleKind];
+    const rpmTarget = spec.idleRpm + (spec.redline - spec.idleRpm) * rpmFrac;
+    if (this.rpm === 0) this.rpm = spec.idleRpm; // start at idle, not silence-sweep
+    // Drive36 w10: latch shift direction before the spool snap —
+    // rpm rising into the shift = kickdown blip, falling = clutch dip.
+    if (shifting && !this.wasShifting) {
+      const kickdown = rpmTarget > this.rpm * 1.08;
+      this.shiftGain = kickdown ? 1.1 : 0.45;
+      // Drive44 w11 selector clunk on the same edge as the dip.
+      // Speed gate kills spawn/swap phantoms (box resets to 1st
+      // at standstill without shifting); refractory vs gear hunt.
+      if (speed > 1.5 && t - this.lastClunkAt >= 0.18) {
+        this.lastClunkAt = t;
+        this.shiftClunk(vehicleKind, kickdown);
+      }
+    }
+    this.wasShifting = shifting;
     // Drive9: bypass spool smoothing while shifting — the gear-change
     // pitch drop must land as a crisp step with the torque cut, not a
     // 90ms glide arriving after the jolt.
     if (shifting) this.rpm = rpmTarget;
-    else this.rpm += (rpmTarget - this.rpm) * Math.min(1, step / p.spoolS);
+    else this.rpm += (rpmTarget - this.rpm) * (1 - Math.exp(-step / p.spoolS));
 
     // --- Engine voice ---
-    const fundamental = Math.max(18, (this.rpm / 60) * p.firing);
+    // Drive24 W17 crank: fundamental sweeps up from ~55% as the starter
+    // catches; level factor applied to engineLevel below.
+    let crankF = 1;
+    if (this.crankT > 0) {
+      this.crankT = Math.max(0, this.crankT - step);
+      const prog = 1 - this.crankT / this.crankDur;
+      crankF = 0.55 + 0.45 * prog * prog;
+    }
+    // Drive24 W17 detune wander +-0.4%: a perfectly periodic saw is the
+    // main synth tell. Slow two-sine walk, no per-frame random zipper.
+    const wander = 1 + 0.004 * Math.sin(t * 2.3) * Math.sin(t * 0.71 + 1.3);
+    const fundamental = Math.max(12, (this.rpm / 60) * p.firing) * crankF * wander; // w10 auto idle 15.8Hz unclamped
     const tcF = shifting ? 0.008 : tc; // drive9: crisp pitch step on shift
-    this.osc.type = p.wave;
+    // Drive24: osc.type only on vehicle change (per-frame assignment can
+    // reset phase on some engines; free to avoid).
+    if (this.appliedKind !== vehicleKind) {
+      this.appliedKind = vehicleKind;
+      this.osc.type = p.wave;
+      this.sub.type = p.subWave;
+      for (const h of this.harmOsc) h.type = p.wave;
+    }
     this.osc.frequency.setTargetAtTime(fundamental, t, tcF);
-    this.sub.type = p.subWave;
     this.sub.frequency.setTargetAtTime(fundamental * p.subRatio, t, tcF);
-    this.subGain?.gain.setTargetAtTime(p.subGain, t, tc);
+    // Drive57 w08: normalised partials (sum 1, ratios kept) so
+    // engineLevel is the true stack peak, not peak x 1.83-2.50.
+    const mix = engineRenderMix(vehicleKind);
+    this.fundGain?.gain.setTargetAtTime(mix.fund, t, tc);
+    this.subGain?.gain.setTargetAtTime(mix.sub, t, tc);
+    // Drive24 W17 harmonic stack (2x/3x) into the same filter/putter.
+    for (let i = 0; i < this.harmOsc.length; i++) {
+      this.harmOsc[i].frequency.setTargetAtTime(fundamental * (i + 2), t, tcF);
+      this.harmGain[i]?.gain.setTargetAtTime(mix.harm[i], t, tc); // w08
+    }
     this.engineFilter?.frequency.setTargetAtTime(
-      p.filterIdle + (p.filterMax - p.filterIdle) * clamp01(rpmFrac * 0.7 + this.load * 0.45),
+      p.filterIdle + (p.filterMax - p.filterIdle) * clamp01(rpmFrac * 0.7 + this.load * 0.45)
+        + this.overrun * 500, // Drive24 overrun bark on lift-off
       t, tc,
     );
     // Idle is audible but quiet; load is what makes it bark.
     const engineLevel = vehicleKind === 'cycle'
       ? 0
       : p.engineGain * (0.45 + 0.55 * Math.max(this.load, rpmFrac * 0.6))
-        * (shifting ? 0.45 : 1); // clutch dip during gear change
+        * (shifting ? this.shiftGain : 1) // w10 clutch dip / kickdown blip
+        * stall.gain // w17 stalled = silent, cranking = churn
+        * (this.crankT > 0 ? 0.35 + 0.65 * (1 - this.crankT / this.crankDur) : 1);
     this.engineGain.gain.setTargetAtTime(engineLevel, t, tc);
 
     // Putter AM: chug at firing rate; depth from profile. On the cycle the
     // same LFO ticks the chain when coasting (freewheel), silent pedalling.
     const putterHz = vehicleKind === 'cycle'
       ? 4 + speed * 0.55
-      : Math.max(4, this.rpm / 60);
+      // Drive24 W17: chug at firing rate (comment always said so; code
+      // ran at rpm/60, half-rate on tractor/pickup, third on truck).
+      : Math.max(4, (this.rpm / 60) * p.firing) * crankF;
     this.putterLfo?.frequency.setTargetAtTime(putterHz, t, tc);
     const depth = vehicleKind === 'cycle'
-      ? (throttle > 0.05 ? 0.05 : 0.4)
+      ? (throttle > 0.05 ? 0.05 : throttle < -0.05 ? 0.15 : 0.4) // w10 braking != freewheel
       : p.putter * 0.5;
     this.putterDepth?.gain.setTargetAtTime(depth, t, tc);
     this.putterGain?.gain.setTargetAtTime(1 - depth, t, tc);
@@ -213,9 +972,16 @@ export class GameAudio {
 
     // Exhaust noise rides load + rpm.
     this.exhaustGain?.gain.setTargetAtTime(
-      vehicleKind === 'cycle' ? 0 : p.noiseGain * (0.3 + this.load) * (0.4 + rpmFrac),
+      vehicleKind === 'cycle' ? 0
+        : (p.noiseGain * (0.3 + this.load) * (0.4 + rpmFrac) + this.overrun * 0.05)
+          * (shifting ? this.shiftGain : 1) * stall.gain, // w10 dip/blip; w17 stall
       t, tc,
     );
+    // Drive24 W17 overrun crackle: sparse short band bursts on lift-off.
+    // Drive32 v04: diesel tractor lift-off does not petrol-crackle.
+    if (this.overrun > 0.3 && vehicleKind !== 'cycle' && stall.gain > 0
+        && vehicleKind !== 'tractor' && Math.random() < step * 16)
+      this.crackle(this.overrun);
     this.exhaustFilter?.frequency.setTargetAtTime(300 + fundamental * 6, t, tc);
 
     // Drive9 panel scrape: level set by scrape() each contact substep,
@@ -224,10 +990,50 @@ export class GameAudio {
     this.scrapeGain?.gain.setTargetAtTime(this.scrapeLevel * 0.14, t, 0.03);
     this.scrapeFilter?.frequency.setTargetAtTime(1500 + this.scrapeLevel * 1400, t, 0.03);
 
+    // Drive10 surface rumble: lowpassed noise, level/roughness set per
+    // frame by setRumble() from the surface model (field > dirt > grass).
+    this.rumbleGain?.gain.setTargetAtTime(this.rumbleLevel * 0.22, t, 0.06);
+    this.rumbleFilter?.frequency.setTargetAtTime(90 + this.rumbleRough * 260 + speed * 2.2, t, 0.06);
+
     // --- Wind / tyre: every vehicle, grows with speed squared-ish ---
-    const windLevel = 0.16 * Math.pow(speedFrac, 1.6) * (vehicleKind === 'cycle' ? 1.3 : 1);
+    const windLevel = (0.16 * Math.pow(Math.min(1, speed / 110), 1.6) /* Million W17 absolute kmh, not top-speed fraction (w10 kept) */
+      + 0.05 * Math.pow(clamp01((speed - 90) / 70), 1.5)) // w10 highway term: no 110 plateau
+      * (vehicleKind === 'cycle' ? 1.3 : 1);
     this.windGain?.gain.setTargetAtTime(windLevel, t, tc);
     this.windFilter?.frequency.setTargetAtTime(350 + speed * 14, t, tc);
+
+    // Drive24 W17 tyre roar: distinct tarmac hiss under the wind
+    // (800-1600 Hz, ~speed^1.5), faded out off-road where rumble owns
+    // the surface voice. tyreLevel = tarmac-ness from setRumble().
+    const tyre = vehicleKind === 'cycle' ? 0
+      : this.tyreLevel * TYRE_GAIN[vehicleKind]
+        * (0.1 * Math.pow(Math.min(1, speed / 90), 1.5)
+          + 0.04 * clamp01((speed - 90) / 70)); // w10 per-gaadi + highway
+    this.tyreGain?.gain.setTargetAtTime(tyre, t, tc);
+    this.tyreFilter?.frequency.setTargetAtTime(800 + speed * 9, t, tc);
+    // Drive36 w10 wet splash (level stored by setWet from spray).
+    const wet = wetVoiceParams(this.wetLevel, speed);
+    this.wetGain?.gain.setTargetAtTime(wet.gain, t, tc);
+    this.wetFilter?.frequency.setTargetAtTime(wet.hz, t, tc);
+
+    // Drive32 w18 reverse-gear whine (signed kmh, see reverseWhine).
+    const rev = reverseWhine(speedKmh, vehicleKind);
+    this.revGain?.gain.setTargetAtTime(rev.gain, t, tc);
+    this.revOsc?.frequency.setTargetAtTime(rev.hz, t, tc);
+
+    // Drive43 pad/drum squeal + fade warning (brakeVoiceParams);
+    // ABS judder AMs the squeal at the sim pulse and thumps per
+    // pulse peak — the recognisable hard-brake sound, was absent.
+    const bv = brakeVoiceParams(vehicleKind, this.brakeState.pedal,
+      speed, this.brakeState.warn, this.brakeState.heat,
+      this.brakeState.absPulse);
+    this.brakeGain?.gain.setTargetAtTime(
+      brakeRenderGain(bv.gain, bv.abs), t, 0.03); // w10b: no ABS sine leak
+    this.brakeOsc?.frequency.setTargetAtTime(bv.hz, t, tc);
+    if (bv.abs > 0.72 && t - this.lastAbsThumpAt > 0.09
+        && this.brakeState.pedal > 0.3 && speed > 5) {
+      this.lastAbsThumpAt = t; this.absThump();
+    }
 
     // --- Cycle chain: metallic band noise, louder pedalling under load ---
     const chainLevel = vehicleKind === 'cycle'
@@ -237,14 +1043,25 @@ export class GameAudio {
     this.chainFilter?.frequency.setTargetAtTime(2400 + speed * 45, t, tc);
   }
 
-  /** Short horn for the current vehicle (cycle = bell ding). */
-  horn(): void {
-    if (!this.ctx || !this.master || this.muted) return;
-    const kind = this.kind ?? 'pickup';
-    const [a, b] = PROFILES[kind].hornHz;
+  /** Drive32 w18 hold-to-honk: hornStart on press, hornStop on
+   *  release (main polls the KeyH key set each frame, so keyboard,
+   *  touch and blur/key-clear all release through one path).
+   *  Reactions/Shor stay on the press in main honk() — holding
+   *  does not re-trigger them. Cycle bell is struck, not held.
+   *  A release is always scheduled at HORN_HOLD_CAP_S so a lost
+   *  keyup can never drone. Pressing while muted/on foot no-ops;
+   *  unmuting mid-hold does not start the horn (press again). */
+  private hornAt = -9;
+  hornStart(): void {
+    if (!this.ctx || !this.master || this.muted || !this.kind) return;
+    if (this.hornNodes) return; // already sounding: no stacked horns
     const t = this.ctx.currentTime;
-    if (kind === 'cycle') {
+    if (t - this.hornAt < .12) return; // w17: no stacked horns
+    this.hornAt = t;
+    const plan = hornTonePlan(this.kind);
+    if (plan.bell) {
       // Bell: bright sine + harmonic, fast decay, struck twice.
+      const a = plan.tones[0].hz;
       for (const dt of [0, 0.16]) {
         for (const [hz, g] of [[a, 0.22], [a * 2.76, 0.07]] as const) {
           const osc = this.ctx.createOscillator();
@@ -260,49 +1077,377 @@ export class GameAudio {
       }
       return;
     }
-    for (const hz of [a, b]) {
+    // Sustained dual-tone + chorus through a softening lowpass
+    // (bare square harmonics read kettle, w17 audit).
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.5;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(1, t + 0.015);
+    lp.connect(gain).connect(this.master);
+    const oscs: OscillatorNode[] = [];
+    for (const tone of plan.tones) {
       const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
+      const og = this.ctx.createGain();
       osc.type = 'square';
-      osc.frequency.value = hz;
-      gain.gain.setValueAtTime(0, t);
-      gain.gain.linearRampToValueAtTime(0.11, t + 0.015);
-      gain.gain.setValueAtTime(0.11, t + 0.28);
-      gain.gain.linearRampToValueAtTime(0, t + 0.38);
-      osc.connect(gain).connect(this.master);
+      osc.frequency.value = tone.hz;
+      osc.detune.value = tone.detuneCents;
+      og.gain.value = tone.gain;
+      osc.connect(og).connect(lp);
       osc.start(t);
-      osc.stop(t + 0.42);
+      osc.stop(t + HORN_HOLD_CAP_S + 0.05);
+      oscs.push(osc);
     }
+    this.hornNodes = { oscs, gain };
+    this.scheduleHornRelease(t + HORN_HOLD_CAP_S);
+  }
+
+  private scheduleHornRelease(at: number): void {
+    if (!this.hornNodes) return;
+    const g = this.hornNodes.gain.gain;
+    g.setValueAtTime(1, Math.max(this.ctx!.currentTime, at - 0.08));
+    g.linearRampToValueAtTime(0, at);
+  }
+
+  /** Release a held horn. Idempotent; safe before resume(). */
+  hornStop(): void {
+    if (!this.ctx || !this.hornNodes) return;
+    const { oscs, gain } = this.hornNodes;
+    this.hornNodes = null;
+    const t = this.ctx.currentTime;
+    gain.gain.cancelScheduledValues(t);
+    gain.gain.setValueAtTime(gain.gain.value, t);
+    gain.gain.linearRampToValueAtTime(0, t + 0.06);
+    for (const osc of oscs) { try { osc.stop(t + 0.1); } catch { /* already stopped */ } }
+  }
+
+  /** Tap horn (compat): start + release at the old fixed 0.38 s. */
+  horn(): void {
+    this.hornStart();
+    if (this.ctx && this.hornNodes)
+      this.scheduleHornRelease(this.ctx.currentTime + 0.38);
   }
 
   /** Tyre skid level 0..1 (drift slip / handbrake / hard cornering).
    *  Call every frame; bandpassed noise whose pitch rides the level.
    *  Stored pre-build so the first frames after resume() are correct. */
-  setSkid(level: number): void {
-    this.skidLevel = clamp01(isFinite(level) ? level : 0);
+  setSkid(level: number, dt = 1 / 60, muffle = 1, pan = 0,
+      absPulse = 0): void { // Drive21 envelope; w18 muffle; Drive43 pan+ABS
+    // Gate first (see skidAudibleLevel): main sends ~0 for normal
+    // cornering/gentle braking, calibrated levels for real events.
+    // Then asymmetric smoothing per frame: fast
+    // attack so a drift onset bites, slower release (~0.15s) so the
+    // howl doesn't chatter when slip oscillates around the gate.
+    // Nonlinear gain (quiet onset, howl at full slip) and pitch/Q
+    // climbing with slip so a deepening drift audibly tightens.
+    const target = skidAudibleLevel(level);
+    const tau = target > this.skidLevel ? .016 : .13;
+    // Drive32 w18: a NaN/negative dt poisoned skidLevel forever
+    // (exp of NaN); clamp like update() clamps its step.
+    const step = isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
+    this.skidLevel += (target - this.skidLevel) * (1 - Math.exp(-step / tau));
+    if (target === 0 && this.skidLevel < 0.004) this.skidLevel = 0;
     if (!this.ctx || !this.skidGain || !this.skidFilter) return;
     const t = this.ctx.currentTime;
-    this.skidGain.gain.setTargetAtTime(this.skidLevel * 0.16, t, 0.05);
-    this.skidFilter.frequency.setTargetAtTime(750 + this.skidLevel * 650, t, 0.05);
+    // Drive32 w18 surface timbre via skidVoiceParams (tarmac
+    // anchors identical to Drive24; gain .48 kept, see there).
+    // Drive43: ABS judder AMs the lock screech too; tonal partials
+    // + crunch + pan render the variety (see skidVoiceParams).
+    const voice = skidVoiceParams(this.skidLevel, muffle, this.lastKmh); // w10 speed pitch
+    const abs = clamp01(Math.abs(isFinite(absPulse) ? absPulse : 0));
+    const judder = 1 - 0.45 * abs;
+    this.skidGain.gain.setTargetAtTime(voice.gain * judder, t, 0.04);
+    this.skidFilter.frequency.setTargetAtTime(voice.hz, t, 0.04);
+    this.skidFilter.Q.setTargetAtTime(voice.q, t, 0.04);
+    // Drive56 w02: normalised tone mix (peak = toneGain x judder);
+    // flutter depth rides level, deep slip stick-slips harder.
+    const toneMix = skidToneRenderMix(voice.toneGain, this.skidLevel,
+      judder);
+    this.skidToneGain?.gain.setTargetAtTime(toneMix.base, t, 0.04);
+    this.skidFlutterDepth?.gain.setTargetAtTime(
+      toneMix.flutterDepth, t, 0.04);
+    for (let i = 0; i < this.skidToneOsc.length; i++)
+      this.skidToneOsc[i].frequency.setTargetAtTime(
+        voice.hz * (i === 0 ? 1 : 2.02), t, 0.04);
+    this.skidCrunchGain?.gain.setTargetAtTime(voice.crunchGain, t, 0.04);
+    this.skidPan?.pan.setTargetAtTime(
+      Math.max(-0.65, Math.min(0.65, isFinite(pan) ? pan : 0)), t, 0.05);
+  }
+
+  /** Drive43 brake state feed (main, per frame): pedal travel,
+   *  sim absPulse -1..1, brakeWarn01, brakeHeat. Store-only;
+   *  update() renders squeal/judder/thump. */
+  setBrake(pedal: number, absPulse: number, warn01: number,
+      heat: number): void {
+    this.brakeState = {
+      pedal: clamp01(isFinite(pedal) ? pedal : 0),
+      absPulse: isFinite(absPulse) ? Math.max(-1, Math.min(1, absPulse)) : 0,
+      warn: clamp01(isFinite(warn01) ? warn01 : 0),
+      heat: clamp01(isFinite(heat) ? heat : 0),
+    };
+  }
+
+  /** Drive43 ABS pulse thump: 55 Hz body knock per judder peak. */
+  private absThump(): void {
+    if (!this.ctx || !this.bus || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(58, t);
+    osc.frequency.exponentialRampToValueAtTime(42, t + 0.07);
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    osc.connect(g).connect(this.bus); osc.start(t); osc.stop(t + 0.11);
+  }
+
+  /** Drive43 handbrake ratchet: 5 clicks over ~120 ms on press,
+   *  single clunk on release. Cycle lever squeak is lighter/higher.
+   *  Main calls on the Space edge only. */
+  handbrakeRatchet(release = false): void {
+    if (!this.ctx || !this.master || this.muted || !this.noiseBuf
+        || !this.kind) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const cycle = this.kind === 'cycle';
+    const clicks = release ? 1 : cycle ? 2 : 5;
+    for (let i = 0; i < clicks; i++) {
+      const at = t + i * 0.03;
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 6;
+      bp.frequency.value = (cycle ? 2600 : release ? 650 : 1800)
+        * (0.92 + Math.random() * 0.16);
+      const g = ctx.createGain();
+      const peak = release ? 0.09 : cycle ? 0.035 : 0.055;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(peak, at + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.03);
+      src.connect(bp).connect(g).connect(this.master);
+      src.start(at, Math.random() * 1.5); src.stop(at + 0.05);
+    }
+  }
+
+  /** Drive44 w11 one-shot thock: sine body drop + noise click
+   *  through a bandpass. Shared by shift clunk / parcel / landing
+   *  so the three mechanical contacts share one render path. */
+  private thock(gain: number, thudHz: number, clickHz: number,
+      decay: number, pan = 0, delayS = 0): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime + delayS;
+    const out = ctx.createStereoPanner();
+    out.pan.value = Math.max(-0.65, Math.min(0.65, pan));
+    out.connect(this.master);
+    const osc = ctx.createOscillator(), og = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(thudHz, t);
+    osc.frequency.exponentialRampToValueAtTime(thudHz * 0.55, t + decay);
+    og.gain.setValueAtTime(0, t);
+    og.gain.linearRampToValueAtTime(gain, t + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    osc.connect(og).connect(out); osc.start(t); osc.stop(t + decay + 0.03);
+    if (this.noiseBuf) {
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 2.2; bp.frequency.value = clickHz;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain * 0.55, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + decay * 0.7);
+      src.connect(bp).connect(g).connect(out);
+      src.start(t, Math.random() * 1.5); src.stop(t + decay);
+    }
+  }
+
+  /** Drive44 w11 gear-selector clunk (plan: shiftClunkPlan). */
+  private shiftClunk(kind: VehicleId, kickdown: boolean): void {
+    const plan = shiftClunkPlan(kind, kickdown, this.load);
+    if (plan) this.thock(plan.gain, plan.thudHz, plan.clickHz,
+      plan.decay);
+  }
+
+  /** Drive44 w11 suspension feed (main, per frame): SuspPose
+   *  hitVel/hitWheel/airborne. Creak on the hitVel upward crossing
+   *  (suspTrigger), landing thump on airborne->contact. On foot /
+   *  pre-resume the state still advances so unmute/enter cannot
+   *  replay a stale edge; rendering guards itself. */
+  setSuspension(hitVel: number, hitWheel: number, airborne: boolean,
+      dt: number): void {
+    const hv = isFinite(hitVel) ? Math.max(0, hitVel) : 0;
+    const step = isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
+    const now = this.ctx?.currentTime ?? 0;
+    // Drive45 w09 audit: landing thump supersedes the creak/
+    // bottom-out on the touchdown frame (both are ~70 Hz thocks;
+    // stacked they summed to 0.445 pre-master), and no creak
+    // while airborne — droop travel velocity is not a contact.
+    // main already zeroes skid/rumble/wet airborne; this feed
+    // was the one contact voice left ungated. prevHitVel still
+    // advances below, so the suppressed edge cannot replay.
+    const landing = !airborne && this.suspWasAir && this.kind
+      ? landingPlan(this.kind, this.suspAirS, hv) : null;
+    if (this.kind && !airborne && !landing
+        && suspTrigger(this.prevHitVel, hv, now - this.lastCreakAt)) {
+      const plan = suspCreakPlan(this.kind, hv);
+      if (plan && this.ctx && !this.muted) {
+        this.lastCreakAt = now;
+        // Wheels FL FR RL RR: left corners pan left (skidPan sign).
+        const pan = hitWheel === 0 || hitWheel === 2 ? -0.35
+          : hitWheel === 1 || hitWheel === 3 ? 0.35 : 0;
+        if (plan.bottom) this.thock(plan.gain, 68, 520, 0.2, pan);
+        else this.creak(plan.gain, plan.hz, plan.decay, pan);
+      }
+    }
+    this.prevHitVel = hv;
+    if (airborne && this.kind) { this.suspAirS += step; }
+    else {
+      if (landing) this.thock(landing.gain, landing.thudHz, 420, 0.24);
+      this.suspAirS = 0;
+    }
+    this.suspWasAir = airborne && !!this.kind;
+  }
+
+  /** Drive44 w11 leaf-spring/fork creak: pitched squeak gliding
+   *  down through a narrow band + faint noise, panned to corner. */
+  private creak(gain: number, hz: number, decay: number,
+      pan: number): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const out = ctx.createStereoPanner(); out.pan.value = pan;
+    out.connect(this.master);
+    const osc = ctx.createOscillator(), bp = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(hz * 1.25, t);
+    osc.frequency.exponentialRampToValueAtTime(hz * 0.8, t + decay);
+    bp.type = 'bandpass'; bp.Q.value = 4; bp.frequency.value = hz;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + decay * 0.3);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    osc.connect(bp).connect(g).connect(out);
+    osc.start(t); osc.stop(t + decay + 0.03);
+  }
+
+  /** Drive44 w11 parcel cardboard contact (main: FSM grasp-closed
+   *  / released). Fragile adds a contents rattle tick. */
+  parcelThud(parcelKind: string, phase: 'grasp' | 'release'): void {
+    const plan = parcelThudPlan(parcelKind, phase);
+    this.thock(plan.gain, plan.thudHz, 780, plan.decay);
+    if (plan.rattle)
+      this.thock(plan.gain * 0.4, 210, 2400, 0.07, 0, 0.07);
+  }
+
+  /** Drive44 w11 canal-entry splash transient (plan:
+   *  splashEntryPlan): broad noise burst sweeping down + a
+   *  delayed droplet patter, over the continuous spray voice. */
+  private splashEntry(gain: number, hz: number): void {
+    if (!this.ctx || !this.master || this.muted || !this.noiseBuf)
+      return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    for (const [at, g0, f0, dur] of
+        [[0, gain, hz, 0.42], [0.16, gain * 0.45, hz * 1.5, 0.3]] as const) {
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 0.6;
+      bp.frequency.setValueAtTime(f0, t + at);
+      bp.frequency.exponentialRampToValueAtTime(f0 * 0.45, t + at + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t + at);
+      g.gain.linearRampToValueAtTime(g0, t + at + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      src.connect(bp).connect(g).connect(this.master);
+      src.start(t + at, Math.random() * 1.5); src.stop(t + at + dur + 0.03);
+    }
+  }
+
+  /** Drive10 off-road rumble: level 0..1 (surface roughness x speed,
+   *  computed by caller), rough 0..1 selects the filter corner —
+   *  grass is a soft thrum, ploughed field a harsh clatter. */
+  setRumble(level: number, rough: number, tyre = 0): void {
+    // Drive24 W17 P0: store-only. This used to also write gain/filter,
+    // overwriting update()'s speed-brightened filter (90+rough*260+
+    // speed*2.2) every frame because main calls update() then
+    // setRumble() — the speed term was dead code. update() is now the
+    // sole writer of rumble/tyre params; values land next frame.
+    this.rumbleLevel = clamp01(isFinite(level) ? level : 0);
+    this.rumbleRough = clamp01(isFinite(rough) ? rough : 0);
+    this.tyreLevel = clamp01(((isFinite(tyre) ? tyre : 0) - .45) / .55); // w17: muffle .45=dirt => roar 0 off tarmac
+  }
+
+  /** Drive36 w10 wet splash level 0..1 (max per-tyre spray/bow from
+   *  main). Store-only like setRumble; update() writes the voice. */
+  setWet(level: number): void {
+    const next = clamp01(isFinite(level) ? level : 0);
+    // Drive44 w11 entry transient on the dry->wet jump (road
+    // speed from update()'s lastKmh; setWet is called after it).
+    // Refractory + dry re-arm stop bank-edge spray oscillation
+    // retriggering; state advances while muted/pre-resume.
+    const plan = splashEntryPlan(this.wetLevel, next, this.lastKmh);
+    const now = this.ctx?.currentTime ?? 0;
+    if (plan && this.kind && now - this.lastSplashAt >= 1.2) {
+      this.lastSplashAt = now;
+      this.splashEntry(plan.gain, plan.hz);
+    }
+    this.wetLevel = next;
+  }
+
+  /** Drive24 W17 overrun crackle burst (exhaust pop on lift-off). */
+  private crackle(strength: number): void {
+    if (!this.ctx || !this.noiseBuf) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 1.4;
+    bp.frequency.value = 700 + Math.random() * 900;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.1 * strength, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    src.connect(bp).connect(g).connect(this.bus ?? this.master!);
+    src.start(t, Math.random() * 1.5); src.stop(t + 0.07);
   }
 
   /** Drive9 sustained panel scrape (sideswipe / wall rub): harsh
-   *  high band noise, level 0..1 from friction force. Call every
-   *  substep contact persists; update() decays it when calls stop. */
-  scrape(level: number): void {
-    this.scrapeLevel = Math.max(this.scrapeLevel, clamp01(isFinite(level) ? level : 0));
+   *  high band noise, level 0..1. Call every substep contact
+   *  persists; update() decays it when calls stop. Drive25 W10-B:
+   *  optional dist/pan spatialise it (18 m knee, same curve as
+   *  collision.ts audioDistGain; pan -1 left .. +1 right, clamped
+   *  .8). Defaults keep every existing caller byte-identical in
+   *  behaviour. The loudest scrape owns the pan, so the player's
+   *  own rub (dist 0) always wins over a distant NPC scrape. The
+   *  pan node sits on the ducked bus (continuous voice, W17), NOT
+   *  master. */
+  scrape(level: number, dist = 0, pan = 0): void {
+    const d = isFinite(dist) ? Math.max(0, dist) : Infinity;
+    const l = clamp01(isFinite(level) ? level : 0) / (1 + (d / 18) * (d / 18));
+    if (l >= this.scrapeLevel && this.scrapePan)
+      this.scrapePan.pan.value = Math.max(-.8, Math.min(.8, isFinite(pan) ? pan : 0));
+    this.scrapeLevel = Math.max(this.scrapeLevel, l);
   }
 
   /** Crash/thok: strength 0..1 from closing speed. Noise crunch through
    *  a falling bandpass + body thud + short metallic partials on hard
-   *  hits. Rate-limited so grinding contacts don't machine-gun. */
-  crash(strength: number): void {
+   *  hits. Rate-limited so grinding contacts don't machine-gun.
+   *  Drive25 W10-B: optional dist/pan spatialise it (18 m knee =
+   *  collision.ts audioDistGain; pan clamped .8; one-shot, so the
+   *  pan node feeds master, not the ducked bus). The audibility
+   *  threshold applies AFTER distance gain and BEFORE the
+   *  rate-limit stamp, so an inaudible distant crash neither ducks
+   *  the mix nor eats the player's own crash. B2 guard: within the
+   *  90 ms rate-limit window a crash still sounds if it is
+   *  materially stronger (>.25) than the last one — a mid-distance
+   *  NPC crash (post-gain ~.2) no longer silently swallows the
+   *  player's own hit 50 ms later; equal/weaker repeats stay
+   *  rate-limited. Defaults: existing callers unchanged. */
+  crash(strength: number, dist = 0, pan = 0): void {
     if (!this.ctx || !this.master || this.muted) return;
-    const s = clamp01(isFinite(strength) ? strength : 0);
-    if (s < 0.04) return;
+    const d = isFinite(dist) ? Math.max(0, dist) : Infinity;
+    const s = clamp01(isFinite(strength) ? strength : 0) / (1 + (d / 18) * (d / 18));
+    if (s < 0.03) return;
     const t = this.ctx.currentTime;
-    if (t - this.lastCrashAt < 0.09) return;
-    this.lastCrashAt = t;
+    if (t - this.lastCrashAt < 0.09 && s <= this.lastCrashS + .25) return;
+    this.lastCrashAt = t; this.lastCrashS = s;
+    this.duck(0.35 + s * 0.6); // drive10: mix ducks under the hit
+    const out = this.ctx.createStereoPanner();
+    out.pan.value = Math.max(-.8, Math.min(.8, isFinite(pan) ? pan : 0));
+    out.connect(this.master);
     // Body thud.
     const osc = this.ctx.createOscillator();
     const oGain = this.ctx.createGain();
@@ -311,7 +1456,7 @@ export class GameAudio {
     osc.frequency.exponentialRampToValueAtTime(38, t + 0.22);
     oGain.gain.setValueAtTime(0.25 + s * 0.55, t);
     oGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
-    osc.connect(oGain).connect(this.master);
+    osc.connect(oGain).connect(out);
     osc.start(t); osc.stop(t + 0.3);
     // Panel crunch.
     if (this.noiseBuf) {
@@ -324,7 +1469,7 @@ export class GameAudio {
       const nGain = this.ctx.createGain();
       nGain.gain.setValueAtTime(0.12 + s * 0.5, t);
       nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2 + s * 0.18);
-      src.connect(bp).connect(nGain).connect(this.master);
+      src.connect(bp).connect(nGain).connect(out);
       src.start(t, Math.random() * 1.5);
       src.stop(t + 0.45);
     }
@@ -336,9 +1481,426 @@ export class GameAudio {
       m.frequency.value = hz * (0.94 + Math.random() * 0.12);
       mGain.gain.setValueAtTime(0.035 * s, t);
       mGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-      m.connect(mGain).connect(this.master);
+      m.connect(mGain).connect(out);
       m.start(t); m.stop(t + 0.2);
     }
+  }
+
+  /** Drive10 impact duck: brief master dip so a hit punches through
+   *  the engine instead of stacking on top of it. strength 0..1. */
+  duck(strength: number): void {
+    if (!this.ctx || !this.duckGain) return;
+    const t = this.ctx.currentTime;
+    const depth = 1 - Math.min(0.75, Math.max(0, strength) * 0.7);
+    this.duckGain.gain.cancelScheduledValues(t);
+    this.duckGain.gain.setValueAtTime(depth, t);
+    this.duckGain.gain.setTargetAtTime(1, t + 0.05, 0.22);
+  }
+
+  /** Drive37 X09 footstep: heel strike -> toe roll (+ wet squelch/
+   *  splash tail on mud/water), per-surface-kind spec from
+   *  stepAudio.ts (14 kinds, was 5 borrowed voices), continuous
+   *  speed gain, 3ms attack (was instant = click). `surface` accepts
+   *  a SurfaceKind or legacy sound id; run kept for old callers. */
+  footstep(surface: string, run = false, speed = run ? 4.2 : 1.6): void {
+    if (!this.ctx || !this.master || this.muted || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    this.stepAlt = !this.stepAlt;
+    const pan = this.ctx.createStereoPanner();
+    pan.pan.value = this.stepAlt ? -0.18 : 0.18;
+    pan.connect(this.master);
+    const plan = varyStep(footstepSpec(surface), Math.random(), speed);
+    for (const tr of plan.transients) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = tr.filter; f.frequency.value = tr.freq; f.Q.value = tr.q;
+      const g = this.ctx.createGain();
+      const at = t + tr.delay;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(tr.gain, at + .003);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + tr.decay);
+      src.connect(f).connect(g).connect(pan);
+      src.start(at, Math.random() * 1.5); src.stop(at + tr.decay + .03);
+    }
+    if (plan.thudGain > 0) { // heel body thump under the crunch
+      const osc = this.ctx.createOscillator(), og = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(plan.thudHz, t);
+      osc.frequency.exponentialRampToValueAtTime(plan.thudHz * .58, t + .08);
+      og.gain.setValueAtTime(0, t);
+      og.gain.linearRampToValueAtTime(plan.thudGain, t + .004);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + .09);
+      osc.connect(og).connect(pan); osc.start(t); osc.stop(t + .11);
+    }
+  }
+
+  /** Drive37 X09 animal footfall (hoof/paw) at world (x,z), emitted
+   *  by animals.ts on leg-phase plant crossings as `step-<species>`.
+   *  Spatialised + distance-muffled; global budget (min 45ms apart,
+   *  max ~14/s sustained via leaky count) so a fleeing herd is a
+   *  rumble of contacts, not 60 stacked one-shots. */
+  animalStep(sp: string, x: number, z: number): void {
+    const v = animalStepSpec(sp);
+    if (!v || !this.ctx || !this.master || this.muted || !this.noiseBuf) return;
+    const t = this.ctx.currentTime;
+    const spz = spatialize(this.listener, x, z, v.knee, v.peak);
+    if (spz.gain < AUDIBLE_FLOOR) return;
+    if (!stepBudgetTry(this.stepBudget, t)) return;
+    const ctx = this.ctx;
+    const pan = ctx.createStereoPanner(); pan.pan.value = spz.pan;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = distanceLowpassHz(spz.dist);
+    lp.connect(pan).connect(this.master);
+    const vary = .9 + Math.random() * .2;
+    const hit = (at: number, gain: number) => {
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+      const f = ctx.createBiquadFilter();
+      f.type = v.filter; f.frequency.value = v.freq * vary; f.Q.value = v.q;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(gain, at + .003);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + v.decay);
+      src.connect(f).connect(g).connect(lp);
+      src.start(at, Math.random() * 1.5); src.stop(at + v.decay + .03);
+    };
+    hit(t, spz.gain);
+    if (v.clickDelay > 0) hit(t + v.clickDelay, spz.gain * v.clickGain);
+    if (v.thudGain > 0) {
+      const osc = ctx.createOscillator(), og = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(v.thudHz * vary, t);
+      osc.frequency.exponentialRampToValueAtTime(v.thudHz * .6, t + .1);
+      og.gain.setValueAtTime(0, t);
+      og.gain.linearRampToValueAtTime(spz.gain / v.peak * v.thudGain, t + .005);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + .13);
+      osc.connect(og).connect(lp); osc.start(t); osc.stop(t + .15);
+    }
+  }
+
+  /** Drive30 w03 animal vocalisation at world (x,z), spatialised
+   *  against the listener pose setListener() maintains. Unknown id,
+   *  muted, or pre-resume = silent no-op (animals.ts fires regardless).
+   *  Per-voice 0.4s rate limit: a honked goat herd must not stack
+   *  five bleats into one clipped blast; different species may layer. */
+  animal(id: string, x: number, z: number, seed = ''): void {
+    if (id.startsWith('step-')) { this.animalStep(id.slice(5), x, z); return; }
+    const v = ANIMAL_VOICES[id];
+    if (!v || !this.ctx || !this.master || this.muted) return;
+    const t = this.ctx.currentTime;
+    if (t - (this.lastAnimalAt[id] ?? -1) < .4) return;
+    const sp = spatialize(this.listener, x, z, v.knee, v.peak);
+    if (sp.gain < AUDIBLE_FLOOR) return; // inaudible: don't eat the rate limit
+    this.lastAnimalAt[id] = t;
+    const ctx = this.ctx;
+    const out = ctx.createGain();
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = sp.pan;
+    out.connect(pan).connect(this.master);
+    const filt = ctx.createBiquadFilter();
+    filt.type = v.filter; filt.frequency.value = v.filterHz; filt.Q.value = v.q;
+    // X09 air absorption: far voices muffle, not just quieten.
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass'; air.frequency.value = distanceLowpassHz(sp.dist);
+    filt.connect(air).connect(out);
+    // Drive43 per-individual pitch: voicePitchMul(seed) was defined
+    // + tested since X09 but never called — every buffalo mooed at
+    // identical pitch. Seed = animal id (buffalo-0...); per-call
+    // jitter narrowed to +-3% so individuals stay recognisable.
+    const pitch = (seed ? voicePitchMul(seed) : 1)
+      * (.97 + Math.random() * .06);
+    const mix = animalRenderMix(v); // Drive54 w07 normalised peak
+    for (let pulse = 0; pulse < v.pulses; pulse++) {
+      const at = t + pulse * (v.dur + .07);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(sp.gain, at + Math.min(.05, v.dur * .25));
+      g.gain.setValueAtTime(sp.gain, at + v.dur * .55);
+      g.gain.exponentialRampToValueAtTime(.0001, at + v.dur);
+      // Drive54 w07 tremolo is a series multiplier (env +/- am,
+      // env+am=1), not an LFO added to the envelope gain: depth
+      // scales with the envelope, trough = 1-amDepth of peak,
+      // and the tail can never phase-flip negative.
+      if (v.amHz > 0) {
+        const amGain = ctx.createGain(); amGain.gain.value = mix.env;
+        g.connect(amGain).connect(filt);
+        const lfo = ctx.createOscillator(), depth = ctx.createGain();
+        lfo.type = 'sine'; lfo.frequency.value = v.amHz;
+        depth.gain.value = mix.am;
+        lfo.connect(depth).connect(amGain.gain);
+        lfo.start(at); lfo.stop(at + v.dur + .03);
+      } else g.connect(filt);
+      const osc = ctx.createOscillator();
+      osc.type = v.wave;
+      // Neigh/yelp arc up first; moo/bleat/bark glide down.
+      const arc = id === 'horse-neigh' || id === 'dog-yelp' || id === 'dog-whine';
+      osc.frequency.setValueAtTime(v.f0 * pitch, at);
+      if (arc) osc.frequency.exponentialRampToValueAtTime(v.f0 * pitch * 1.45, at + v.dur * .3);
+      osc.frequency.exponentialRampToValueAtTime(v.f1 * pitch, at + v.dur);
+      const oscGain = ctx.createGain();
+      oscGain.gain.value = mix.osc;
+      osc.connect(oscGain).connect(g);
+      osc.start(at); osc.stop(at + v.dur + .03);
+      // Drive43 low voices (cow/buffalo f0 64-118 Hz is under laptop
+      // rolloff): 2nd/3rd partials carry the pitch, like engine harm.
+      for (const [ratio, pg] of [[2, mix.harm2], [3, mix.harm3]] as const) {
+        if (pg <= 0) continue;
+        const h = ctx.createOscillator(), hg = ctx.createGain();
+        h.type = v.wave; hg.gain.value = pg;
+        h.frequency.setValueAtTime(v.f0 * pitch * ratio, at);
+        h.frequency.exponentialRampToValueAtTime(v.f1 * pitch * ratio, at + v.dur);
+        h.connect(hg).connect(g); h.start(at); h.stop(at + v.dur + .03);
+      }
+      if (v.noise > 0 && this.noiseBuf) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const nGain = ctx.createGain();
+        nGain.gain.value = mix.noise;
+        src.connect(nGain).connect(g);
+        src.start(at, Math.random() * 1.5); src.stop(at + v.dur + .03);
+      }
+    }
+  }
+
+  private hornBackVoices: { start: number; end: number; peak: number }[] = [];
+  /** Drive10 traffic honk-back: distant, lowpassed, panned horn.
+   *  Drive46 w10: overlapping answers share HORN_BACK_PEAK_CAP
+   *  (see hornBackVol); non-overlapping answers are unaffected. */
+  hornBack(kind: VehicleId, distM: number, panV: number, delayS = 0): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const now = this.ctx.currentTime;
+    const t = now + (isFinite(delayS) ? Math.max(0, delayS) : 0);
+    this.hornBackVoices = this.hornBackVoices.filter(v => v.end > now);
+    const overlap = this.hornBackVoices
+      .filter(v => v.start < t + 0.34 && t < v.end)
+      .reduce((sum, v) => sum + v.peak, 0);
+    const vol = hornBackVol(distM, overlap);
+    if (vol <= 0) return;
+    this.hornBackVoices.push({ start: t, end: t + 0.34, peak: 2 * vol });
+    const [a, b] = PROFILES[kind].hornHz;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = Math.max(700, 3200 - distM * 55);
+    const pan = this.ctx.createStereoPanner();
+    pan.pan.value = Math.max(-0.8, Math.min(0.8, isFinite(panV) ? panV : 0));
+    lp.connect(pan).connect(this.master);
+    for (const hz of [a, b]) {
+      const osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+      osc.type = kind === 'cycle' ? 'sine' : 'square';
+      osc.frequency.value = hz;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.setValueAtTime(vol, t + 0.22);
+      g.gain.linearRampToValueAtTime(0, t + 0.34);
+      osc.connect(g).connect(lp); osc.start(t); osc.stop(t + 0.38);
+    }
+  }
+
+  /** Drive32 w28 passing-traffic engine voices (pan/doppler law in
+   *  trafficAudio.ts). Call every frame with driver traffic poses +
+   *  world velocities; listener velocity feeds doppler, exposure is
+   *  the caller's own-engine masking law (1 on foot). No-op before
+   *  resume(); runs while muted (out gain governs, state stays
+   *  fresh for the unmute frame, cf. w18 ambience timers). */
+  updateTraffic(sources: TrafficSource[], x: number, z: number,
+                heading: number, lvx: number, lvz: number,
+                exposure: number, dt: number): void {
+    this.trafficVoices?.update(sources, { x, z, heading },
+      lvx, lvz, exposure, dt);
+  }
+
+  // Ambience bed: pink-ish village hush + gusting wind-in-trees, loudest
+  // on foot / at a standstill, ducked under engine+speed. Birds (koel,
+  // crow, sparrow) scheduled sparsely, quieter from a moving gaadi.
+  private updateAmbience(kind: VehicleId | null, kmh: number, dt: number): void {
+    // Drive32 w18: run while muted too (out gain 0; bird() guards
+    // itself) so ambT/birdT stay honest and unmute does not resume
+    // mid-gust. Gain writes while muted are inaudible and keep the
+    // bed at the right level for the unmute frame.
+    if (!this.ctx || !this.ambGain) return;
+    const t = this.ctx.currentTime;
+    this.ambT += Math.max(0, dt);
+    const exposure = ambienceExposure(kind, kmh, this.load); // w10 one law, load-aware
+    const gust = 0.65 + 0.35 * Math.sin(this.ambT * 0.37) * Math.sin(this.ambT * 0.11 + 1.7);
+    this.ambGain.gain.setTargetAtTime(0.055 * exposure, t, 0.4);
+    this.leafGain?.gain.setTargetAtTime(0.05 * exposure * gust, t, 0.5);
+    this.leafFilter?.frequency.setTargetAtTime(650 + 450 * gust, t, 0.5);
+    this.birdT -= Math.max(0, dt);
+    if (this.birdT <= 0) {
+      // Drive32 w18 dawn layer: main passes fogOn as dusk, so
+      // subah ki dhundh is bird-heavy (interval up to 45% shorter)
+      // and the soundscape crickets/owl gate opens with it.
+      this.birdT = (3.5 + Math.random() * 8) * (1 - 0.45 * this.dusk);
+      if (exposure > 0.25) this.bird(exposure);
+    }
+  }
+
+  private bird(exposure: number): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.05;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = Math.random() * 1.4 - 0.7;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 4200; // distance softens
+    lp.connect(pan).connect(this.master);
+    const vol = 0.05 * exposure;
+    // Drive43: koel only. Crow/sparrow used to caw/chatter from a
+    // random pan (possibly inside a house); they now call from the
+    // real bird via birdCall() gated on birds.audibleBirds(). Koel
+    // has no visible bird (birds.ts), so it stays the reserved
+    // positionless layer.
+    const roll = 0;
+    if (roll < 0.4) {
+      // Koel: rising two-note "ku-oo", second note higher, twice.
+      for (const [dt0, base] of [[0, 620], [0.55, 680]] as const)
+        for (const [dt1, f0, f1] of [[0, base, base * 1.28], [0.24, base * 1.32, base * 1.72]] as const) {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f0, t + dt0 + dt1);
+          o.frequency.exponentialRampToValueAtTime(f1, t + dt0 + dt1 + 0.18);
+          g.gain.setValueAtTime(0, t + dt0 + dt1);
+          g.gain.linearRampToValueAtTime(vol, t + dt0 + dt1 + 0.04);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dt0 + dt1 + 0.22);
+          o.connect(g).connect(lp); o.start(t + dt0 + dt1); o.stop(t + dt0 + dt1 + 0.26);
+        }
+    } else if (roll < 0.65) {
+      // Crow: harsh descending caw x2 (saw through narrow band).
+      for (const dt0 of [0, 0.38]) {
+        const o = ctx.createOscillator(), bp = ctx.createBiquadFilter(), g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(980, t + dt0);
+        o.frequency.exponentialRampToValueAtTime(620, t + dt0 + 0.16);
+        bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 2.2;
+        g.gain.setValueAtTime(vol * 0.9, t + dt0);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dt0 + 0.2);
+        o.connect(bp).connect(g).connect(lp); o.start(t + dt0); o.stop(t + dt0 + 0.24);
+      }
+    } else {
+      // Sparrow/maina chatter: 3-5 short high chirps.
+      const n = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        const at = t + i * (0.11 + Math.random() * 0.05);
+        const f0 = 2900 + Math.random() * 900;
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f0, at);
+        o.frequency.exponentialRampToValueAtTime(f0 * 0.72, at + 0.06);
+        g.gain.setValueAtTime(vol * 0.7, at);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.075);
+        o.connect(g).connect(lp); o.start(at); o.stop(at + 0.09);
+      }
+    }
+  }
+
+  /** Drive43 real-bird call at world (x,z): species voice from the
+   *  actual bird main polled via birds.audibleBirds() — chicken
+   *  cluck (occasional rooster crow), peacock cry, parakeet
+   *  screech, crow caw, sparrow chatter, pigeon coo; egret silent.
+   *  Spatialised + air-muffled like animal voices. */
+  birdCall(species: string, x: number, z: number): void {
+    if (!this.ctx || !this.master || this.muted || species === 'egret')
+      return;
+    const knee = species === 'peacock' ? 30 : 20;
+    const peak = species === 'peacock' ? 0.09
+      : species === 'chicken' ? 0.07 : 0.055;
+    const sp = spatialize(this.listener, x, z, knee, peak);
+    if (sp.gain < AUDIBLE_FLOOR) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.03, vol = sp.gain;
+    const pan = ctx.createStereoPanner(); pan.pan.value = sp.pan;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = distanceLowpassHz(sp.dist);
+    lp.connect(pan).connect(this.master);
+    const tone = (hz: number, to: number, at: number, dur: number,
+        g: number, type: OscillatorType = 'sine') => {
+      const o = ctx.createOscillator(), og = ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(hz, t + at);
+      o.frequency.exponentialRampToValueAtTime(Math.max(40, to), t + at + dur);
+      og.gain.setValueAtTime(0, t + at);
+      og.gain.linearRampToValueAtTime(g, t + at + 0.02);
+      og.gain.exponentialRampToValueAtTime(0.0001, t + at + dur);
+      o.connect(og).connect(lp); o.start(t + at); o.stop(t + at + dur + 0.03);
+    };
+    const jit = 0.94 + Math.random() * 0.12;
+    switch (species) {
+      case 'chicken':
+        if (Math.random() < 0.18) { // rooster crow: rising-falling arc
+          tone(720 * jit, 1180 * jit, 0, 0.28, vol, 'sawtooth');
+          tone(1180 * jit, 760 * jit, 0.3, 0.42, vol, 'sawtooth');
+        } else for (let i = 0; i < 3; i++) // cluck-cluck-cluck
+          tone(620 * jit, 380 * jit, i * 0.16, 0.09, vol * 0.8, 'square');
+        break;
+      case 'peacock': // may-awe x2 (was fixed-anchor soundscape cry)
+        for (const dt0 of [0, 0.65]) {
+          tone(1500 * jit, 1150 * jit, dt0, 0.22, vol * 0.8, 'sawtooth');
+          tone(1250 * jit, 820 * jit, dt0 + 0.24, 0.34, vol, 'sawtooth');
+        } break;
+      case 'parakeet': // harsh descending screech x2
+        for (const dt0 of [0, 0.22])
+          tone(3400 * jit, 2100 * jit, dt0, 0.14, vol * 0.7, 'sawtooth');
+        break;
+      case 'crow':
+        for (const dt0 of [0, 0.38])
+          tone(980 * jit, 620 * jit, dt0, 0.18, vol * 0.9, 'sawtooth');
+        break;
+      case 'pigeon': // soft coo
+        tone(320 * jit, 260 * jit, 0, 0.3, vol * 0.7);
+        tone(300 * jit, 250 * jit, 0.38, 0.26, vol * 0.55);
+        break;
+      default: { // sparrow chatter
+        const n = 3 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < n; i++) {
+          const f0 = (2900 + Math.random() * 900) * jit;
+          tone(f0, f0 * 0.72, i * 0.12, 0.07, vol * 0.7);
+        } }
+    }
+  }
+
+  /** Drive43 scatter wing-flutter (birds onScatter): band noise
+   *  AM'd at wingbeat rate, gain by flock size, at the scatter
+   *  point. Chickens/peacocks heavier + slower than sparrows. */
+  scatterFlutter(species: string, count: number, x: number, z: number): void {
+    if (!this.ctx || !this.master || this.muted || !this.noiseBuf) return;
+    const sp = spatialize(this.listener, x, z, 18,
+      Math.min(0.14, 0.05 + count * 0.015));
+    if (sp.gain < AUDIBLE_FLOOR) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const heavy = species === 'chicken' || species === 'peacock';
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    src.loop = true;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.Q.value = 0.7;
+    bp.frequency.value = heavy ? 900 : 1600;
+    const g = ctx.createGain();
+    const dur = heavy ? 0.9 : 0.65;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(sp.gain, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lfo = ctx.createOscillator(), depth = ctx.createGain();
+    lfo.type = 'sine'; lfo.frequency.value = heavy ? 8 : 12;
+    depth.gain.value = sp.gain * 0.45;
+    lfo.connect(depth).connect(g.gain);
+    const pan = ctx.createStereoPanner(); pan.pan.value = sp.pan;
+    src.connect(bp).connect(g).connect(pan).connect(this.master);
+    src.start(t, Math.random() * 1.5); src.stop(t + dur + 0.05);
+    lfo.start(t); lfo.stop(t + dur + 0.05);
+    if (species === 'chicken') this.birdCall('chicken', x, z); // alarm cluck
+  }
+
+  /** Drive25 W26 pickup/delivery jingle: 3 rising sines, pitch lifts
+   *  with streak (0 = pickup). Same ctx/muted guard as shove(). */
+  reward(streak: number): void {
+    if (!this.ctx || !this.master || this.muted) return;
+    const t = this.ctx.currentTime, lift = Math.min(5, Math.max(0, streak)) * 40;
+    [660, 880, 1175].forEach((hz, i) => {
+      const osc = this.ctx!.createOscillator(), g = this.ctx!.createGain();
+      osc.type = 'sine'; osc.frequency.value = hz + lift;
+      const at = t + i * .09;
+      g.gain.setValueAtTime(.0001, at);
+      g.gain.exponentialRampToValueAtTime(.16, at + .015);
+      g.gain.exponentialRampToValueAtTime(.0001, at + .28);
+      osc.connect(g).connect(this.master!);
+      osc.start(at); osc.stop(at + .3);
+    });
   }
 
   /** Shove/hijack thud: pitch-dropping sine + lowpassed noise burst. */
@@ -379,9 +1941,30 @@ export class GameAudio {
     comp.threshold.value = -18;
     comp.ratio.value = 8;
     comp.connect(ctx.destination);
+    // Drive28 B58: out = calibrated master x settings; master = SFX
+    // bus at settings.sfx; music bus joins at out (see field note).
+    this.out = ctx.createGain();
+    this.out.gain.value = this.muted ? 0 : MASTER_GAIN * this.settings.master;
+    this.out.connect(comp);
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : MASTER_GAIN;
-    this.master.connect(comp);
+    this.master.gain.value = this.settings.sfx;
+    this.master.connect(this.out);
+    this.musicBus = ctx.createGain();
+    this.musicBus.gain.value = this.settings.music;
+    this.musicBus.connect(this.out);
+    // Drive24 W17 P0 bus split: continuous voices -> bus -> duck ->
+    // master; one-shots (crash/horn/footstep/bird/shove) -> master
+    // directly. Before, master -> duck -> comp ducked EVERYTHING, so
+    // crash() attenuated its own transient ~66% at full strength.
+    this.bus = ctx.createGain();
+    this.duckGain = ctx.createGain();
+    this.bus.connect(this.duckGain).connect(this.master);
+    // Drive32 w18: placed ambience joins the ducked bus (it was on
+    // master, so tubewell/canal/bell rode OVER a crash while the
+    // generic amb/leaf bed ducked under it). Voice-blip/handpump
+    // duck briefly under a hit too: the hit punches through, as
+    // intended. Stings stay on musicBus, unducked.
+    this.soundscape = new VillageSoundscape(ctx, this.bus, this.musicBus);
 
     // Shared white-noise buffer (2 s), looped by every noise voice.
     const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -392,12 +1975,17 @@ export class GameAudio {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
-      src.start();
+      // Drive24 W17: random loop offset per voice. All 8 looped voices
+      // shared one buffer started in phase = correlated hiss/comb
+      // colouration when wind+skid+rumble stack in a dirt drift.
+      src.start(0, Math.random() * 2);
       return src;
     };
 
     // Engine: osc + sub -> filter -> putter AM -> engineGain -> master.
     this.osc = ctx.createOscillator();
+    this.fundGain = ctx.createGain(); // Drive57 w08 (was unity stack)
+    this.fundGain.gain.value = 0;
     this.sub = ctx.createOscillator();
     this.subGain = ctx.createGain();
     this.engineFilter = ctx.createBiquadFilter();
@@ -406,9 +1994,21 @@ export class GameAudio {
     this.putterGain = ctx.createGain();
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
-    this.osc.connect(this.engineFilter);
+    this.osc.connect(this.fundGain).connect(this.engineFilter); // w08
     this.sub.connect(this.subGain).connect(this.engineFilter);
-    this.engineFilter.connect(this.putterGain).connect(this.engineGain).connect(this.master);
+    // Drive24 W17 harmonic partials + 35 Hz highpass so inaudible sub
+    // energy stops pumping the compressor on laptop speakers.
+    this.harmOsc = [ctx.createOscillator(), ctx.createOscillator()];
+    this.harmGain = [ctx.createGain(), ctx.createGain()];
+    for (let i = 0; i < 2; i++) {
+      this.harmGain[i].gain.value = 0;
+      this.harmOsc[i].connect(this.harmGain[i]).connect(this.engineFilter);
+      this.harmOsc[i].start();
+    }
+    const engineHp = ctx.createBiquadFilter();
+    engineHp.type = 'highpass'; engineHp.frequency.value = 35; engineHp.Q.value = 0.5;
+    this.engineFilter.connect(this.putterGain).connect(engineHp)
+      .connect(this.engineGain).connect(this.bus);
     this.osc.start();
     this.sub.start();
 
@@ -426,7 +2026,7 @@ export class GameAudio {
     this.exhaustFilter.Q.value = 0.7;
     this.exhaustGain = ctx.createGain();
     this.exhaustGain.gain.value = 0;
-    noise().connect(this.exhaustFilter).connect(this.exhaustGain).connect(this.master);
+    noise().connect(this.exhaustFilter).connect(this.exhaustGain).connect(this.bus);
 
     // Wind/tyre noise.
     this.windFilter = ctx.createBiquadFilter();
@@ -434,7 +2034,24 @@ export class GameAudio {
     this.windFilter.Q.value = 0.5;
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
-    noise().connect(this.windFilter).connect(this.windGain).connect(this.master);
+    noise().connect(this.windFilter).connect(this.windGain).connect(this.bus);
+
+    // Drive24 W17 tyre roar voice (gain/filter driven in update()).
+    this.tyreFilter = ctx.createBiquadFilter();
+    this.tyreFilter.type = 'bandpass';
+    this.tyreFilter.Q.value = 0.6;
+    this.tyreFilter.frequency.value = 1000;
+    this.tyreGain = ctx.createGain();
+    this.tyreGain.gain.value = 0;
+    noise().connect(this.tyreFilter).connect(this.tyreGain).connect(this.bus);
+
+    // Drive36 w10 wet splash: band noise on the ducked bus.
+    this.wetFilter = ctx.createBiquadFilter();
+    this.wetFilter.type = 'bandpass'; this.wetFilter.Q.value = 0.7;
+    this.wetFilter.frequency.value = 1200;
+    this.wetGain = ctx.createGain();
+    this.wetGain.gain.value = 0;
+    noise().connect(this.wetFilter).connect(this.wetGain).connect(this.bus);
 
     // Cycle chain: high metallic band, through the putter AM for
     // freewheel ticking (engineGain is 0 on the cycle, so route chain
@@ -445,20 +2062,76 @@ export class GameAudio {
     this.chainGain = ctx.createGain();
     this.chainGain.gain.value = 0;
     this.chainAm = ctx.createGain();
-    noise().connect(this.chainFilter).connect(this.chainAm).connect(this.chainGain).connect(this.master);
+    noise().connect(this.chainFilter).connect(this.chainAm).connect(this.chainGain).connect(this.bus);
     // Share the LFO: second depth tap into chainAm.gain.
     this.chainDepth = ctx.createGain();
     this.chainDepth.gain.value = 0;
     this.putterLfo.connect(this.chainDepth).connect(this.chainAm.gain);
 
     // Tyre skid: narrow band noise, gain driven by setSkid() per frame.
+    // Drive43: + stick-slip tonal partials (hz, hz*2.02, flutter AM
+    // 27 Hz) + gravel crunch band, all through a stereo pan fed by
+    // per-tyre slip centroid — front-plough vs rear drift vs brake
+    // lock no longer one identical mono hiss.
     this.skidFilter = ctx.createBiquadFilter();
     this.skidFilter.type = 'bandpass';
     this.skidFilter.Q.value = 2.2;
     this.skidFilter.frequency.value = 900;
     this.skidGain = ctx.createGain();
-    this.skidGain.gain.value = this.skidLevel * 0.16;
-    noise().connect(this.skidFilter).connect(this.skidGain).connect(this.master);
+    this.skidGain.gain.value = Math.pow(this.skidLevel, 1.35) * 0.48; // Drive24: match runtime formula (was stale *0.16)
+    this.skidPan = ctx.createStereoPanner();
+    this.skidPan.connect(this.bus);
+    noise().connect(this.skidFilter).connect(this.skidGain).connect(this.skidPan);
+    this.skidToneGain = ctx.createGain();
+    this.skidToneGain.gain.value = 0;
+    this.skidToneGain.connect(this.skidPan);
+    this.skidToneOsc = [ctx.createOscillator(), ctx.createOscillator()];
+    for (let i = 0; i < 2; i++) {
+      const og = ctx.createGain();
+      // Drive56 w02: partials normalised to sum 1 (was 1 + 0.45).
+      og.gain.value = skidToneRenderMix(0, 0).partials[i];
+      this.skidToneOsc[i].type = 'triangle';
+      this.skidToneOsc[i].frequency.value = 900 * (i === 0 ? 1 : 2.02);
+      this.skidToneOsc[i].connect(og).connect(this.skidToneGain);
+      this.skidToneOsc[i].start();
+    }
+    const flutter = ctx.createOscillator();
+    flutter.type = 'sine'; flutter.frequency.value = 27;
+    this.skidFlutterDepth = ctx.createGain();
+    this.skidFlutterDepth.gain.value = 0;
+    flutter.connect(this.skidFlutterDepth).connect(this.skidToneGain.gain);
+    flutter.start();
+    const crunchFilter = ctx.createBiquadFilter();
+    crunchFilter.type = 'bandpass'; crunchFilter.Q.value = 0.6;
+    crunchFilter.frequency.value = 3200; // gravel spray band
+    this.skidCrunchGain = ctx.createGain();
+    this.skidCrunchGain.gain.value = 0;
+    noise().connect(crunchFilter).connect(this.skidCrunchGain)
+      .connect(this.skidPan);
+    // Drive43 brake pad/drum squeal osc (gain/freq in update()).
+    this.brakeOsc = ctx.createOscillator();
+    this.brakeOsc.type = 'sine'; this.brakeOsc.frequency.value = 3000;
+    this.brakeGain = ctx.createGain(); this.brakeGain.gain.value = 0;
+    this.brakeOsc.connect(this.brakeGain).connect(this.bus);
+    this.brakeOsc.start();
+
+    // Surface rumble: lowpassed noise (tyre carcass / loose ground).
+    this.rumbleFilter = ctx.createBiquadFilter();
+    this.rumbleFilter.type = 'lowpass';
+    this.rumbleFilter.Q.value = 0.9;
+    this.rumbleFilter.frequency.value = 160;
+    this.rumbleGain = ctx.createGain();
+    this.rumbleGain.gain.value = this.rumbleLevel * 0.22;
+    noise().connect(this.rumbleFilter).connect(this.rumbleGain).connect(this.bus);
+
+    // Drive32 w18 reverse-gear whine: triangle, gain/freq in update().
+    this.revOsc = ctx.createOscillator();
+    this.revOsc.type = 'triangle';
+    this.revOsc.frequency.value = 520;
+    this.revGain = ctx.createGain();
+    this.revGain.gain.value = 0;
+    this.revOsc.connect(this.revGain).connect(this.bus);
+    this.revOsc.start();
 
     // Panel scrape: harsh high band, gain driven by scrape()/update().
     this.scrapeFilter = ctx.createBiquadFilter();
@@ -467,6 +2140,23 @@ export class GameAudio {
     this.scrapeFilter.frequency.value = 1900;
     this.scrapeGain = ctx.createGain();
     this.scrapeGain.gain.value = 0;
-    noise().connect(this.scrapeFilter).connect(this.scrapeGain).connect(this.master);
+    noise().connect(this.scrapeFilter).connect(this.scrapeGain)
+      .connect(this.scrapePan = ctx.createStereoPanner()).connect(this.bus); // W10-B: pan on ducked bus
+
+    // Drive10 ambience: village hush = noise through steep lowpass
+    // (pink-ish), wind-in-trees = gusting bandpass. Gains driven by
+    // updateAmbience(); start silent so spawn is never blasted.
+    const ambFilter = ctx.createBiquadFilter();
+    ambFilter.type = 'lowpass'; ambFilter.frequency.value = 380; ambFilter.Q.value = 0.4;
+    this.ambGain = ctx.createGain(); this.ambGain.gain.value = 0;
+    noise().connect(ambFilter).connect(this.ambGain).connect(this.bus);
+    this.leafFilter = ctx.createBiquadFilter();
+    this.leafFilter.type = 'bandpass'; this.leafFilter.frequency.value = 800; this.leafFilter.Q.value = 0.45;
+    this.leafGain = ctx.createGain(); this.leafGain.gain.value = 0;
+    noise().connect(this.leafFilter).connect(this.leafGain).connect(this.bus);
+
+    // Drive32 w28 passing-traffic voices on the ducked continuous
+    // bus (a crash ducks them with engine/wind/ambience).
+    this.trafficVoices = new TrafficEngineVoices(ctx, this.bus, buf);
   }
 }
