@@ -1,0 +1,455 @@
+// Drive29 W04: enter / exit / hijack paths — no statue-glide, no
+// through-door lerp. Pure logic, no THREE: main.ts transforms the
+// vehicle-LOCAL samples by the vehicle matrix each frame, so a
+// rolling gaadi carries the climber (hijack momentum preserved).
+//
+// Replaces the Drive24 straight Idle-pose lerp hero->seat, which
+// glided through door/bodywork from any approach angle (front, rear,
+// passenger side) in a frozen Idle clip.
+//
+// Path law (every vehicle, both directions):
+//   approach (gait, stride-matched) -> HAND PLANT beat (root still,
+//   near hand reaches the handle/grip/rail and stays planted in
+//   vehicle-local space) -> swing/climb (root crosses the body plane
+//   ONLY inside the door sector, near foot on step/sill, hand still
+//   planted) -> settle (hand slides handle->grip, seated IK weight
+//   ramps to 1). Exit is the exact reverse. Hijack prepends a yank
+//   beat: hero sidesteps clear while the driver is ejected along the
+//   reverse path, then enters — bodies never overlap, driver never
+//   teleports.
+// Anti-glide invariant (tested): any sample where the root moves
+// faster than 0.35 m/s is either gait-animated at stride-matched
+// rate, or a contact climb with handW >= .9 planted.
+// Timing: total duration always inside the master-plan 0.85-1.35 s
+// band; approach distance beyond the baked allowance extends the
+// duration toward the cap instead of speeding the feet up, and the
+// entry gate refuses starts too far from the doorstep to fit.
+//
+// Local frame = seated.ts game-local: forward +Z, driver side -X,
+// hero Left = +X. Seat coords/entryDur mirror SEAT (seated.ts);
+// entryPath.test.ts asserts they cannot drift apart. Hand/step
+// points marked [proposed] are derived from SEAT/footprint geometry,
+// NOT measured on the GLBs — screenshot gate must verify palm/sole
+// contact per vehicle before this is called contact-true.
+
+export type EntryVehicleId =
+  'cycle' | 'scooter' | 'tractor' | 'auto' | 'pickup' | 'truck';
+export type EntryPhase = 'in' | 'out' | 'hijack';
+export type EntryKind = 'straddle' | 'open' | 'step' | 'door';
+
+export interface EntrySocket {
+  kind: EntryKind;
+  /** Seat surface centre, mirrors SEAT[id].seat. */
+  seat: [number, number, number];
+  /** Mirrors SEAT[id].entryDur (0.85-1.35 master-plan band). */
+  entryDur: number;
+  /** Body half-width at the door (FOOTPRINT r in main.ts). */
+  halfWidth: number;
+  /** Longitudinal centre of the door/opening sector. */
+  doorZ: number;
+  /** Near-hand plant point on the canonical driver side (-X);
+   *  mirrored for passenger-side entry on open/straddle/step. */
+  hand: [number, number, number];
+  /** Near-foot plant (step/sill/footboard), canonical side. */
+  step: [number, number, number] | null;
+  /** Near grip the hand settles onto (SEAT gripR canonical). */
+  grip: [number, number, number];
+  /** Spine lean while climbing / seated (SEAT lean). */
+  lean: number;
+  /** Door vehicles: driver side only. Others: either side. */
+  driverSideOnly: boolean;
+  /** Drive30 W04 door swing (pickup/truck only): hinge in game-local
+   *  coords (GLB door_hinge node, PI wrap applied) + max open angle.
+   *  The GLB door parts hang off door_hinge (Blender split); entry
+   *  samples carry doorAngle synced to the beats and the near hand
+   *  rides the handle arc while the door moves. */
+  door?: { hinge: [number, number, number]; maxAngle: number;
+    /** Frame/B-pillar grab the hand transfers to during swing —
+     *  the open handle ends 0.83m from the sill shoulder (arm .54),
+     *  so planting on it through the swing was unreachable. */
+    frame: [number, number, number] };
+}
+
+export const ENTRY: Record<EntryVehicleId, EntrySocket> = {
+  // Straddle: hand on near bar grip, leg swings over the saddle.
+  cycle: { kind: 'straddle', seat: [0, .87, -.27], entryDur: .85,
+    halfWidth: .32, doorZ: -.27, hand: [-.19, 1.07, .18], step: null,
+    grip: [-.19, 1.07, .18], lean: .55, driverSideOnly: false }, // Drive34 swept bar mirrors SEAT
+  scooter: { kind: 'straddle', seat: [0, .87, -.08], entryDur: .85,
+    halfWidth: .35, doorZ: -.08, hand: [-.31, 1.03, .30], step: null,
+    grip: [-.31, 1.03, .30], lean: .38, driverSideOnly: false },
+  // Step-up: hand on grab point [proposed: mudguard/seat edge],
+  // near foot on the footboard edge (top .769 measured, x [proposed]).
+  tractor: { kind: 'step', seat: [0, 1.37, -.48], entryDur: 1.05,
+    halfWidth: .95, doorZ: -.48, hand: [-.62, 1.45, -.15],
+    step: [-.55, .77, -.08], grip: [-.19, 1.70, .10], lean: .58, // w08
+    driverSideOnly: false },
+  // Open side: hand on side rail [proposed], foot on floor edge
+  // (floor top .285 measured at |x|=.16, edge x [proposed]).
+  auto: { kind: 'open', seat: [0, .76, .28], entryDur: 1.05,
+    halfWidth: .75, doorZ: .28, hand: [-.72, .95, -.05],
+    step: [-.55, .285, .28], grip: [-.245, 1.01, .63], lean: .25,
+    driverSideOnly: false },
+  // Door: hand on the MEASURED handle (Drive30 W04 Blender split:
+  // pickup handle comp centre game (-.785,1.007,.204), door shell
+  // z .008..1.002, hinge z .98; truck handle [proposed] on the cut
+  // door panel, hinge z 2.02), foot on sill/floor edge (floor .46
+  // code-built tub), crosses only at doorZ sector.
+  pickup: { kind: 'door', seat: [-.38, .64, .15], entryDur: 1.25,
+    halfWidth: .95, doorZ: .15, hand: [-.785, 1.007, .204],
+    step: [-.80, .46, .15], grip: [-.57, .94, .52], lean: .10,
+    driverSideOnly: true,
+    door: { hinge: [-.72, 1.0, .98], maxAngle: 1.08,
+      frame: [-.70, 1.30, .02] } },
+  truck: { kind: 'door', seat: [-.45, 1.12, 1.54], entryDur: 1.25,
+    halfWidth: 1.1, doorZ: 1.54, hand: [-1.0, 1.32, 1.28],
+    step: [-.85, .62, 1.45], grip: [-.66, 1.32, 1.82], lean: .14,
+    driverSideOnly: true,
+    door: { hinge: [-.90, 1.3, 2.02], maxAngle: 1.01,
+      frame: [-.95, 1.65, 1.25] } },
+};
+
+import { WALK_AUTHORED, RUN_AUTHORED } from './heroGait.ts';
+export { WALK_AUTHORED, RUN_AUTHORED } from './heroGait.ts'; // w07 single source (Run 5.9 compromise, was 4.22)
+const ANKLE_H = .145; // w08 ankle law + w07 gait source
+
+const DOOR_SECTOR_HALF = .55;       // |z-doorZ| allowed inside body plane
+const APPROACH_SPEED = 2.0;         // purposeful walk/jog to doorstep
+const APPROACH_BAKED = .25;         // seconds of approach in entryDur
+
+const clamp = (x: number, a: number, b: number) =>
+  Math.max(a, Math.min(b, x));
+const smooth = (k: number) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const wrapYaw = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+export interface Doorstep { x: number; z: number; side: -1 | 1 }
+/** Where the hero stands to enter / lands on exit, vehicle-local. */
+export function doorstep(id: EntryVehicleId, side: -1 | 1): Doorstep {
+  const s = ENTRY[id];
+  return { x: side * (s.halfWidth + .5), z: s.doorZ, side };
+}
+
+export type GateReason = 'ok' | 'wrong-side' | 'too-far' | 'front-rear';
+export interface EntryGate {
+  ok: boolean; reason: GateReason; side: -1 | 1;
+  door: Doorstep; dist: number;
+}
+/** May the hero start entering from this vehicle-local position?
+ *  Door vehicles demand the driver-side door sector — entering a
+ *  pickup from the tail or passenger side is refused with a reason
+ *  the prompt can teach, instead of lerping through the bodywork. */
+export function entryGate(id: EntryVehicleId,
+    hx: number, hz: number): EntryGate {
+  const s = ENTRY[id];
+  const sides: (-1 | 1)[] = s.driverSideOnly ? [-1] : [-1, 1];
+  let best: EntryGate | null = null;
+  for (const side of sides) {
+    const door = doorstep(id, side);
+    const dist = Math.hypot(hx - door.x, hz - door.z);
+    if (!best || dist < best.dist)
+      best = { ok: false, reason: 'too-far', side, door, dist };
+  }
+  const g = best!;
+  const maxDist = s.kind === 'door' ? 1.15 : 1.35;
+  if (s.driverSideOnly && hx > -s.halfWidth + .2) g.reason = 'wrong-side';
+  else if (Math.abs(hz - s.doorZ) > 1.6) g.reason = 'front-rear';
+  else if (g.dist > maxDist) g.reason = 'too-far';
+  else { g.ok = true; g.reason = 'ok'; }
+  return g;
+}
+
+export interface EntrySample {
+  /** Hero group origin, vehicle-local. */
+  x: number; y: number; z: number;
+  /** Yaw relative to vehicle heading. */
+  yaw: number;
+  gait: 'Idle_Loop' | 'Walk_Loop' | 'Run_Loop';
+  gaitRate: number;
+  /** Root speed this sample (m/s, local) — anti-glide evidence. */
+  speed: number;
+  /** Seated IK blend (hips/spine/far limbs) 0..1. */
+  seatedW: number;
+  /** Near-hand IK: weight + wrist target (vehicle-local). */
+  handW: number; hand: [number, number, number];
+  handSide: 'L' | 'R';
+  /** Near-foot IK: weight + ankle target (vehicle-local). */
+  footW: number; foot: [number, number, number] | null;
+  footSide: 'L' | 'R';
+  lean: number;
+  beat: string;
+  /** Drive30 W04: driver-door swing angle (rad, 0 = shut). Synced:
+   *  opens during reach/yank while the hand rides the handle arc,
+   *  fully open before the root crosses the body plane, pulled shut
+   *  during settle (entry) / step-down (exit). 0 on open vehicles. */
+  doorAngle: number;
+}
+
+interface Key {
+  t: number; x: number; y: number; z: number; yaw: number;
+  seatedW: number; handW: number; hand: [number, number, number];
+  footW: number; foot: [number, number, number] | null;
+  lean: number; beat: string; gait: boolean;
+  /** Door open fraction 0..1 at this key (door vehicles). */
+  doorT: number;
+  /** Hand is on the door handle at this key (rides its arc). */
+  handDoor: boolean;
+}
+
+/** Handle point carried around the hinge by the door swing. */
+export function handleAt(id: EntryVehicleId, doorT: number):
+    [number, number, number] {
+  const s = ENTRY[id], h = s.hand;
+  if (!s.door) return [...h];
+  const a = doorT * s.door.maxAngle, [hx, , hz] = s.door.hinge;
+  const dx = h[0] - hx, dz = h[2] - hz;
+  const c = Math.cos(a), sn = Math.sin(a);
+  return [hx + dx * c + dz * sn, h[1], hz - dx * sn + dz * c];
+}
+
+export interface EntryPath {
+  dur: number; side: -1 | 1; door: Doorstep;
+  /** Seconds until the yank beat (hijack driver-eject start). */
+  yankAt: number;
+  /** Landing / start point for finishExit bookkeeping. */
+  land: { x: number; z: number; yaw: number };
+  sample(k: number): EntrySample;
+}
+
+function buildKeys(id: EntryVehicleId, phase: EntryPhase,
+    hx: number, hz: number, hyaw: number, sideIn?: -1 | 1):
+    { keys: Key[]; dur: number; side: -1 | 1; door: Doorstep;
+      yankAt: number } {
+  const s = ENTRY[id];
+  const gate = entryGate(id, hx, hz);
+  const side: -1 | 1 = phase === 'out'
+    ? (s.driverSideOnly ? -1 : (sideIn ?? -1)) : gate.side;
+  const m = side === -1 ? 1 : -1; // mirror canonical -X to side
+  const door = doorstep(id, side);
+  const seatY = s.seat[1] + .09 - .886; // seatLocalPos law
+  // Canonical seat x is 0 (centre) or negative (driver); passenger-side
+  // entry on centre-seat vehicles keeps x=0, door vehicles never mirror.
+  const sx = s.seat[0];
+  const hand: [number, number, number] = [m * s.hand[0], s.hand[1], s.hand[2]];
+  const frame: [number, number, number] = s.door ? [...s.door.frame] : hand;
+  const grip: [number, number, number] = [m * s.grip[0], s.grip[1], s.grip[2]];
+  const step: [number, number, number] | null = s.step
+    ? [m * s.step[0], s.step[1] + ANKLE_H, s.step[2]] : null;
+  const faceIn = Math.atan2(-side, 0);   // facing the vehicle
+  const faceOut = Math.atan2(side, 0);   // facing away
+  const sillX = side * (s.halfWidth - .18);
+  const sillY = seatY * .55 + (s.kind === 'straddle' ? .16 : 0);
+
+  // Beat durations. Approach extends total toward the 1.35 cap
+  // instead of speeding feet; mount beats compress to floors.
+  const approachDist = phase === 'out' ? 0
+    : Math.hypot(hx - door.x, hz - door.z);
+  const approachT = phase === 'out' ? 0
+    : clamp(approachDist / APPROACH_SPEED, .1,
+        phase === 'hijack' ? .45 : .55);
+  // Hijack: yank sidestep + hold while the driver clears the sector.
+  const yankT = phase === 'hijack' ? .22 : 0;
+  const holdT = phase === 'hijack' ? .16 : 0;
+  let dur = clamp(s.entryDur + yankT + holdT
+    + Math.max(0, approachT - APPROACH_BAKED), .85, 1.35);
+  if (phase === 'out') dur = s.entryDur;
+  const fixed = approachT + yankT + holdT;
+  const mount = Math.max(.38, dur - fixed);
+  dur = fixed + mount;
+  // Mount split: reach / swing / settle (exit: reach / swing / step).
+  // Hijack reach is the hold beat, so mount is swing+settle only.
+  const reachT = phase === 'hijack' ? 0 : mount * .16;
+  const swingT = phase === 'hijack' ? mount * .62 : mount * .52;
+  const settleT = mount - reachT - swingT;
+
+  const K = (t: number, x: number, y: number, z: number, yaw: number,
+      seatedW: number, handW: number, handP: [number, number, number],
+      footW: number, footP: [number, number, number] | null,
+      lean: number, beat: string, gait: boolean, doorT = 0): Key =>
+    ({ t, x, y, z, yaw, seatedW, handW,
+       // Door vehicles: a hand planted on the handle (handP === hand)
+       // rides the handle arc as the door swings; grip targets and
+       // open vehicles keep their point.
+       hand: s.door && handP === hand ? handleAt(id, doorT) : handP,
+       footW, foot: footP, lean, beat, gait, doorT,
+       handDoor: !!s.door && handP === hand });
+
+  const keys: Key[] = [];
+  if (phase !== 'out') {
+    let t = 0;
+    const travelYaw = approachDist > .12
+      ? Math.atan2(door.x - hx, door.z - hz) : hyaw;
+    keys.push(K(t, hx, 0, hz, hyaw, 0, 0, hand, 0, step, .02,
+      'approach', true));
+    t += approachT;
+    keys.push(K(t, door.x, 0, door.z, travelYaw, 0, 0, hand, 0, step,
+      .04, 'approach', true));
+    if (phase === 'hijack') {
+      // Yank: sidestep forward-clear of the door sector while the
+      // driver comes out through it; hand grabs the handle. Hold
+      // planted aside until the driver has fled past — hero and
+      // driver never occupy the sector at the same time. Swing then
+      // goes diagonally aside->sill, entering the sector as the
+      // body plane is crossed.
+      t += yankT;
+      keys.push(K(t, door.x, 0, door.z + .55, faceIn, 0, 1, hand, 0,
+        step, .16, 'yank', true, .55));
+      t += holdT;
+      keys.push(K(t, door.x, 0, door.z + .55, faceIn, 0, 1, hand, 0,
+        step, .14, 'reach', false, 1));
+    } else {
+      // Reach: root planted at doorstep, turns to face the vehicle,
+      // near hand plants on handle/grip/rail BEFORE body crosses.
+      t += reachT;
+      keys.push(K(t, door.x, 0, door.z, faceIn, 0, 1, hand, 0, step,
+        .14, 'reach', false, 1));
+    }
+    // Swing/climb: through the door sector only, foot to step,
+    // hand planted (constant local target), yaw to forward.
+    const swingStart = t;
+    t += swingT * .55;
+    keys.push(K(t, sillX, sillY, s.doorZ, faceIn * .45, .35, 1, frame,
+      step ? 1 : 0, step, .22, 'swing', false, 1));
+    t = swingStart + swingT;
+    keys.push(K(t, sx, seatY, s.seat[2], 0, .8, 1, frame,
+      step ? .6 : 0, step, s.lean, 'swing', false, 1));
+    // Settle: hand pulls the door shut on the handle, then slides
+    // handle->grip; seated weight to 1. (Open vehicles: same keys,
+    // doorT inert, hand just pauses on the rail/grip point.)
+    t += settleT * .55;
+    keys.push(K(t, sx, seatY, s.seat[2], 0, .92, 1, hand, 0, step,
+      s.lean, 'settle', false, 0));
+    t += settleT * .45;
+    keys.push(K(t, sx, seatY, s.seat[2], 0, 1, 1, grip, 0, step,
+      s.lean, 'settle', false));
+    dur = t;
+  } else {
+    // Exit: exact reverse — hand plants first, swing out through
+    // the sector, then a gaited step-back to the doorstep.
+    let t = 0;
+    keys.push(K(t, sx, seatY, s.seat[2], 0, 1, 1, grip, 0, step,
+      s.lean, 'settle', false));
+    t += reachT * .5;
+    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .15, .85, .85, hand,
+      step ? .3 : 0, step, .16, 'reach', false, 0));
+    t += reachT * .5;
+    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .3, .75, 1, hand,
+      step ? .6 : 0, step, .2, 'reach', false, 1));
+    t += swingT * .55;
+    keys.push(K(t, sillX, sillY, s.doorZ, faceIn * .7, .3, 1, frame,
+      step ? 1 : 0, step, .22, 'swing', false, 1));
+    t += swingT * .45;
+    keys.push(K(t, door.x, 0, door.z, faceOut, 0, .55, hand, 0, step,
+      .08, 'step-down', true, 1));
+    t += settleT;
+    // Step-back pushes the door shut (hand rides the closing arc,
+    // weight fading as it lets go at the latch).
+    keys.push(K(t, door.x + side * .3, 0, door.z, faceOut, 0, .3, hand,
+      0, step, .02, 'step-back', true, 0));
+    dur = t;
+  }
+  return { keys, dur, side, door, yankAt: approachT };
+}
+
+function sampleKeys(id: EntryVehicleId, keys: Key[], dur: number, side: -1 | 1,
+    k: number): EntrySample {
+  const t = clamp(k, 0, 1) * dur;
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1].t) i++;
+  const a = keys[i], b = keys[i + 1];
+  const seg = Math.max(1e-6, b.t - a.t);
+  const u = smooth((t - a.t) / seg);
+  // Root speed of this segment (peak of smoothstep = 1.5x mean).
+  const dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  const meanSpeed = dist / seg;
+  // Instantaneous root speed under smoothstep easing; gait rate
+  // follows it so feet neither skate at beat ends nor race mid-beat.
+  const uu = clamp((t - a.t) / seg, 0, 1);
+  const speed = meanSpeed * 6 * uu * (1 - uu);
+  const gaited = b.gait && dist > .03;
+  const gait = !gaited || meanSpeed < .18 ? 'Idle_Loop'
+    : meanSpeed > 2.8 ? 'Run_Loop' : 'Walk_Loop';
+  const gaitRate = gait === 'Run_Loop'
+    ? clamp(speed / RUN_AUTHORED, .04, 1.2)
+    : gait === 'Walk_Loop'
+      ? clamp(speed / WALK_AUTHORED, .04, 2.1) : 1;
+  const doorT = lerp(a.doorT, b.doorT, u);
+  // Both ends on the handle: ride the exact arc, not the chord
+  // (chord sagged 11cm inside the swing at pickup radius).
+  const hand: [number, number, number] = a.handDoor && b.handDoor
+    ? handleAt(id, doorT)
+    : [lerp(a.hand[0], b.hand[0], u), lerp(a.hand[1], b.hand[1], u),
+       lerp(a.hand[2], b.hand[2], u)];
+  const foot = a.foot && b.foot ? [
+    lerp(a.foot[0], b.foot[0], u), lerp(a.foot[1], b.foot[1], u),
+    lerp(a.foot[2], b.foot[2], u)] as [number, number, number]
+    : (b.foot ?? a.foot);
+  return {
+    x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), z: lerp(a.z, b.z, u),
+    yaw: a.yaw + wrapYaw(b.yaw - a.yaw) * u,
+    gait, gaitRate, speed,
+    seatedW: lerp(a.seatedW, b.seatedW, u),
+    handW: lerp(a.handW, b.handW, u), hand,
+    handSide: side === -1 ? 'R' : 'L',
+    footW: lerp(a.footW, b.footW, u), foot,
+    footSide: side === -1 ? 'R' : 'L',
+    lean: lerp(a.lean, b.lean, u), beat: b.beat,
+    doorAngle: doorT * (ENTRY[id].door?.maxAngle ?? 0),
+  };
+}
+
+/** Build an enter/exit/hijack path. hx/hz/hyaw = hero vehicle-local
+ *  start (enter/hijack; ignored for exit). sideIn = chosen exit side
+ *  for either-side vehicles (main picks the clearer landing). */
+export function buildEntry(id: EntryVehicleId, phase: EntryPhase,
+    hx = 0, hz = 0, hyaw = 0, sideIn?: -1 | 1): EntryPath {
+  const { keys, dur, side, door, yankAt } =
+    buildKeys(id, phase, hx, hz, hyaw, sideIn);
+  const last = keys[keys.length - 1];
+  return {
+    dur, side, door, yankAt,
+    land: { x: last.x, z: last.z, yaw: last.yaw },
+    sample: (k: number) => sampleKeys(id, keys, dur, side, k),
+  };
+}
+
+/** Hijacked driver: seat -> doorstep -> flee point, vehicle-local.
+ *  Timed in seconds from the yank beat (startSec = hero approach
+ *  duration): driver is out of the door sector before the hero
+ *  swings in, and main hands the NPC to its flee state at done. */
+export function driverEject(id: EntryVehicleId, tSec: number,
+    startSec: number): {
+  x: number; y: number; z: number; yaw: number;
+  gait: 'Idle_Loop' | 'Walk_Loop'; gaitRate: number; lean: number;
+  done: boolean;
+} {
+  const s = ENTRY[id];
+  const door = doorstep(id, -1);
+  const seatY = s.seat[1] + .09 - .886;
+  const flee = { x: door.x - 1.35, z: door.z + .55 };
+  const keys = [
+    { t: 0, x: s.seat[0], y: seatY, z: s.seat[2], yaw: 0, lean: s.lean },
+    { t: .16, x: s.seat[0], y: seatY, z: s.seat[2], yaw: -.5, lean: .3 },
+    { t: .44, x: door.x, y: 0, z: door.z, yaw: -Math.PI / 2, lean: .28 },
+    { t: .72, x: flee.x, y: 0, z: flee.z,
+      yaw: Math.atan2(flee.x - door.x, flee.z - door.z), lean: .12 },
+  ];
+  const t = clamp(tSec - startSec, 0, .72);
+  let i = 0;
+  while (i < keys.length - 2 && t > keys[i + 1].t) i++;
+  const a = keys[i], b = keys[i + 1];
+  const seg = Math.max(1e-6, b.t - a.t);
+  const uu = clamp((t - a.t) / seg, 0, 1);
+  const u = smooth(uu);
+  const dist = Math.hypot(b.x - a.x, b.z - a.z);
+  const speed = dist / seg * 6 * uu * (1 - uu);
+  return {
+    x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), z: lerp(a.z, b.z, u),
+    yaw: a.yaw + wrapYaw(b.yaw - a.yaw) * u,
+    gait: dist > .05 && i >= 1 ? 'Walk_Loop' : 'Idle_Loop',
+    gaitRate: clamp(speed / WALK_AUTHORED, .04, 2.1),
+    lean: lerp(a.lean, b.lean, u), done: tSec - startSec >= .72,
+  };
+}
+
+export { DOOR_SECTOR_HALF };
