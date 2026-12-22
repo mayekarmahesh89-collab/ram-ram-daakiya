@@ -1,16 +1,30 @@
 import * as THREE from 'three';
-import { LOOP } from './height';
+import { LOOP, FIELD_RECTS, heightAt, roadDist, trackDist, johadE } from './height.ts';
+import { FOOTPRINTS, SACRED_PEEPAL, SACRED_PEEPAL_COLLIDER, SACRED_TRUNK_K, visualOBB } from './buildings.ts';
 
 /**
  * Haryana village trees: neem, peepal, kikar (acacia).
  *
- * Everything is instanced — 4 draw calls total (+4 in the shadow pass),
- * regardless of tree count:
- *   1. trunks          (bent, root-flared, ridged tapered cylinders)
+ * Everything is instanced. Drive27 W04: instances are bucketed into
+ * spatial chunks per layer (cell size in build() calls below) with a
+ * real bounding sphere each, so the renderer frustum-culls whole
+ * chunks in BOTH the main and shadow passes — previously 5 unculled
+ * meshes submitted all ~74k tree tris (+41k shadow) every frame
+ * wherever the camera looked. Measured headless (spawn chase cam,
+ * 58°/16:9): ~31k tris / 26 draws at spawn, ~29k / 23 avg over 8
+ * loop viewpoints, shadow ~30k / 17 — tris roughly halved for ~+20
+ * small draws; see hidden_files/drive27/w04.md. Branches/clusters
+ * deliberately do not cast, so crown shade dapples instead of
+ * stamping a disc. Layers:
+ *   1. trunks          (bent, root-flared, ridged tapered cylinders,
+ *      procedural bark map — Drive10)
  *   2. branches        (tapered cylinders + forks fanning to the clusters)
  *   3. canopy clusters (noise-displaced icosahedra + satellite lobes,
- *      vertex-colour top-light gradient — NOT spheres, NOT flat slabs)
+ *      vertex-colour top-light gradient + mottled leaf-mass map/bump
+ *      — NOT spheres, NOT flat slabs)
  *   4. leaf cards      (alphaTest small-sprig foliage mass on cluster shells)
+ *   5. contact discs   (Drive10: soft shade/litter ellipse under every
+ *      trunk so trees stay grounded outside the sun shadow frustum)
  *
  * Hour 15 canopy breakup: core shrunk inside a denser shell of smaller
  * cards (inner tucked layer + protruding sprigs), more/smaller satellite
@@ -64,9 +78,10 @@ export interface MakeTreesOptions {
 export interface TreesResult {
   group: THREE.Group;
   /** Trunk colliders, same {x, z, r} shape as testLoop's `colliders`. */
-  colliders: { x: number; z: number; r: number }[];
+  colliders: { x: number; z: number; r: number; y0?: number }[];
   treeCount: number;
-  /** Instanced meshes added = draw calls (excluding shadow pass). */
+  /** Instanced chunk meshes added = MAX draw calls (all chunks in
+   *  frustum, excluding shadow pass); typical visible is far fewer. */
   drawCalls: number;
   /** Advance the canopy sway; safe to never call (trees stay still). */
   update: (elapsedSeconds: number) => void;
@@ -132,14 +147,10 @@ const SPECIES: Record<Species, SpeciesSpec> = {
   },
 };
 
-// Layout facts copied from testLoop.ts (keep in sync if the loop moves).
-const BUILDINGS: [number, number][] = [
-  [-18, 55], [15, 50], [-34, 47], [38, 45], [-58, -34], [60, -36], [0, -53],
-];
-const FIELDS: [number, number, number, number][] = [ // x, z, w, d (rotation ignored)
-  [-38, -22, 44, 26], [34, -26, 40, 24], [-36, 24, 42, 22], [38, 22, 38, 22],
-  [0, -90, 90, 34], [-124, 8, 46, 70], [126, -6, 48, 74], [6, 94, 96, 36],
-];
+// Layout facts from their single sources (Drive10: the hand copies
+// here had drifted — shop was [-18,55] vs the placed [-18,44], so a
+// tree could legally plant itself beside the real shop).
+const FIELDS = FIELD_RECTS; // rotation ignored for clearance, as before
 
 interface Spot { x: number; z: number; species: Species; scale: number; rotY: number }
 
@@ -156,19 +167,7 @@ function rng(seed: number) {
 }
 
 // --- placement -------------------------------------------------------------
-const ROAD_SAMPLES: [number, number][] = [];
-for (let i = 0; i < 360; i++) {
-  const a = (i / 360) * Math.PI * 2;
-  ROAD_SAMPLES.push([Math.sin(a) * LOOP.a, Math.cos(a) * LOOP.b]);
-}
-function roadDistance(x: number, z: number): number {
-  let best = Infinity;
-  for (const [rx, rz] of ROAD_SAMPLES) {
-    const d = (x - rx) ** 2 + (z - rz) ** 2;
-    if (d < best) best = d;
-  }
-  return Math.sqrt(best);
-}
+const roadDistance = roadDist; // exact (height.ts), was 360-sample approx
 
 function placeTrees(count: number, rand: () => number): Spot[] {
   const spots: Spot[] = [];
@@ -180,14 +179,16 @@ function placeTrees(count: number, rand: () => number): Spot[] {
   };
 
   const acceptable = (x: number, z: number, species: Species, scale: number): boolean => {
-    if (Math.abs(x) > 165 || Math.abs(z) > 135) return false;
+    if (Math.abs(x) > 218 || Math.abs(z) > 218) return false; // v08 ring450 (was core 165/135)
     if (roadDistance(x, z) < 8.2) return false;               // clear of carriageway+shoulder
     if (Math.abs(z - 3 * Math.sin(Math.PI * x / LOOP.a)) < 6.5) return false; // canal + bank toe (testLoop)
-    for (const [bx, bz] of BUILDINGS) {
-      if (Math.hypot(x - bx, z - bz) < 8.5) return false;     // not through a roof
+    if (trackDist(x, z).d < 5) return false;                  // tracks stay clear
+    if (johadE(x, z) < 1.25) return false;                    // B39 johad basin/ghat
+    for (const b of FOOTPRINTS) {
+      if (Math.hypot(x - b.x, z - b.z) < Math.max(b.hw, b.hd) + 2.5) return false;
     }
-    for (const [fx, fz, w, d] of FIELDS) {                    // bunds/edges, not crop rows
-      if (Math.abs(x - fx) < w / 2 - 2.5 && Math.abs(z - fz) < d / 2 - 2.5) return false;
+    for (const f of FIELDS) {                                 // bunds/edges, not crop rows
+      if (Math.abs(x - f.x) < f.w / 2 - 2.5 && Math.abs(z - f.z) < f.d / 2 - 2.5) return false;
     }
     const minGap = (species === 'peepal' ? 10.5 : 7) * scale;
     for (const s of spots) {
@@ -247,6 +248,26 @@ function placeTrees(count: number, rand: () => number): Spot[] {
       : weighted([['neem', 5], ['peepal', 2], ['kikar', 3]]);
     add(x, z, species);
   }
+  // Drive32 v07: sacred chaupal peepal, hand-audited site west of the
+  // chabutra (ring/shrine in testLoop). Appended AFTER random placement
+  // so no existing tree's rand sequence or position shifts; bypasses
+  // acceptable() deliberately (2.1m from chabutra edge is the point --
+  // elders sit in its shade). Trunk collider comes from the normal path.
+  // Crown reach into Dakghar/haveli is pruned in build() (Drive33).
+  spots.push({ x: SACRED_PEEPAL.x, z: SACRED_PEEPAL.z, species: 'peepal',
+    scale: SACRED_PEEPAL.scale, rotY: SACRED_PEEPAL.rotY });
+  const ring: [number, number, Species][] = [
+    [-145, -125, 'peepal'], [145, -128, 'neem'], [-148, 128, 'kikar'],
+    [148, 125, 'peepal'], [-212, -28, 'neem'], [212, 38, 'kikar'],
+    [0, -205, 'peepal'], [-60, 205, 'neem'], [70, 202, 'kikar'],
+    [-205, 150, 'peepal'], [205, -150, 'neem'], [-30, -192, 'kikar'],
+    [122, -196, 'neem'], [-198, -152, 'kikar'],
+  ];
+  ring.forEach(([x, z, sp], i) => {
+    const scale = .95 + ((Math.sin(i * 37.7) + 1) / 2) * .3;
+    if (acceptable(x, z, sp, scale))
+      spots.push({ x, z, species: sp, scale, rotY: (i * 2.399) % (Math.PI * 2) });
+  });
   return spots;
 }
 
@@ -335,7 +356,7 @@ function branchGeometry(): THREE.BufferGeometry {
 
 /** Radius-1 canopy cluster: displaced icosahedron, lumpy not spherical. */
 function clusterGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const geo = new THREE.IcosahedronGeometry(1, 0) // Drive26 W01/W16 -64k tris, cards carry surface;
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const cols = new Float32Array(pos.count * 3);
   const v = new THREE.Vector3();
@@ -494,10 +515,143 @@ function leafTexture(): THREE.Texture | null {
   return tex;
 }
 
+/** Drive10 bark map: vertical fissured ridges, near-neutral luminance
+ *  so per-instance species tint still decides the colour. Trunk/branch
+ *  cylinder UVs run v along the length, so ridges drawn vertical in
+ *  canvas run up the trunk. Null outside a browser. */
+function barkTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const s = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const c = cv.getContext('2d');
+  if (!c) return null;
+  let seed = 97531;
+  const r = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  c.fillStyle = '#b8a894'; c.fillRect(0, 0, s, s);
+  for (let i = 0; i < 90; i++) { // ridge plates between fissures
+    const x = r() * s, w = 4 + r() * 14, tone = 150 + ((r() * 70) | 0);
+    c.fillStyle = `rgba(${tone},${(tone * .9) | 0},${(tone * .76) | 0},${.35 + r() * .4})`;
+    for (const dx of x < 18 ? [-s, 0] : x > s - 18 ? [0, s] : [0])
+      c.fillRect(x + dx, 0, w, s);
+  }
+  c.lineCap = 'round';
+  for (let i = 0; i < 130; i++) { // dark wandering fissures
+    let x = r() * s, y = -10;
+    c.strokeStyle = `rgba(52,40,28,${.35 + r() * .4})`;
+    c.lineWidth = .8 + r() * 2.2;
+    c.beginPath(); c.moveTo(x, y);
+    while (y < s + 10) { y += 18 + r() * 30; x += (r() - .5) * 9; c.lineTo(x, y); }
+    c.stroke();
+  }
+  for (let i = 0; i < 500; i++) { // lichen/dust flecks
+    c.fillStyle = r() < .5 ? 'rgba(210,198,170,.5)' : 'rgba(96,84,64,.5)';
+    c.beginPath(); c.arc(r() * s, r() * s, .6 + r() * 1.8, 0, 7); c.fill();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Drive10 canopy-core map: opaque mottled leaf-mass speckle. The
+ *  displaced icosahedron core was smooth-shaded vertex colour only —
+ *  a balloon wherever the card shell gapped. Near-neutral green-grey
+ *  luminance multiplies instance x vertex colour; also used as bump
+ *  so the core breaks up under low sun. Null outside a browser. */
+function canopyTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const s = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const c = cv.getContext('2d');
+  if (!c) return null;
+  let seed = 13579;
+  const r = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  c.fillStyle = '#a8b394'; c.fillRect(0, 0, s, s);
+  for (let i = 0; i < 260; i++) { // soft mass blotches, wrapped
+    const x = r() * s, y = r() * s, rad = 14 + r() * 44;
+    const dark = r() < .55;
+    for (const dx of [-s, 0, s]) for (const dy of [-s, 0, s]) {
+      const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, rad);
+      g.addColorStop(0, dark ? `rgba(70,88,54,${.25 + r() * .3})`
+        : `rgba(206,218,168,${.2 + r() * .28})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.beginPath(); c.arc(x + dx, y + dy, rad, 0, 7); c.fill();
+    }
+  }
+  for (let i = 0; i < 5200; i++) { // individual leaf flecks
+    const tone = 92 + ((r() * 128) | 0);
+    c.fillStyle = `rgba(${(tone * .86) | 0},${tone},${(tone * .68) | 0},${.4 + r() * .5})`;
+    c.save();
+    c.translate(r() * s, r() * s);
+    c.rotate(r() * Math.PI);
+    c.beginPath();
+    c.ellipse(0, 0, 1.6 + r() * 3.4, .8 + r() * 1.5, 0, 0, 7);
+    c.fill();
+    c.restore();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Drive10 contact-disc alpha: soft radial falloff, slightly ragged
+ *  rim so the shade pool never reads as a stamped ellipse. */
+function contactTexture(): THREE.Texture | null {
+  if (typeof document === 'undefined') return null;
+  const s = 128, cv = document.createElement('canvas');
+  cv.width = cv.height = s;
+  const c = cv.getContext('2d');
+  if (!c) return null;
+  const img = c.createImageData(s, s);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const dx = (x / s - .5) * 2, dy = (y / s - .5) * 2;
+    const rr = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    const rim = .92 + .05 * Math.sin(a * 5 + 1.3) + .03 * Math.sin(a * 9);
+    const t = Math.max(0, Math.min(1, (rim - rr) / .62));
+    const v = Math.round(t * t * (3 - 2 * t) * 255), k = (y * s + x) * 4;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = v; img.data[k + 3] = 255; // alphaMap reads green
+  }
+  c.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(cv);
+}
+
+// Drive33 foliage-in-interior: placement clearance is trunk-only
+// (acceptable() keeps trunks outside a footprint circle, and the
+// sacred peepal bypasses it), but a peepal crown reaches ~7m from
+// its trunk: the chaupal peepal put leaf cards 2.7m inside the
+// Dakghar east liner at eye height, and more into the haveli.
+// Moving or shrinking it loses the chaupal shade tree and shifts
+// every placement audit, so prune after generation instead: drop
+// any branch/cluster/leaf instance intersecting a registry
+// building's visual OBB volume. Post-generation filter only --
+// rand sequence, spots, colliders and contact discs untouched, so
+// no other tree moves; the crown reads pruned back from the wall.
+const BUILDING_VOLUMES = FOOTPRINTS.map(b => {
+  const v = visualOBB(b), cos = Math.cos(b.rotY), sin = Math.sin(b.rotY);
+  return { cx: b.x + v.cx * cos + v.cz * sin,
+           cz: b.z - v.cx * sin + v.cz * cos,
+           cos, sin, hw: v.hw, hd: v.hd, h: v.h };
+});
+function sphereHitsBuilding(cx: number, cy: number, cz: number, r: number): boolean {
+  for (const b of BUILDING_VOLUMES) {
+    const dx = cx - b.cx, dz = cz - b.cz;
+    const lx = dx * b.cos - dz * b.sin, lz = dx * b.sin + dz * b.cos;
+    const ex = Math.max(Math.abs(lx) - b.hw, 0);
+    const ez = Math.max(Math.abs(lz) - b.hd, 0);
+    const ey = Math.max(-cy, 0, cy - b.h);
+    if (ex * ex + ey * ey + ez * ez < r * r) return true;
+  }
+  return false;
+}
+
 // --- main ------------------------------------------------------------------
 export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}): TreesResult {
   const rand = rng(options.seed ?? 20261219);
-  const spots = placeTrees(options.count ?? 88, rand);
+  const spots = placeTrees(options.count ?? 88, rand); // +14 v08 ring trees inside placeTrees
   const group = new THREE.Group();
   group.name = 'trees';
 
@@ -518,7 +672,8 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
 
   interface Inst { matrix: THREE.Matrix4; color: THREE.Color }
   const trunks: Inst[] = [], branches: Inst[] = [], clusters: Inst[] = [], leafCards: Inst[] = [];
-  const colliders: { x: number; z: number; r: number }[] = [];
+  const contactDiscs: { x: number; z: number; r: number; rot: number }[] = [];
+  const colliders: { x: number; z: number; r: number; y0?: number }[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   const dir = new THREE.Vector3(), end = new THREE.Vector3(), forkDir = new THREE.Vector3(), quat = new THREE.Quaternion();
 
@@ -561,12 +716,28 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
     // cross-section is elliptical per tree: no two pole silhouettes match
     const girth = THREE.MathUtils.clamp(1.16 - (tall - 0.78) * 0.5 + (rand() - 0.5) * 0.3, 0.7, 1.24);
     const ellip = 0.84 + rand() * 0.32;
-    colliders.push({ x: spot.x, z: spot.z, r: 0.62 * spec.trunkR * s * girth }); // covers elliptical girth + buttress flare
+    // Drive36 w04: sacred peepal flare is buried in its brick ring;
+    // generic flare radius there was a .61m invisible wall blocking
+    // the ring + shrine (probe FAIL 2). Override r/y0 only -- rand
+    // sequence above is untouched, no placement/crown shift.
+    const sacred = spot.x === SACRED_PEEPAL.x && spot.z === SACRED_PEEPAL.z;
+    colliders.push(sacred
+      ? { x: spot.x, z: spot.z, r: SACRED_PEEPAL_COLLIDER.r, y0: SACRED_PEEPAL_COLLIDER.y0 }
+      : { x: spot.x, z: spot.z, r: 0.62 * spec.trunkR * s * girth }); // covers elliptical girth + buttress flare
+    // Shade/litter pool sized to the crown, derived only from spot/spec
+    // (no rand() — the generation sequence must not shift).
+    contactDiscs.push({ x: spot.x, z: spot.z,
+      r: (2.1 + spec.clusterR[1]) * s * (0.8 + wide * 0.28), rot: spot.rotY });
 
-    // trunk
+    // trunk (Drive51 w13: sacred trunk x/z scaled by SACRED_TRUNK_K
+    // so its bark fits the whitewash/collider r.76 -- unscaled it
+    // reached 1.42m at ring height, .57m of walk-through skin;
+    // see buildings.ts. Height/lean/crown unchanged.)
+    const trunkK = sacred ? SACRED_TRUNK_K : 1;
     dummy.position.set(spot.x, -0.05, spot.z);
     dummy.rotation.set(Math.cos(leanA) * lean, spot.rotY, Math.sin(leanA) * lean);
-    dummy.scale.set(spec.trunkR * s * girth * ellip, trunkH, spec.trunkR * s * girth * (2 - ellip));
+    dummy.scale.set(spec.trunkR * s * girth * ellip * trunkK, trunkH,
+      spec.trunkR * s * girth * (2 - ellip) * trunkK);
     push(trunks, pickColor(spec.trunkColors));
 
     // crown centre follows the trunk bend + lean, roughly
@@ -720,7 +891,7 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
         * s * (0.82 + wide * 0.22) * (1 + 0.18 * sideK) * (1.14 - 0.28 * startFrac);
       dir.set(Math.cos(az) * Math.cos(elev), Math.sin(elev), Math.sin(az) * Math.cos(elev));
       // branch roots sit on the bent trunk surface, not the axis
-      const bend = 0.2 * spec.trunkR * s * girth * startFrac * startFrac;
+      const bend = 0.2 * spec.trunkR * s * girth * trunkK * startFrac * startFrac; // w13: roots on the (sacred-scaled) bent trunk
       const rootX = crownX + Math.cos(spot.rotY) * bend, rootZ = crownZ - Math.sin(spot.rotY) * bend;
       dummy.position.set(rootX, startY, rootZ);
       quat.setFromUnitVectors(up, dir);
@@ -798,14 +969,18 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
 
   // canopy core smooth-shaded (h14: flat facets read as low-poly geometry);
   // leaf cards + low emissive carry the leaf-mass read, not facet tone.
+  const barkTex = barkTexture();
   const barkMat = new THREE.MeshStandardMaterial({
+    ...(barkTex ? { map: barkTex, bumpMap: barkTex, bumpScale: 0.25 } : {}),
     roughness: 0.95, vertexColors: true,
   });
+  const canopyTex = canopyTexture();
   const canopyMat = new THREE.MeshStandardMaterial({
+    ...(canopyTex ? { map: canopyTex, bumpMap: canopyTex, bumpScale: 0.2 } : {}),
     roughness: 1, vertexColors: true, // h14: flat facets read as low-poly geometry, not leaf mass
     emissive: 0x121f0c, emissiveIntensity: 0.04, // low: saturated emissive flattened shade to uniform green
   });
-  addSway(canopyMat, 0.035);
+  addSway(canopyMat, 0.06);
   const tex = leafTexture();
   const leafMat = new THREE.MeshStandardMaterial({
     ...(tex ? { map: tex } : {}),
@@ -814,11 +989,47 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
     roughness: 1,
     emissive: 0x14220d, emissiveIntensity: 0.04, // h14: .13 killed sun modelling (lollipop)
   });
-  addSway(leafMat, 0.06);
+  addSway(leafMat, 0.085);
 
+  // Drive27 W04 spatial chunking, superseded Drive30 w02: chunk
+  // bounding spheres still submitted whole 48m cells of leaf cards to
+  // the shadow pass (4 shadow-only chunks at Dakghar) and paid a draw
+  // per occupied cell per layer. Now ONE InstancedMesh per layer;
+  // testLoop registers each for per-instance compaction
+  // (updateWorldInstances: camera + shadow frustum), so submitted
+  // instances are exactly the on-screen / shadow-casting ones and
+  // each layer costs 1 main + (casters) 1 shadow draw. Callers that
+  // never compact submit every instance (frustumCulled=false).
+  // Contact discs stay one global mesh: 1.8k tris is not worth
+  // ~20 extra transparent draws.
+  let chunkMeshes = 0;
   const build = (
-    geo: THREE.BufferGeometry, mat: THREE.Material, list: Inst[], castShadow = true,
-  ): THREE.InstancedMesh => {
+    name: string, geo: THREE.BufferGeometry, mat: THREE.Material,
+    list: Inst[], castShadow = true, pruneMargin?: number, pruneSegment = false,
+  ): THREE.InstancedMesh[] => {
+    if (pruneMargin !== undefined) {
+      geo.computeBoundingSphere();
+      const bs = geo.boundingSphere!;
+      const c = new THREE.Vector3(), p = new THREE.Vector3(),
+        q = new THREE.Quaternion(), sc = new THREE.Vector3(),
+        tip = new THREE.Vector3();
+      list = list.filter(inst => {
+        inst.matrix.decompose(p, q, sc);
+        if (pruneSegment) { // branch capsule: base->tip segment, sampled
+          tip.set(0.16, 1, 0).applyMatrix4(inst.matrix);
+          const r = 0.23 * Math.max(Math.abs(sc.x), Math.abs(sc.z)) + 0.15;
+          for (let t = 0; t <= 24; t++) {
+            c.lerpVectors(p, tip, t / 24);
+            if (sphereHitsBuilding(c.x, c.y, c.z, r)) return false;
+          }
+          return true;
+        }
+        c.copy(bs.center).applyMatrix4(inst.matrix);
+        const r = bs.radius * Math.max(Math.abs(sc.x), Math.abs(sc.y),
+          Math.abs(sc.z)) + pruneMargin;
+        return !sphereHitsBuilding(c.x, c.y, c.z, r);
+      });
+    }
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((inst, i) => {
       mesh.setMatrixAt(i, inst.matrix);
@@ -828,28 +1039,57 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;
-    mesh.frustumCulled = false; // instances span the whole village
+    mesh.name = `trees-${name}`;
+    mesh.frustumCulled = false; // per-instance compaction culls (above)
     group.add(mesh);
-    return mesh;
+    chunkMeshes += 1;
+    return [mesh];
   };
 
-  build(trunkGeometry(), barkMat, trunks);
-  build(branchGeometry(), barkMat, branches, false); // h14: dappled crown shadow, not solid disc
-  build(clusterGeometry(), canopyMat, clusters, false); // h14: leaf cards cast the crown shadow
-  const leaves = build(new THREE.PlaneGeometry(1, 1), leafMat, leafCards);
+  build('trunks', trunkGeometry(), barkMat, trunks);
+  build('branches', branchGeometry(), barkMat, branches, false, 0, true); // h14: dappled crown shadow, not solid disc
+  build('clusters', clusterGeometry(), canopyMat, clusters, false, 0.06); // h14: leaf cards cast the crown shadow; margin = sway amp
+  const leaves = build('leafCards', new THREE.PlaneGeometry(1, 1), leafMat, leafCards, true, 0.085); // margin = sway amp
   if (tex) {
     // alpha-tested shadows, so leaf cards don't cast solid rectangles
-    leaves.customDepthMaterial = new THREE.MeshDepthMaterial({
-      depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.22,
+    const depthMat = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.26,
     });
+    for (const leafChunk of leaves) leafChunk.customDepthMaterial = depthMat;
   }
+
+  // Contact discs (+1 draw, 12 tris/tree): dark shade/litter pool at
+  // heightAt+.025, above field/wear decals, below the road ribbon.
+  // Real leaf-card shadows only exist inside the sun frustum; this
+  // keeps every trunk planted at any distance.
+  const contactTex = contactTexture();
+  const discGeo = new THREE.CircleGeometry(1, 12); // Drive46 w02: alpha rim fades out, 12-gon invisible (-8 tris/tree)
+  discGeo.rotateX(-Math.PI / 2);
+  const discs = new THREE.InstancedMesh(discGeo, new THREE.MeshStandardMaterial({
+    color: 0x2e2a18, roughness: 1, transparent: true, opacity: 0.42,
+    ...(contactTex ? { alphaMap: contactTex } : {}),
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -3, // B11 ladder L3 (testLoop.ts)
+  }), contactDiscs.length);
+  contactDiscs.forEach((d, i) => {
+    dummy.position.set(d.x, Math.min(heightAt(d.x, d.z), 0.025) + 0.03, d.z); // above wear decals, below tar
+    dummy.rotation.set(0, d.rot, 0);
+    dummy.scale.set(d.r, 1, d.r * 0.82);
+    dummy.updateMatrix();
+    discs.setMatrixAt(i, dummy.matrix);
+  });
+  discs.instanceMatrix.needsUpdate = true;
+  discs.receiveShadow = true;
+  discs.frustumCulled = false; // global by design (see chunking note)
+  discs.name = 'trees-contactDiscs';
+  discs.renderOrder = 3; // B11 L3: above wear L2, below water/patches
+  group.add(discs);
 
   parent.add(group);
   return {
     group,
     colliders,
     treeCount: spots.length,
-    drawCalls: 4,
+    drawCalls: chunkMeshes + 1, // + contact discs
     update: (elapsedSeconds: number) => { uTime.value = elapsedSeconds; },
   };
 }

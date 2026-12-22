@@ -1,0 +1,105 @@
+// Drive32 w43: VRAM plan (shadow1024, pr~1.04 at 1080p, MSAA in) and
+// hero cloth material gate (no metallic foil on kurta/pagdi).
+// Run: node --experimental-strip-types src/world/vram.test.ts
+import * as THREE from 'three';
+import { planRender, shadowMapMB, drawingBufferMB, VRAM_CAP_MB, estimateSceneBytes } from './vram.ts';
+import { HERO_MAT, preserveHeroTextures } from './assets.ts';
+declare const process: any;
+let pass = 0, fail = 0;
+const ok = (c: boolean, m: string) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
+const near = (a: number, b: number, e = .15) => Math.abs(a - b) < e;
+
+// Headline: 1920x1080, dpr>=1.5, shadow1024 -> pr capped ~0.92
+// (Drive34 honest base 61 + shadow 8MB colour+depth; was pr1.04 on
+// base 58 + shadow counted colour-only).
+const hd = planRender({ cssW: 1920, cssH: 1080, devicePixelRatio: 2, shadowMapSize: 1024 });
+ok(hd.capped && hd.pixelRatio > .9 && hd.pixelRatio < .95, `1080p shadow1024 pr capped (${hd.pixelRatio})`);
+ok(hd.estTotalMB <= VRAM_CAP_MB, `1080p est ${hd.estTotalMB.toFixed(1)}MB <= 96`);
+ok(near(hd.shadowMB, 8) && near(shadowMapMB(2048), 32), 'shadow 1024=8MB 2048=32MB (colour+depth)');
+ok(near(drawingBufferMB(1920, 1080, 1.5), 35.6), '1080p pr1.5 target 35.6MB');
+// Shadow2048 (32MB colour+depth) at 1080p cannot fit the cap with
+// the measured base: pr floors at .75 and est reports over honestly.
+const hd2 = planRender({ cssW: 1920, cssH: 1080, devicePixelRatio: 2, shadowMapSize: 2048 });
+ok(hd2.capped && hd2.pixelRatio === .75 && hd2.estTotalMB > VRAM_CAP_MB,
+  `1080p shadow2048 floors ${hd2.pixelRatio.toFixed(2)} est ${hd2.estTotalMB.toFixed(1)} over cap`);
+// Bigger viewport caps pr; small viewport / low dpr untouched.
+const qhd = planRender({ cssW: 2560, cssH: 1440, devicePixelRatio: 2, shadowMapSize: 1024 });
+ok(qhd.capped && qhd.pixelRatio === .75 && qhd.estTotalMB > VRAM_CAP_MB,
+  `1440p floors pr${qhd.pixelRatio.toFixed(2)} est ${qhd.estTotalMB.toFixed(1)} over cap (Drive34 honest base)`);
+const lap = planRender({ cssW: 1280, cssH: 720, devicePixelRatio: 1, shadowMapSize: 1024 });
+ok(lap.pixelRatio === 1 && !lap.capped, 'dpr1 laptop untouched');
+const prReq = planRender({ cssW: 1280, cssH: 720, devicePixelRatio: 2, maxPixelRatio: 1.25 });
+ok(prReq.pixelRatio === 1.25, '?pr= max honoured');
+// Absurd base: floor pr .75 and est honestly over cap (no silent mush).
+const bust = planRender({ cssW: 1920, cssH: 1080, devicePixelRatio: 2, baseMB: 120 });
+ok(bust.pixelRatio === .75 && bust.estTotalMB > VRAM_CAP_MB, 'base bust floors + reports over');
+
+// Hero cloth: every non-brass spec dielectric, matte, low env/spec.
+for (const [name, s] of Object.entries(HERO_MAT)) {
+  const [mt, rg, env, , specular, sheen] = s.mr;
+  if (name === 'Brass') { ok(mt > .5, 'brass stays metal'); continue; }
+  ok(mt === 0 && rg >= .74 && env <= .18 && specular <= .35,
+    `${name} dielectric matte (mt${mt} rg${rg} env${env} spec${specular})`);
+  void sheen;
+}
+ok(HERO_MAT.BalochHero.mr[1] >= .95 && HERO_MAT.BalochHero.mr[4] <= .25
+  && HERO_MAT.BalochHero.mr[5] > 0, 'cloth = NPC recipe rough/spec/sheen');
+// preserveHeroTextures actually converts cloth to Physical + nulls MR maps.
+const cloth = new THREE.MeshStandardMaterial({ name: 'BalochHero' });
+cloth.metalness = .9995; cloth.roughness = .9994; // shipped GLB factors
+cloth.metalnessMap = new THREE.Texture(); cloth.roughnessMap = new THREE.Texture();
+const brass = new THREE.MeshStandardMaterial({ name: 'Brass' });
+const root = new THREE.Group();
+root.add(new THREE.Mesh(new THREE.BufferGeometry(), cloth));
+root.add(new THREE.Mesh(new THREE.BufferGeometry(), brass));
+preserveHeroTextures(root);
+const [cm, bm] = root.children.map(c => (c as THREE.Mesh).material as any);
+ok(cm.isMeshPhysicalMaterial && cm.metalness === 0 && cm.roughness >= .95
+  && cm.specularIntensity <= .25 && cm.sheen > 0 && !cm.metalnessMap && !cm.roughnessMap,
+  'cloth converted physical, MR maps nulled');
+ok(bm.isMeshStandardMaterial && !bm.isMeshPhysicalMaterial && bm.metalness > .5,
+  'brass stays standard metal');
+// Drive33: shared attribute objects count once (bund/furrow fields);
+// cloned attributes count again; per-mesh instance buffers always count.
+{
+  const pos = new THREE.Float32BufferAttribute(new Float32Array(300), 3);
+  const mk = (p: THREE.BufferAttribute) => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', p);
+    g.setIndex([0, 1, 2]); return g;
+  };
+  const sc = new THREE.Scene();
+  sc.add(new THREE.Mesh(mk(pos))); sc.add(new THREE.Mesh(mk(pos)));
+  const shared = estimateSceneBytes(sc).geometryBytes;
+  ok(shared === 300 * 4 + 2 * 3 * 2, `shared attr counted once (${shared}B)`);
+  const sc2 = new THREE.Scene();
+  sc2.add(new THREE.Mesh(mk(pos))); sc2.add(new THREE.Mesh(mk(pos.clone())));
+  ok(estimateSceneBytes(sc2).geometryBytes === 2 * 300 * 4 + 2 * 3 * 2,
+    'cloned attr counted again (separate GPU buffer)');
+  const sc3 = new THREE.Scene();
+  const plant = mk(pos);
+  sc3.add(new THREE.InstancedMesh(plant, new THREE.MeshBasicMaterial(), 10));
+  sc3.add(new THREE.InstancedMesh(plant, new THREE.MeshBasicMaterial(), 5));
+  ok(estimateSceneBytes(sc3).geometryBytes
+    === 300 * 4 + 3 * 2 + (10 + 5) * 16 * 4,
+    'both instanced meshes sharing one geometry counted');
+}
+// Drive34 census: texel size follows component type (PMREM env is
+// RGBA HalfFloat = 8B/texel); shadow RT counts colour + depth RB.
+{
+  const sc = new THREE.Scene();
+  const pmrem = new THREE.Texture({ width: 336, height: 256 } as any);
+  pmrem.type = THREE.HalfFloatType; pmrem.generateMipmaps = false;
+  pmrem.minFilter = THREE.LinearFilter;
+  sc.add(new THREE.Mesh(new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial({ map: pmrem })));
+  ok(estimateSceneBytes(sc).textureBytes === 336 * 256 * 8,
+    'HalfFloat RGBA counted 8B/texel');
+  const sc2 = new THREE.Scene();
+  const sun = new THREE.DirectionalLight();
+  (sun.shadow as any).map = new THREE.WebGLRenderTarget(1024, 1024);
+  sc2.add(sun);
+  ok(estimateSceneBytes(sc2).textureBytes === 1024 * 1024 * 8,
+    'shadow RT counted colour+depth 8B/texel');
+}
+console.log(`vram/hero-mat tests: ${pass} PASS / ${fail} FAIL`);
+if (fail) process.exit(1);
