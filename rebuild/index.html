@@ -13,7 +13,7 @@ canvas{display:block}
    no fixed height cap, so nothing ever clips mid-line. */
 #hud{position:fixed;z-index:5;pointer-events:none;user-select:none;
 left:calc(8px + env(safe-area-inset-left));top:calc(8px + env(safe-area-inset-top));
-background:linear-gradient(160deg,rgba(24,18,10,.58),rgba(24,18,10,.42));
+background:linear-gradient(160deg,rgba(24,18,10,.86),rgba(24,18,10,.78));/* w82 C6: .58/.42 gave 2.62:1 body over a white wall; .78 floor = 8.48:1 body, 5.33:1 shor, worst-case white scene */
 color:rgba(255,255,255,.94);
 border:1px solid rgba(255,255,255,.14);border-radius:10px;line-height:1.3;
 backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
@@ -24,16 +24,20 @@ padding:5px 10px 6px;font-size:12px;max-width:min(84vw,330px)}
 text-transform:uppercase;opacity:.82}
 .hud-speed{font-size:26px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
 .hud-speed small{font-size:10px;font-weight:600;opacity:.7}
-.hud-gear{display:flex;align-items:center;gap:7px;margin-top:2px;font-weight:750;font-size:16px}
+.hud-gear{display:inline-flex;align-items:center;gap:7px;margin:0 10px;font-weight:750;font-size:14px;flex:1}
 .hud-gear small{font-weight:500;opacity:.75;font-size:10px}
 .hud-rpm{flex:1;height:5px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}
 .hud-rpm i{display:block;height:100%;background:linear-gradient(90deg,#ffd27a,#ff7a4d);transition:width .09s linear}
-.hud-obj{display:flex;align-items:center;gap:6px;margin-top:3px;
+.hud-obj{display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap;row-gap:1px;
 font-size:12.5px;font-weight:600}
 .hud-arrow{display:inline-block;color:#ffd27a;font-size:14px;line-height:1}
 .hud-meta{margin-left:auto;padding-left:10px;font-weight:500;opacity:.92;
-white-space:nowrap;font-variant-numeric:tabular-nums}
+font-variant-numeric:tabular-nums} /* w21: nowrap overflowed 330px/coarse with rank+streak+brake */
 .hud-shor{color:#ffb199}
+/* w82 C3 colourblind-safe HUD (hud.ts hud-cb): shor/timer/brake
+   sky-blue instead of red-shift, vs brass Izzat; 5.10:1 on the
+   .78-alpha HUD over white. Bar gradient below with the gauges. */
+.hud-shor.hud-cb{color:#7cc7ff}
 .hud-hint{margin-top:2px;font-size:10.5px}
 .hud-msg{margin-top:3px;font-size:11.5px;color:#ffe9b0}
 .hud-debug{margin-top:3px;font-size:10px;opacity:.75;font-variant-numeric:tabular-nums}
@@ -46,9 +50,40 @@ color:rgba(255,255,255,.95);border:1px solid rgba(255,255,255,.16);
 border-radius:12px;padding:16px 26px;text-align:center;font-size:19px;
 font-weight:700;letter-spacing:.02em;text-shadow:0 1px 2px rgba(0,0,0,.55)}
 .load-card small{display:block;margin-top:4px;font-size:12.5px;font-weight:500;opacity:.8}
-#credits{position:fixed;z-index:5;pointer-events:none;user-select:none;
+/* Drive25 stamp minimap (src/ui/minimap.ts): top-right, display-only. */
+#minimap{position:fixed;z-index:6;pointer-events:auto;cursor:pointer;user-select:none;
+right:calc(10px + env(safe-area-inset-right));
+top:calc(10px + env(safe-area-inset-top));
+width:132px;height:132px;border-radius:50%;
+filter:drop-shadow(0 3px 8px rgba(24,18,10,.45))}
+@media (pointer:coarse){ #minimap{width:104px;height:104px} }
+@media (max-height:500px){ #minimap{width:92px;height:92px} }
+#credits{position:fixed;z-index:6;pointer-events:none;user-select:none;
 right:calc(8px + env(safe-area-inset-right));bottom:calc(6px + env(safe-area-inset-bottom));
-color:rgba(30,25,18,.65);font-size:9.5px;text-align:right}
+color:rgba(255,255,255,.92);font-size:9.5px;text-align:right;max-width:min(92vw,560px)}
+#credits summary{pointer-events:auto;cursor:pointer;list-style:none;display:inline-block;
+background:rgba(24,18,10,.72);border:1px solid rgba(255,255,255,.18);border-radius:8px;/* w82 alpha pass, cf C6 */
+padding:10px 12px;min-height:40px;text-shadow:0 1px 2px rgba(0,0,0,.55)}
+#credits .credits-body{pointer-events:auto;user-select:text;text-align:left;margin-top:4px;
+background:rgba(24,18,10,.88);border:1px solid rgba(255,255,255,.18);border-radius:10px;
+padding:8px 10px;line-height:1.45;max-height:46vh;overflow:auto}
+#credits .credits-body p{margin:0 0 6px;overflow-wrap:anywhere}
+
+/* Drive56 w03: dialogue/prompt were the only centred panels not
+   safe-area aware (HUD/minimap/credits/touch all are). Inline in
+   main.ts: left:50%, prompt max-width:92vw, dlg width
+   min(92vw,520px)/min(94vw,640px) at big subtitles — so in
+   landscape with 47px notch insets at 844px wide the prompt
+   margins are only 34px and both edges (and dlg edges below
+   ~680px wide) sit under the notch/rounded corners. Cap both to
+   the safe lane and centre within it (asymmetric insets shift
+   the centre by (L-R)/2); !important beats the inline max-width,
+   and max-width caps the inline dlg width. Zero insets: the cap
+   is 100vw-16px, above 94vw for W>=267px, so normal geometry is
+   unchanged. The portrait prompt lane below overrides left and
+   max-width later in the file, so it still wins there. */
+#dlg,#prompt{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px)!important;
+left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right))/2)!important}
 
 /* Touch controls (src/ui/touch.ts): coarse pointers only. Container is
    click-through so the middle of the screen still drags the camera. */
@@ -59,9 +94,19 @@ color:rgba(30,25,18,.65);font-size:9.5px;text-align:right}
   .hud-speed{font-size:17px}
   .hud-obj{font-size:11.5px}
   .hud-hint{font-size:10px}
-  #credits{bottom:auto;top:calc(6px + env(safe-area-inset-top));font-size:8.5px}
+  #credits{right:auto;left:calc(8px + env(safe-area-inset-left));bottom:calc(96px + env(safe-area-inset-bottom));max-width:min(92vw,420px);text-align:left;font-size:8.5px}
   #touch{display:block;position:fixed;inset:0;z-index:6;pointer-events:none;
-  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  transition:opacity .18s,visibility 0s}
+  /* Drive54 w10: modal dialogue (main.ts body.dlg-open) fades the
+     clusters out — the panel (z7, portrait bottom:148, 92vw) sat
+     over the top two action rows + brake/STOP tops, half-buttons
+     peeking out and their taps advancing dialogue instead.
+     visibility:hidden also drops them from tab order; the delay
+     lets the fade finish first (reduced-motion kills both). */
+  body.dlg-open #touch{opacity:0;visibility:hidden;
+  transition:opacity .18s,visibility 0s .18s}
+  body.dlg-open .t-btn{pointer-events:none}
   .t-cluster{position:absolute;display:flex;gap:clamp(8px,2vmin,14px);
   bottom:calc(14px + env(safe-area-inset-bottom))}
   .t-left{left:calc(14px + env(safe-area-inset-left))}
@@ -70,26 +115,264 @@ color:rgba(30,25,18,.65);font-size:9.5px;text-align:right}
   bottom:calc(14px + env(safe-area-inset-bottom) + clamp(136px,31vmin,180px))}
   .t-btn{pointer-events:auto;touch-action:none;cursor:pointer;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
-  color:#fff;background:rgba(20,16,10,.45);border:1.5px solid rgba(255,255,255,.55);
+  color:#fff;background:rgba(20,16,10,.68);border:1.5px solid rgba(255,255,255,.55);/* w82 C7: .45 gave 3.05:1 sublabel over white; .68 = 5.73:1 */
   border-radius:50%;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px)}
   .t-btn.on{background:rgba(255,176,66,.75);border-color:#fff;color:#20160a}
   .t-steer{width:clamp(56px,15vmin,76px);height:clamp(56px,15vmin,76px)}
   .t-pedal{width:clamp(60px,14vmin,80px);height:clamp(60px,14vmin,80px)}
-  .t-act{width:clamp(46px,11vmin,56px);height:clamp(46px,11vmin,56px)}
+  .t-act{width:clamp(48px,11vmin,56px);height:clamp(48px,11vmin,56px)} /* w23: 48px min target */
   .t-main{font-size:clamp(17px,4.6vmin,24px);font-weight:700;line-height:1}
   .t-sub{font-size:clamp(8px,2vmin,10px);letter-spacing:.06em;text-transform:uppercase;opacity:.9}
 }
+/* Drive32 w80 Gate8: pedal column is 3 high (STOP added Drive8) but
+   .t-actions offset assumed 2 -> 60px overlap, gas covered drift/Esc.
+   Portrait: gas at thumb-home (column-reverse), actions 2x2 above
+   steer (context-filtered in touch.ts), credits clear of both.
+   Landscape: pedals one row, actions row above them. HUD never
+   reaches minimap; gear rpm text + wide gauge bars drop on coarse. */
+@media (pointer:coarse){
+  /* Drive47 w11: divide lane by HUD scale (main.ts --hud-scale) so
+     transform:scale(1.15) cannot push HUD over minimap; wraps taller. */
+  #hud{max-width:calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1))}
+  /* Drive51 w08: .hud-top could not wrap or shrink (flex min-width
+     auto): mode min-content (~109px, the build-label word) + gear
+     (~35px with margins) + speed (~31px) + gaps (28px) = ~203px,
+     over the HUD content box at 320/360/390px with hudScale 1.15
+     (145/180/206px) — the row spilled right and the speed sat
+     under the minimap (z6 over HUD z5). Wrap the row instead:
+     mode takes its own line, gear+speed share the next, speed
+     never breaks, long hint/msg words break anywhere. */
+  .hud-top{flex-wrap:wrap;gap:8px;row-gap:1px}
+  .hud-mode{min-width:0;overflow-wrap:anywhere}
+  .hud-gear{min-width:0;margin:0}
+  .hud-rpm{min-width:0}
+  .hud-speed{white-space:nowrap}
+  .hud-hint,.hud-msg,.hud-debug{overflow-wrap:anywhere}
+  .hud-gear small{display:none}
+  .hud-bar{width:34px}
+  .hud-gauges{gap:6px;flex-wrap:wrap}
+  .t-act{width:48px;height:48px}
+}
+@media (pointer:coarse) and (orientation:portrait){
+  .t-right{flex-direction:column-reverse}
+  .t-gas{width:72px;height:72px}
+  .t-actions{right:auto;left:calc(14px + env(safe-area-inset-left));
+  bottom:calc(86px + env(safe-area-inset-bottom));max-width:112px;
+  flex-wrap:wrap;justify-content:flex-start}
+  /* Drive46 w11: computed portrait lanes (360/390/430, safe-area 0).
+     Actions: x14..118.6, 3 rows (foot/vehicle) top=247.2 from bottom;
+     pedals x(W-86).., top=223.6. Old credits bottom:206 sat UNDER the
+     action rows (40px overlap, summary only 32px tall) and the
+     centred #prompt (bottom:148, max-width:92vw, z7, tap-to-act)
+     covered STOP/brake + action buttons — a STOP tap hit the prompt.
+     Now: credits in the left lane above actions at >=44px, prompt in
+     the centre lane between clusters (142/172/212px wide). */
+  #credits{bottom:calc(254px + env(safe-area-inset-bottom));
+  max-width:112px}
+  #credits summary{min-height:44px;display:inline-flex;align-items:center}
+  @media (min-height:501px){
+  #prompt{left:calc(126px + env(safe-area-inset-left))!important;
+  right:calc(92px + env(safe-area-inset-right));transform:none!important;
+  max-width:none!important}
+  /* Drive51 w08: at 320px that centre lane is only 102px wide
+     (126..228) — prompt text stacked 4+ lines tall. Lift it above
+     both thumb clusters (actions top 246, pedals top ~222 from
+     bottom) in the lane right of credits (right edge 120):
+     320px lane becomes 126..312 = 186px, bottom:254 like credits.
+     Inline bottom:148 in main.ts needs the !important. */
+  @media (max-width:340px){
+  #prompt{right:calc(8px + env(safe-area-inset-right))!important;
+  bottom:calc(254px + env(safe-area-inset-bottom))!important}}}
+}
+@media (pointer:coarse) and (orientation:landscape){
+  .t-right{flex-direction:row-reverse;align-items:flex-end}
+  .t-gas{width:72px;height:72px}
+  .t-actions{bottom:calc(96px + env(safe-area-inset-bottom));max-width:70vw}
+  #credits{bottom:calc(86px + env(safe-area-inset-bottom))}
+}
 /* Short/landscape screens: shrink type, never clip a line. */
 @media (max-height:500px){
+  /* Drive48: divide by --hud-scale (Drive47 w11 coarse fix missed this
+     override) so 1.15x HUD cannot cover the 92px minimap in short
+     landscape (480px wide: scaled right was 387 vs minimap left 378). */
   #hud{font-size:10.5px;line-height:1.22;padding:3px 8px 4px;
-  max-width:min(70vw,330px)}
+  max-width:min(calc(70vw / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)))}
   .hud-speed{font-size:16px}
   .hud-obj{font-size:11px;margin-top:2px}
 }
+
+/* Drive28 B59: Shor/Izzat brass gauges + dak diary ledger. */
+.hud-gauges{display:flex;align-items:center;gap:10px;margin-top:3px;flex-wrap:wrap;row-gap:2px}
+.hud-gauge{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.hud-gauge small{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
+.hud-bar{position:relative;width:52px;height:6px;background:rgba(255,255,255,.16);
+border:1px solid rgba(255,201,51,.45);border-radius:3px;overflow:hidden;display:inline-block}
+.hud-bar i{display:block;height:100%;transition:width .12s linear}
+.hud-izzat .hud-bar i{background:linear-gradient(90deg,#b98a2e,#ffc933)}
+.hud-shorok .hud-bar i{background:linear-gradient(90deg,#8a6a3a,#d8a04a)}
+.hud-shorbar .hud-bar i{background:linear-gradient(90deg,#b3372a,#ff7a4d)}
+.hud-shorbar.hud-cb .hud-bar i{background:linear-gradient(90deg,#0072B2,#56B4E9)}/* w82 C3 */
+.hud-tick{position:absolute;top:0;bottom:0;width:2px;background:#fff7e8;opacity:.9}
+#diary{position:fixed;inset:0;z-index:8;display:none;align-items:center;justify-content:center;
+background:rgba(24,18,10,.45);padding:12px}
+.diary-card{background:linear-gradient(160deg,#f6e7c4,#e2c78d);color:#241a08;max-width:min(94vw,460px);
+max-height:88vh;overflow:auto;border:2px solid #926820;border-radius:6px;padding:14px 18px;
+box-shadow:0 10px 34px rgba(24,18,10,.5);font-size:13px;line-height:1.45}
+.diary-card h2{margin:0 0 4px;font-size:19px;letter-spacing:.04em}
+.diary-card h3{margin:10px 0 2px;font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:#6d4c12}
+.diary-card ul{margin:0;padding-left:16px}
+.diary-card small{opacity:.72}
+.diary-sum{margin:0;font-weight:600}
+.diary-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.diary-row button{pointer-events:auto;cursor:pointer;background:#241a08;color:#ffe9b0;border:1px solid #926820;
+border-radius:6px;padding:10px 14px;min-height:44px;font:inherit;font-size:12.5px;font-weight:650}
+.diary-danger{color:#8a2f23;font-weight:700}
+/* Drive32 w23 accessibility/mobile: visible keyboard focus
+   everywhere (was UA default only, invisible on brass/dark),
+   reduced-motion kills CSS transitions (settings toggle adds the
+   body class in main.ts applySettings), short-landscape touch
+   layout: actions move left of the pedal column instead of
+   stacking up into the minimap (360px-tall phone: actions top sat
+   ~110px from top, under the 92px minimap), dialogue lifts less. */
+button:focus-visible,input:focus-visible,summary:focus-visible,
+[tabindex]:focus-visible{outline:3px solid #ffc933;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}}
+body.reduced-motion *{transition:none!important;animation:none!important}
+@media (pointer:coarse) and (max-height:500px){
+  .t-pedal{width:56px;height:56px}
+  .t-actions{right:calc(84px + env(safe-area-inset-right));
+  bottom:calc(14px + env(safe-area-inset-bottom));max-width:54vw!important}
+  #dlg,#prompt{bottom:calc(76px + env(safe-area-inset-bottom))!important;
+  width:min(62vw,520px)!important}
+}
+/* Drive49 w11: short-landscape credits sat in the prompt/dialogue
+   lane — landscape bottom:86, up to ~350px wide from left:8, while
+   #prompt/#dlg (z7) centre at bottom:76 width:62vw (left edge
+   19vw): >=19px vertical and ~150-260px horizontal overlap at
+   480-915px wide, prompt covering the credits summary tap target
+   (also only 40px tall here). Move credits into the left lane
+   beside the prompt (right edge 19vw-8px, inset-aware), above the
+   steer cluster (top <=14+76=90), summary >=44px like portrait. */
+@media (pointer:coarse) and (orientation:landscape) and (max-height:500px){
+  #credits{bottom:calc(96px + env(safe-area-inset-bottom));
+  max-width:calc(19vw - 16px - env(safe-area-inset-left))}
+  #credits summary{min-height:44px;display:inline-flex;align-items:center}
+}
+/* Drive51 w16: fine-pointer narrow window (w08 residual). Desktop
+   sizes overlapped: HUD cap right edge 8+min(84vw,330px) =
+   277/310/336px at 320/360/390 wide vs 132px minimap left edge
+   W-142 = 178/218/248 (88-99px under the minimap, z6 over HUD z5);
+   at 480 the cap touches the minimap and hudScale 1.15 (the cap
+   below 520px, settings.ts) pushes it 50px over, still 11px over
+   at 519. Mirror the coarse lane at <=519px only: minimap 104px
+   (canvas redraws at clientWidth, minimap.ts), HUD lane
+   (100vw-132px)/--hud-scale capped at the desktop 330px/k, so the
+   scaled right edge is min(W-124,338) — >=10px clear of the
+   minimap left edge W-114 at k=1 and k=1.15. Content box at
+   k=1.15 is 145/180/206px at 320/360/390 (as coarse w08), so the
+   driving row wraps the same way instead of spilling: mode own
+   line, gear+speed next, speed never breaks. Short windows keep
+   the 92px minimap + small type above (lane right W-124 is then
+   22px clear); only the lane/wrap rules apply there. Coarse
+   rules untouched — this block is pointer:fine only. */
+@media (pointer:fine) and (max-width:519px){
+  #hud{max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)));
+  padding:4px 8px 5px}
+  .hud-top{flex-wrap:wrap;gap:8px;row-gap:1px}
+  .hud-mode{min-width:0;overflow-wrap:anywhere}
+  .hud-gear{min-width:0;margin:0}
+  .hud-rpm{min-width:0}
+  .hud-speed{white-space:nowrap}
+  .hud-obj{overflow-wrap:anywhere}
+  .hud-meta{min-width:0}
+  .hud-bar{width:34px}
+  .hud-gauges{gap:6px}
+  .hud-hint,.hud-msg,.hud-debug{overflow-wrap:anywhere}
+  /* Drive51 w21 (w16 residual): credits vs prompt. Fine-pointer
+     credits sit bottom-right (bottom:6, summary ~363px wide at
+     9.5px, capped 92vw, 40px tall / ~45px wrapped to 2 lines at
+     <=~395px, so its top is <=~51px from the bottom) while the
+     centred prompt (bottom:16 inline in main.ts, max-width:92vw,
+     z7 over credits z6) spans nearly the full width here — the
+     prompt covered the credits summary and ate its clicks.
+     Lift prompt/dialogue (bottom:12 inline) above the bounded
+     credits lane; !important beats the inline bottom, as the
+     coarse lanes already do. Desktop >519px unchanged. */
+  #prompt,#dlg{bottom:calc(64px + env(safe-area-inset-bottom))!important}
+  @media (min-height:501px){
+    #minimap{width:104px;height:104px}
+    #hud{font-size:11px}
+    .hud-speed{font-size:17px}
+    .hud-obj{font-size:11.5px}
+    .hud-hint{font-size:10px}
+  }
+}
 </style></head>
 <body><div id="hud">Loading Sarsonpur…</div>
-<div id="loading"><div class="load-card">Loading Sarsonpur…<small>gaadi taiyaar ho rahi hai</small></div></div>
-<div id="credits">Pickup: “Toyota Tacoma TRD” by LagzDesign (CC-BY-4.0) · Assets CC-BY/CC0 — see CREDITS.md</div>
-<script>addEventListener('error',e=>{document.getElementById('hud').textContent='ERROR: '+(e.message||e.type)+' @ '+(e.filename||'')+':'+(e.lineno||'')});
-addEventListener('unhandledrejection',e=>{document.getElementById('hud').textContent='REJECT: '+e.reason});</script>
+<canvas id="minimap" role="button" tabindex="0" aria-label="Sarsonpur minimap — dak diary kholo (J)"></canvas>
+<div id="diary"></div>
+<div id="loading" role="status" aria-live="polite"><div class="load-card">Loading Sarsonpur…<small>gaadi taiyaar ho rahi hai</small></div></div>
+<details id="credits">
+<summary>Credits &amp; licences — models CC BY 4.0 / CC0, modified · tap for full list</summary>
+<div class="credits-body">
+<!-- Credits footer carries the full three.js MIT notice: the single-file
+     bundle does not ship CREDITS.md, so the footer must not claim it does.
+     Plain-text URLs only (bundle zero-fetch shell assertion). -->
+<p>Hero “baloch men with turban realistic model” by ALVID GD · Pickup “Toyota Tacoma TRD” by LagzDesign · Truck “RUSTY TRUCK” by randombug · Tractor “Tractor” by le0tard · Scooter “Old Scooter” by Nadia Ribitis · Auto “Low Poly Autorickshaw aka TukTuk” by Nirmal.Justin · Houses “Rural Brick House with Barn and Chicken Coop” by Vitalii.Sandula — all licensed CC BY 4.0, creativecommons.org/licenses/by/4.0, modified in-house (rigged/rescaled/repainted/decimated/door &amp; steering splits/textures downscaled, badges &amp; plates painted out). No endorsement by the licensors is implied.</p>
+<p>Sources: https://sketchfab.com/ALVIDGD · https://sketchfab.com/3d-models/toyota-tacoma-trd-f13b2c73a13147a69a6d2a83f72b2505 · https://sketchfab.com/3d-models/rusty-truck-0e44906698d74142a58cd90addbba927 · https://sketchfab.com/3d-models/tractor-278fc1e0516c401eba358d3aa2e55635 · https://sketchfab.com/3d-models/old-scooter-5e9b5072b2224ba982366490ad5f31d9 · https://sketchfab.com/3d-models/low-poly-autorickshaw-aka-tuktuk-c7c87455ad014b3f9fc8c9fb2d164a61 · https://sketchfab.com/3d-models/rural-brick-house-with-barn-and-chicken-coop-4708a315b2ff42d08c55c6f5d5ca7c21</p>
+<p>Cycle “Delivery Bicycle (Canal Town and Windmill)” via 3DAssets.dev (3dassets.dev/assets/canal-town-and-windmill-delivery-bicycle-13493bc2) and villagers from Quaternius Universal Base Characters / Universal Animation Library (quaternius.itch.io/universal-base-characters) — CC0 1.0, creativecommons.org/publicdomain/zero/1.0, modified in-house. Everything else (code, world, synthesised audio, dialogue) is original to Ram Ram, Daakiya!</p>
+<p>Dakghar “Dakghar (Sarsonpur post office)” by Ram Ram, Daakiya! team — in-house procedural model (Drive32 w24 build, w88 re-export, Drive34 rebase). Original work, all rights reserved; sign textures rendered with Noto Sans Devanagari (SIL OFL 1.1) and DejaVu Sans (permissive), generic postal signage, no third-party model or texture assets.</p>
+<p>three.js — The MIT License. Copyright © 2010-2024 three.js authors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
+</div>
+</details>
+<script>
+/* Drive45 w14 error surface: a repeating frame() throw used to freeze the
+   sim silently (old handler only overwrote #hud, which HUD refresh erases).
+   Record every error/rejection to window.__errors (capped, probe-readable),
+   log to console, and show a small non-blocking note. Runs before the
+   module script, so import-time throws surface too. Never throws itself,
+   never preventDefault: default browser reporting stays. */
+(function(){
+  var errs=window.__errors=[],note=null,last='',count=0;
+  function show(msg){try{
+    if(msg===last){count++;if(count%60)return;}else{last=msg;count=1;}
+    if(!note){note=document.createElement('div');note.id='errnote';
+      note.setAttribute('role','alert');
+      note.style.cssText='position:fixed;z-index:9;pointer-events:none;'+
+        'left:50%;transform:translateX(-50%);'+
+        'bottom:calc(8px + env(safe-area-inset-bottom));'+
+        'max-width:min(92vw,560px);background:rgba(90,16,10,.92);color:#fff;'+
+        'font:12px/1.35 system-ui,sans-serif;padding:6px 10px;'+
+        'border:1px solid rgba(255,255,255,.35);border-radius:8px;'+
+        'text-align:center;overflow-wrap:anywhere';}
+    /* Drive46 w09: pre-<body> error must not orphan the note forever;
+       retry mounting on each show until body exists (__errors already
+       recorded regardless). */
+    if(!note.parentNode){if(!document.body)return;
+      document.body.appendChild(note);}
+    note.textContent='Error'+(count>1?' x'+count:'')+': '+msg.slice(0,180)+
+      ' — details in console / window.__errors';
+  }catch(_){}}
+  function record(type,msg,src,line,col,stack){try{
+    var m=String(msg==null?'unknown':msg);
+    errs.push({type:type,message:m,source:src||'',line:line||0,col:col||0,
+      stack:stack||'',time:Date.now()});
+    if(errs.length>50)errs.splice(0,errs.length-50);
+    console.error('[daakiya]',type,m,src?src+':'+line+':'+col:'',stack||'');
+    show(m);
+  }catch(_){}}
+  addEventListener('error',function(e){
+    var t=e.target;
+    if(t&&t!==window&&(t.src||t.href)){
+      record('resource','load failed: '+(t.src||t.href));return;}
+    record('error',e.message||e.type,e.filename,e.lineno,e.colno,
+      e.error&&e.error.stack);
+  },true);
+  addEventListener('unhandledrejection',function(e){
+    var r=e.reason;
+    record('unhandledrejection',(r&&r.message)||r,'',0,0,r&&r.stack);
+  });
+})();
+</script>
 <script type="module" src="/src/main.ts"></script></body></html>

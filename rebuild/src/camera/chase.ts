@@ -1,4 +1,17 @@
-import * as THREE from 'three';
+// Drive19: no three import — structural types only, so the trace
+// suite (src/sim/trace.test.ts, must run without node_modules) can
+// drive ChaseCamera with a fake cam and gate the numeric behaviour
+// (shake bound, reverse deadband, drift look, pull-in/OBB clearance,
+// stranded-yaw recovery) that was probe-only through drive18.
+// THREE.PerspectiveCamera / Vector3 satisfy these shapes as-is.
+export type Vec3Like = { x: number; y: number; z: number };
+export type ChaseCamLike = {
+  position: { copy(v: Vec3Like): unknown };
+  lookAt(x: number, y: number, z: number): void;
+  rotateZ(angle: number): void;
+  fov: number;
+  updateProjectionMatrix(): void;
+};
 
 // Unified auto camera (plan): always behind velocity, engage 0.5 m/s, zero
 // grace, drag is temporary and springs back over ~1.2 s, reverse swing with
@@ -9,15 +22,82 @@ import * as THREE from 'three';
 // unchanged).
 export const CAM = {
   engage: 0.5, grace: 0, springback: 1.2, slipLeadMax: 0.15,
-  // yaw correction angular cap: normal driving errors are small and never
-  // reach it; a reverse swing (pi error) takes ~0.9 s instead of whipping
-  // at rate*error = ~15.7 rad/s. Landing thump: max dip (m) and duration.
-  swingRate: 5.0, thumpDip: 0.35, thumpTime: 0.45, // h14 swingRate: reverse t90 ~0.6s (was 0.87s side-on) thumpDip: 0.35, thumpTime: 0.45,
+  // Drive12 hard cap on TOTAL camera yaw rate (align, feedforward,
+  // correction and drag springback combined): 4.2 rad/s = 241deg/s.
+  // Was: big-error correction alone capped 7.5 rad/s (430deg/s reverse
+  // whip), feedforward/springback stacked on top uncapped. yawAccel
+  // (rad/s^2) ramps the rate up to the cap instead of jumping 0->cap in
+  // one frame, so a reverse swing starts as an arc, not a whip crack;
+  // deceleration toward the target is never accel-limited (no overshoot).
+  maxYawRate: 4.2, yawAccel: 24,
+  // Landing thump: max dip (m) and duration.
+  thumpDip: 0.35, thumpTime: 0.45,
   // pull-in: pad added to each obstacle radius (near plane is 0.1, so 0.35
   // keeps the lens clear of the wall), closest the camera may get to the
   // target, smoothing rates (fast in so a swing into a wall barely clips,
   // slower out so leaving a wall does not pop), extra height at full pull.
   pullPad: 0.35, pullMin: 1.2, pullInRate: 16, pullOutRate: 6, pullLift: 2.2, // h14: 45/s snapped 2.9m in one frame
+  // Drive13: exponential pull smoothing has unbounded initial velocity
+  // (probe: wall appearing 5m behind moved the camera 0.59m in one
+  // frame = 36m/s; clearing a wall lunged it back at 14.8m/s). Cap the
+  // pull distance velocity (fast in, gentle out), sample the obstacle
+  // ray where the swing will point in pullLead seconds so a 240deg/s
+  // reverse swing starts pulling before the wall enters the ray (probe:
+  // 0.35m actual wall penetration for ~0.2s without it), and hard-cap
+  // the smoothed fraction at wantFrac + pullSlack/dist so the lens can
+  // never sit more than pullSlack past the inflated entry point
+  // (pullSlack < pullPad, so it stays clear of the real geometry).
+  pullInSpeed: 16, pullOutSpeed: 3.2, pullSlack: 0.22, pullLead: 0.2, // drive16 lead .12->.2 with split hard cap below
+  // Drive13: S must be held this long at a standstill/slow roll before
+  // the reverse swing starts (actual reverse speed <-0.25 starts it
+  // immediately, W cancels immediately). Probe: a 0.25s S tap swung
+  // the camera 41deg and a 0.4s tap 77deg for a parking shuffle that
+  // never really reversed.
+  revIntentTime: 0.14, // Drive24 w06: revCommit abort makes early swing tap-safe
+  // Drive18: trauma shake must keep this much clearance to real
+  // geometry (near plane 0.1 + 0.02). Pull-in alone only guarantees
+  // pullPad - pullSlack = 0.13 m in a transient (hard cap rides
+  // pullSlack past the inflated entry), and the raw shake reaches
+  // 0.226 m horizontally, so an unbound shake could put the lens
+  // ~0.10 m inside a wall it had just been pulled clear of (probe:
+  // transient wall shaken clearance -0.015 m, reverse swing
+  // 0.062 m < near plane). See the directional clamp in update().
+  shakeMargin: 0.12,
+};
+
+/** Drive51 w17: per-vehicle rest chase pitch (main.ts sets
+ *  chase.pitch from this beside baseDist/pullMinDist; on foot .24).
+ *  Pickup only: at the old .24 the dead-rear lens (0,3.15,-6.33 at
+ *  rest) looks down ONTO the cab roof and the hero head band
+ *  (9x5 grid, y1.21-1.53, x seat+-.10, z.21) raycasts 0% visible
+ *  against the real pickup GLB + interior tub (Drive49 w15 low-back
+ *  bench got torso to ~25-33%; head stayed 0%, roof occludes).
+ *  Pitch .12 lowers the rest lens to (0,2.38,-6.47) so the ray
+ *  threads the slanted rear glass (y1.14-1.52, z-.90..-.59) under
+ *  the cab-back top edge (y1.52, z-.84): head grid 0% -> 44%
+ *  (rows to y1.33; pagdi top still roof-hidden, honest partial),
+ *  torso grid unchanged 33%, same at 50 km/h dist. .10 buys no
+ *  more head, .08 (56%) puts the lens only .47m over the 1.65m
+ *  roof — .12 is the knee. No interior clip: rest lens is 4.05m
+ *  behind the tail (z-2.42) and .73m over the roof; even at the
+ *  3.4m pull floor it sits z-3.38/y2.01, clear of both.
+ *  Drive52 w02 truck .18: w17's "cargo occludes at every pitch"
+ *  was a solid-body probe artefact — cargo top y1.42 is below
+ *  the head band; the real occluder was the cab rear wall
+ *  behind the rear glass (alpha-cut island offset, head sliver
+ *  18%). assets.ts now discards that wall inside the pane rect
+ *  (x+-.62, y1.62-2.08, z.97), and pitch .18 threads the whole
+ *  head grid (y1.69-2.01, x-.55..-.35, z1.47) through it:
+ *  45/45=100% rest + 50 km/h, torso top row 20%. At .24 the
+ *  pagdi-top row rays at y2.09-2.10 at the pane, above its
+ *  2.08 top (84%); .20 clears by 0-6mm only, .18 by ~1cm.
+ *  Rest lens (0,3.08,-8.14): .79m over the 2.295 cab roof,
+ *  5.56m behind the tail; pull floor (4.6m) y2.42/z-4.53,
+ *  still behind/above. Lower lens = less top-down, road-ahead
+ *  framing kept (lookAt unchanged). */
+export const CHASE_PITCH: Record<string, number> = {
+  cycle: .24, scooter: .24, auto: .24, tractor: .24,
+  pickup: .12, truck: .18,
 };
 
 // atan2 form: the ((a+3pi)%2pi)-pi shortcut breaks for a < -3pi (JS %
@@ -25,37 +105,118 @@ export const CAM = {
 // rotation can reach since heading accumulates unbounded.
 const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Drive32 w33 proof camera (?cam= / ?camera=, w32 report defect 3:
+ *  staging only ever framed the rear view, but the B32 butt/feet gate
+ *  needs side+rear, and a bare chase.yaw offset is undone within a
+ *  second by standstill stranded-yaw recovery / the on-foot want).
+ *  main.ts therefore overrides the lens AFTER chase.update while a
+ *  proof cam is set; normal play (no param) is untouched. Pure parse:
+ *  yawOffset is added to the vehicle/seat heading, camera sits at
+ *  target - (sin,cos)(heading+offset)*dist (chase convention), so
+ *  offset 0 = rear, -90deg = LEFT side (+X, passenger side: bench-l /
+ *  bed-l / mudguard-l / cab seats live there), +90deg = right side.
+ *  Values: rear|back, side (=side-l)|side-l|left, side-r|right,
+ *  rear3q (-45, rear-left), front3q (-135, front-left), front, or a
+ *  bare number = offset degrees. Optional ',<distM>' suffix clamps
+ *  2.5..14m (null = main's per-vehicle default). Unknown = null:
+ *  no override, normal chase — never guess a view. */
+export interface ProofCam {
+  label: string; yawOffset: number; dist: number | null;
+}
+export function parseProofCam(value: string | null): ProofCam | null {
+  if (value === null) return null;
+  const [nameRaw, distRaw, ...rest] = value.trim().toLowerCase().split(',');
+  if (rest.length) return null;
+  let dist: number | null = null;
+  if (distRaw !== undefined) {
+    dist = Number(distRaw);
+    if (!isFinite(dist) || dist <= 0) return null;
+    dist = Math.max(2.5, Math.min(14, dist));
+  }
+  const named: Record<string, number> = {
+    rear: 0, back: 0, side: -90, 'side-l': -90, left: -90,
+    'side-r': 90, right: 90, rear3q: -45, 'rear-3q': -45,
+    front3q: -135, 'front-3q': -135, front: 180,
+  };
+  const deg = nameRaw in named ? named[nameRaw]
+    : nameRaw !== '' && isFinite(Number(nameRaw)) ? Number(nameRaw)
+    : null;
+  if (deg === null) return null;
+  return { label: nameRaw, yawOffset: deg * Math.PI / 180, dist };
+}
+
 export class ChaseCamera {
   yaw = 0; pitch = .24; dist = 8;
+  /** Final view yaw incl. drag offset (HUD bearing arrow, Drive25 W25). */
+  get viewYaw(): number { return this.yaw + this.dragYaw; }
   baseDist = 8.5; pullMinDist = 3.4; // h14: per-vehicle framing/pull floor, set by main.ts
   private dragYaw = 0; private dragPitch = 0; private dragging = false;
+  private pitchS = .24; // Drive51 w17: smoothed pitch (vehicle switch eases, no .77m lens pop)
   private prevHeading: number | null = null;
-  private reversing = false;
+  private prevVelAngle: number | null = null; // drive13: drift feedforward
+  private reversing = false; private anticip = 0; private revCommit = false; private rollS = 0; // Drive24 w06 // Drive22 smoothed steer anticipation
+  private revK = 0; // Drive27 w12: smoothed reversing blend (look/FOV/dist)
+  private lookS = 0; // Drive57 w04: smoothed look-ahead magnitude (m)
+  private ffRateS = 0; // Drive27 w12: low-passed feedforward yaw rate
+  private revIntentT = 0; // drive13: held-S time before reverse swing
   // Smoothed fraction of `dist` the pull-in currently allows (1 = clear).
   // A fraction, not an absolute distance, so when clear the speed pullback
   // in `dist` passes through with zero added lag.
   private pullFrac = 1;
-  private alignTarget: number | null = null; // drive8: eased re-enter alignment
-  private alignT = 0; // drive9: align expires (was: never, fought steering)
+  private alignTarget: number | null = null; // drive8: eased re-enter alignment; drive12: pending until completed/satisfied, never expires
+  private alignExplicit = false; // drive15: alignTo() (E re-enter) always ends behind the nose; recovery aligns re-pick their side
+  private intentDir = 0; // drive15: last throttle sign, for stranded-yaw side choice
+  private yawRate = 0; // drive12: last applied total yaw rate, for accel ramp
   private smoothY: number | null = null; // drive4: breaker bob filter
   private thumpT = Infinity; private thumpAmp = 0;
   private prevY: number | null = null; private prevVy = 0;
   // Highest target.y since the current fall began (drop accumulation).
   private fallPeak: number | null = null;
-  cam: THREE.PerspectiveCamera;
-  constructor(cam: THREE.PerspectiveCamera) { this.cam = cam; }
+  private trauma = 0; // drive10 impact shake 0..1 (decays ~1.4/s, offset ~trauma^2)
+  cam: ChaseCamLike;
+  // Drive34: rest FOV, set by main.ts per aspect (58 landscape /
+  // 74 portrait). Was hard-coded 58 here while main.ts reset
+  // cam.fov to 58/74 after every update (dialogue ease-out), so
+  // the speed widening below never reached a rendered frame and
+  // portrait rest FOV was fought frame-by-frame. Chase owns FOV.
+  baseFov = 58;
+  dragSensitivity = 1;  // Drive29 w10 settings (0.4..2.5)
+  reducedMotion = false; // w10: no trauma/thump/FOV kick
+  constructor(cam: ChaseCamLike) { this.cam = cam; }
 
   drag(dx: number, dy: number, _now: number) {
     this.dragging = true;
-    this.dragYaw = Math.max(-2.6, Math.min(2.6, this.dragYaw - dx * .005));
-    this.dragPitch = Math.max(-.25, Math.min(.45, this.dragPitch + dy * .003));
+    const k = this.dragSensitivity;
+    this.dragYaw = Math.max(-2.6, Math.min(2.6, this.dragYaw - dx * .005 * k));
+    this.dragPitch = Math.max(-.25, Math.min(.45, this.dragPitch + dy * .003 * k));
   }
   releaseDrag() { this.dragging = false; }
 
   /** Drive8: ease yaw behind `heading` instead of snapping (E re-enter
-   *  could jump the camera up to 180° in one frame). update() arcs at
-   *  swingRate until aligned, even at standstill. */
-  alignTo(heading: number) { this.alignTarget = heading; this.alignT = 1.2; this.reversing = false; }
+   *  could jump the camera up to 180° in one frame). Drive12: the align
+   *  stays pending until it completes behind the car at standstill/low
+   *  speed, or normal driving/reversing satisfies it — a steer tap, a
+   *  brief roll, or elapsed time no longer strands it part-way. */
+  /** Drive30 w01: hard-settle behind `heading` at `dist` for spawn/
+   *  teleport, so frame 1 is the framed shot — not an ease-in from
+   *  the previous vehicle's dist/yaw/pull state that can start the
+   *  lens inside geometry (Drive29 spawn-fresh). Clears every
+   *  transient (drag/align/reverse/trauma/height filter). */
+  snapTo(heading: number, dist: number) {
+    this.yaw = heading; this.baseDist = dist;
+    this.dist = dist * .88; // lowK rest framing: no ease-in slide
+    this.dragYaw = 0; this.dragPitch = 0; this.dragging = false;
+    this.pitchS = this.pitch; // w17: spawn frame already at pitch
+    this.alignTarget = null; this.alignExplicit = false;
+    this.reversing = false; this.revIntentT = 0; this.revCommit = false;
+    this.revK = 0; this.anticip = 0; this.rollS = 0; this.ffRateS = 0;
+    this.lookS = 0;
+    this.yawRate = 0; this.pullFrac = 1; this.trauma = 0;
+    this.smoothY = null; this.prevHeading = heading;
+    this.prevVelAngle = null; this.thumpT = Infinity; this.thumpAmp = 0;
+    this.prevY = null; this.prevVy = 0; this.fallPeak = null;
+  }
+  alignTo(heading: number) { this.alignTarget = heading; this.alignExplicit = true; this.reversing = false; this.revIntentT = 0; this.revCommit = false; this.anticip = 0; this.rollS = 0; this.revK = 0; this.ffRateS = 0; } // Drive25 w06 P2-4: no stale reverse state across enter/switch
 
   /** Landing thump (plan): brief damped camera dip. Integrator may call
    *  this on touchdown (strength 0..1); update() also auto-detects a fall
@@ -64,7 +225,16 @@ export class ChaseCamera {
    *  the drops that exist are ~.25-.42 m bank-to-grade, not airborne
    *  falls: detection is drop-accumulation based (below), with the
    *  fast-fall path kept for any future airborne physics. */
+  /** Drive10 impact shake: add trauma on collision (0..1 from closing
+   *  speed). Offset scales trauma^2 so taps barely nudge, big hits kick. */
+  addTrauma(strength: number) {
+    if (this.reducedMotion) { this.trauma = 0; return; } // w10
+    if (isFinite(strength))
+      this.trauma = Math.min(1, this.trauma + Math.max(0, strength));
+  }
+
   thump(strength = 1) {
+    if (this.reducedMotion) { this.thumpAmp = 0; return; } // w10
     this.thumpAmp = Math.max(this.thumpAmp, Math.max(0, Math.min(1, strength)));
     this.thumpT = 0;
   }
@@ -72,55 +242,222 @@ export class ChaseCamera {
   // `obstacles` (optional, world colliders as XZ circles, treated as
   // vertical cylinders) enables pull-in; omit it and behaviour is exactly
   // as before. The integrator passes the world's colliders here.
-  update(dt: number, now: number, target: THREE.Vector3, heading: number, speed: number, slip: number, onFoot: boolean, obstacles?: { x: number; z: number; r: number }[],
+  update(dt: number, now: number, target: Vec3Like, heading: number, speed: number, slip: number, onFoot: boolean, obstacles?: { x: number; z: number; r: number }[],
          boxes?: { x: number; z: number; hw: number; hd: number; rot: number }[],
-         steerIn = 0, throttleIn = 0) {
+         steerIn = 0, throttleIn = 0, velAngle: number | null = null) { // drive12: steer no longer cancels align (automatic camera, no mouse)
     // Reverse swing on throttle INTENT (drive9): waiting for speed<-0.25
     // then arcing at soft gain took 1.35s to get behind the velocity and
     // 1.42s back. Pressing S at a standstill / slow roll starts the
     // swing now; pressing W while reversing swings back before the car
     // has stopped. Speed hysteresis remains as the no-input fallback.
-    if (onFoot) this.reversing = false;
-    else if (throttleIn < 0 && speed < 0.8) this.reversing = true;
-    else if (throttleIn > 0) this.reversing = false; // W intent: swing back now, not after stopping
-    else if (speed < -0.25) this.reversing = true;
-    else if (speed > -0.05) this.reversing = false;
+    if (throttleIn !== 0 && !onFoot) this.intentDir = Math.sign(throttleIn);
+    if (onFoot) { this.reversing = false; this.revIntentT = 0; }
+    else if (throttleIn > 0) { this.reversing = false; this.revIntentT = 0; } // W intent: swing back now, not after stopping
+    else if (throttleIn < 0) {
+      // Drive13: held-S intent delay (see CAM.revIntentTime) so a tap
+      // to creep/brake does not swing the camera; once actually
+      // reversing the swing starts at once. Intent also accumulates
+      // while braking from speed, so a held S that brakes through to
+      // reverse swings as early as before (probe FWD->REV regressed
+      // 0.93 -> 1.10s when the delay only counted below 0.8m/s).
+      if (speed < 2.5) this.revIntentT += Math.max(0, dt); // DRIVE16 verifier: braking from speed pre-armed intent, every S stop flipped camera to reverse view
+      if (speed < 0.35
+          && (speed < -0.25 || this.revIntentT >= CAM.revIntentTime))
+        this.reversing = true;
+      else if (speed > -0.05) this.reversing = false;
+    } else {
+      this.revIntentT = 0;
+      // Drive25 w06 P0-1: commitment gates the swing itself, not just
+      // recovery. An uncommitted S tap/brake released while still
+      // coasting backward must abort home, not keep swinging to the
+      // reverse view (probe: 0.4s tap peaked 147.8deg after release,
+      // 0.5s tap stayed in reverse view). Genuine committed reverse
+      // coast keeps the reverse view.
+      if (speed < -0.25 && this.revCommit) this.reversing = true;
+      else if (speed > -0.05 || !this.revCommit) this.reversing = false;
+    }
 
+    // Drive24 w06 P0-1: commitment is earned by real reverse speed,
+    // not yaw position — a >=0.4s S tap used to swing past 80deg and
+    // recoverySide then kept the reverse view at rest.
+    if (speed < -1.0) this.revCommit = true;
+    if (speed > 0.5 || throttleIn > 0 || onFoot) this.revCommit = false;
+    // Drive24 w06: true velocity magnitude. `speed` is longitudinal
+    // vx; in a slide the gaadi travels vx/cos(slip) (+15% at 30deg),
+    // so dist/FOV/drift-gate under-read exactly in drift.
+    const velMag = Math.abs(speed) / Math.cos(Math.min(.6, Math.abs(slip)));
+    // Drive27 w12: frameSpd/lookAhead keyed on the raw `reversing`
+    // boolean stepped in one frame on a W tap / abort release
+    // (probe: aim point teleported 2.0 m, ~3.5deg pitch snap; FOV
+    // target +1.6deg, dist target +0.32 m). Blend over ~0.15 s tau;
+    // steady reverse/forward framing is unchanged.
+    this.revK += ((this.reversing ? 1 : 0) - this.revK)
+      * (1 - Math.exp(-Math.max(0, dt) / .15));
+    const frameSpd = velMag + (Math.min(velMag, 1.0) - velMag) * this.revK; // P1-5 reverse framing
     // clamp: max authored yaw is 80 deg/s (1.4 rad/s); anything faster is
     // a heading discontinuity (teleport/switch/dialogue), not a turn, and
     // must not whip the camera through feedforward in one frame
     const headingRate = this.prevHeading === null || dt <= 0 ? 0
       : Math.max(-2.5, Math.min(2.5, wrapPi(heading - this.prevHeading) / dt));
     this.prevHeading = heading;
+    // Drive13: velocity-direction rate for drift feedforward. During
+    // drift entry the velocity direction rotates opposite the nose
+    // (slip building), so heading feedforward pushed the camera
+    // nose-ward, +10deg off velocity at 0.5s in probe.
+    const velJump = velAngle === null || !isFinite(velAngle)
+      || this.prevVelAngle === null ? Infinity
+      : Math.abs(wrapPi(velAngle - this.prevVelAngle));
+    const velRate = velJump === Infinity || dt <= 0 || velJump > 1.0
+        || onFoot || Math.abs(speed) < .5 ? headingRate // Drive24: stale/flipped velAngle must not feed forward
+      : Math.max(-2.5, Math.min(2.5, wrapPi(velAngle! - this.prevVelAngle!) / dt));
+    if (velAngle !== null && isFinite(velAngle)) this.prevVelAngle = velAngle;
 
-    // Drive9 align: REPLACES normal correction under one cap (was:
-    // stacked on top, 573deg/s combined) and cancels on steer input,
-    // speed above engage, or after 1.2s (was: never expired, fought
-    // steering with +31deg lag 2s after re-enter).
-    if (this.alignTarget !== null) {
-      this.alignT -= Math.max(0, dt);
-      if (this.alignT <= 0 || Math.abs(steerIn) > .01 || Math.abs(speed) > CAM.engage)
-        this.alignTarget = null;
+    // Drive12 align never strands. Drive9 cancelled it on a steer tap,
+    // speed above engage, or 1.2s expiry, and standstill has no normal
+    // correction to finish it (audit: tap @0.1s -> 152deg stranded).
+    // Now it stays pending: at standstill/low speed with no throttle it
+    // actively completes behind the car (target tracks current heading,
+    // steer taps ignored); while driving/reversing the normal camera
+    // owns yaw and the align is only satisfied once that camera is
+    // genuinely behind the car (forward) or behind the reverse swing —
+    // otherwise it resumes and completes when the gaadi stops again.
+    // Drive14 stranded-camera recovery: a short S tap (or W tap
+    // mid-reverse-swing) ending in a stop left yaw stranded mid-swing
+    // forever — standstill has no correction branch and no align was
+    // pending (probe, real Vehicle: S 0.5s tap -> 69deg off at rest,
+    // S 1.2s + W 0.3s tap -> 121deg; auto camera, no mouse recovery
+    // but driving off). At a standstill with no throttle, if yaw is
+    // stranded between behind-car and behind-reverse, ease to the
+    // NEAREST of the two via the align machinery below. A completed
+    // reverse swing (yaw ~heading+PI, stays looking back) and a
+    // normal stop (~0deg) are untouched; drag look-around excluded.
+    // Drive15: side choice must respect how the gaadi is actually
+    // moving / was last driven, not just nearest. Probe: yaw stranded
+    // 100deg while rolling FORWARD at 0.3 m/s swung to the reverse
+    // view; a W tap from reverse view (yaw 135deg at release, rolling
+    // forward to a stop) swung back to 180deg — nearest-side undid the
+    // driver's intent. Rolling direction (else last throttle intent)
+    // wins once the swing toward that side has
+    // genuinely begun (within 2.4 rad of it — a 0.3 s S tap only moves
+    // yaw ~20deg, 2.8 rad from reverse, so taps still settle back
+    // behind the nose per drive13); else nearest.
+    const recoverySide = () => {
+      const errH = Math.abs(wrapPi(heading - this.yaw));
+      const dir = speed > .15 ? 1 : speed < -.15 ? -1 : this.intentDir;
+      // Asymmetric: behind-the-nose is home. A W tap from reverse view
+      // reaches recovery at yaw ~123deg (errH 2.15) and must continue
+      // home; an S tap reaches it at yaw ~57deg and must
+      // settle back home, not commit to reverse view (drive13).
+      if (dir > 0 && errH < 2.4) return 0;
+      // Drive25 w06 P0-1: reverse view only if committed (real
+      // reverse speed seen). The Drive24 errR < 0.35 loophole let a
+      // post-release swing that merely ARRIVED near reverse (or a
+      // blocked-reverse S hold that never moved) stay there forever.
+      if (this.revCommit) return Math.PI;
+      return 0;
+    };
+    if (this.alignTarget === null && !onFoot && !this.dragging
+        && throttleIn === 0 && Math.abs(speed) < CAM.engage) {
+      const errH = wrapPi(heading - this.yaw);
+      // Drive18: deadband .12 -> .03 rad. A W tap out of reverse view
+      // landing 3.6-6.2deg off home (align already satisfied at
+      // <.15 rad during the tap) never re-armed recovery and sat
+      // stranded off-centre at rest forever (probe; 10 Hz frame
+      // rate landed 4.7deg off the same way). 1.7deg still ignores
+      // a centred stop; the align ease (tau ~0.125 s) centres the
+      // rest gently.
+      // Drive25 w06 P0-1: near-reverse only counts as settled if
+      // committed. Blocked-reverse S hold (never moved, yaw ~179deg,
+      // errR 0.81deg in probe) otherwise never re-arms recovery and
+      // stays in reverse view after release despite recoverySide().
+      if (Math.abs(errH) > .03
+          && (Math.abs(wrapPi(heading + Math.PI - this.yaw)) > .03
+            || !this.revCommit)) {
+        this.alignTarget = heading + recoverySide();
+        this.alignExplicit = false;
+      }
     }
-    if (this.alignTarget !== null && dt > 0) {
-      const err = wrapPi(this.alignTarget - this.yaw);
-      if (Math.abs(err) < .01) { this.yaw += err; this.alignTarget = null; }
+    const yaw0 = this.yaw, dragYaw0 = this.dragYaw;
+    let rollTgt = 0; // Drive24 w06 P2-6
+    const alignActive = this.alignTarget !== null && !onFoot // Drive21: no stale align on foot
+      && Math.abs(speed) < CAM.engage && throttleIn === 0;
+    if (alignActive && dt > 0) {
+      // Behind the car as it sits now. Explicit alignTo (E re-enter)
+      // always ends behind the nose; a recovery align re-picks its
+      // side every frame (drive15) so a W/S tap that interrupts it
+      // flips the destination instead of the stale side dragging the
+      // camera back where the driver just left.
+      if (!onFoot) this.alignTarget = heading
+        + (this.alignExplicit ? 0 : recoverySide());
+      const err = wrapPi(this.alignTarget! - this.yaw);
+      if (Math.abs(err) < .002) { this.alignTarget = null; this.alignExplicit = false; } // done (<0.12deg)
       else {
-        // Gain/cap sized to COMPLETE a 180deg ease inside the 1.2s
-        // window (probe: 3.2/2.8 expired at ~14deg off, then standstill
-        // has no normal correction to finish it). Single cap 240deg/s
-        // vs the old stacked 573deg/s.
-        const step = err * (1 - Math.exp(-dt * 6));
-        const cap = 4.2 * dt;
+        const step = err * (1 - Math.exp(-dt * 8));
+        const cap = CAM.maxYawRate * dt;
         this.yaw += Math.max(-cap, Math.min(cap, step));
       }
     } else if (onFoot || Math.abs(speed) >= CAM.engage || throttleIn !== 0
         || (Math.abs(speed) >= .15 && Math.abs(headingRate) > .02)) { // throttleIn: reverse swing starts at standstill, not at engage speed // drive5: parking-speed heading change accumulated 1:1 as lag
-      const lead = Math.max(-CAM.slipLeadMax, Math.min(CAM.slipLeadMax, slip));
+      // Drive27 w12: slip = -atan2(vy, |vx|) is ill-defined near a
+      // stop (vy residual .25 at .3 m/s reads -40deg) and sign-flips
+      // rolling back; unclamped it swung yaw 34.6deg sideways on a
+      // W pull-away (probe). Fade/clamp the forward want's slip by
+      // forward speed; full drift speeds and the reverse want
+      // (raw slip * k below) are untouched.
+      const effSlip = Math.max(-.6, Math.min(.6, slip))
+        * Math.max(0, Math.min(1, speed / 2));
+      const lead = Math.max(-.09, Math.min(.09, effSlip * .55)); // Drive22 velocity-aligned, was nose-aligned cancel
       // Drive9 small yaw lead into the turn (heading-rate anticipates
       // where the nose is going; capped ~5deg so it never feels glued).
       const turnLead = Math.max(-.09, Math.min(.09, headingRate * .09));
-      const want = heading - slip + lead + turnLead + (this.reversing ? Math.PI : 0); // h14: behind VELOCITY (heading-slip), lead toward nose
+      // Drive12 velocity-aligned drift camera: in a held drift the
+      // camera sits exactly behind where the gaadi is TRAVELLING (road
+      // ahead centred, nose visibly angled). Drive10 blended only .78
+      // toward velocity and kept the nose-lead, leaving the camera
+      // 15-18deg off velocity (audit item 9). Now the lead/turn-lead
+      // fade out as slip grows and want == velAngle once |slip| >= .35;
+      // at |slip| = .1 this equals the non-drift want, so entry is
+      // continuous. Disabled reversing/on-foot/low speed (velAngle
+      // flips there and would whip the swing). Falls back to
+      // heading-slip when the sim does not supply velAngle.
+      const amp = .06 * Math.min(1, velMag / 5)
+        * (1 - .45 * Math.min(1, Math.max(0, (velMag - 18) / 22)));
+      const aTgt = onFoot ? 0 : steerIn * amp * (this.reversing ? -1 : 1);
+      this.anticip += (aTgt - this.anticip) * (1 - Math.exp(-Math.max(0, dt)
+        / (Math.abs(aTgt) > Math.abs(this.anticip) ? .10
+          : Math.abs(steerIn) < .05 ? .15 : .22))); // Drive24: centred-steer release .22->.15
+      // Drive24 w06 P0-2: cap the lead stack (was +9.1deg nose-ward
+      // at drift entry, collapsing to +1.7 in hold = entry lurch).
+      const stack = Math.max(-.10, Math.min(.10, lead + turnLead + this.anticip));
+      let want = onFoot ? heading + turnLead
+        : heading - effSlip + stack; // h14: behind VELOCITY
+      if (this.reversing) { // Drive21: true reverse velocity angle
+        const k = Math.max(0, Math.min(1, (-speed - .25) / .75));
+        want = heading + Math.PI + wrapPi(slip) * k
+          + Math.max(-.10, Math.min(.10, turnLead * (1 - k) + this.anticip));
+      }
+      let driftK = 0;
+      // Drive27 w12: speed > 0 gate + blend by driftK. Was: want = va
+      // outright once |slip| > .06, so rolling BACK with slip (W tap /
+      // abort release, reversing=false, va ~ heading+PI) swung the
+      // camera to the reverse view (-162deg probe) against driver
+      // intent, and at low speed va noise whipped the want even
+      // though driftK ~ 0. Now driftK=1 hold is identical (want==va),
+      // entry/exit and the .06 gate are continuous.
+      if (!onFoot && !this.reversing && speed > 0 && Math.abs(slip) > .06) { // Million W08 continuous gate
+        const va = velAngle !== null && isFinite(velAngle) ? velAngle : heading - effSlip;
+        // Drive16: full velocity alignment by |slip| .20 rad (was .35):
+        // drift-entry camera sat 9.3deg ahead of velocity (toward the
+        // nose) for ~0.3s; now 6.0deg, hold lag unchanged ~1.5deg,
+        // fast-corner lag -4.4->-0.8deg. Slip <.06 rad untouched.
+        driftK = Math.min(1, (Math.abs(slip) - .06) / .14) * Math.min(1, Math.max(0, (velMag - 1.5) / 3));
+        const driftWant = va + stack * (1 - driftK) * (1 - driftK); // Drive24: quadratic fade, no countersteer retain; hold want == va
+        want += wrapPi(driftWant - want) * driftK;
+      }
+      rollTgt = Math.max(-.03, Math.min(.03,
+        -headingRate * Math.min(velMag, 20) * .0015)) * (1 - driftK)
+        + Math.max(-.03, Math.min(.03, -effSlip * .12)) * driftK; // Drive24 P2-6 <=1.7deg
+      if (onFoot || this.reversing) rollTgt = 0;
       // feedforward carries most of the turn; feedback cleans the rest.
       // Steady-state lag in a sustained turn ~3deg at Rmin@50, ~7deg at
       // full lock (drive3 softer gains; measured, verifier 2026-12-19).
@@ -128,16 +465,49 @@ export class ChaseCamera {
       // camera trails the turn with visible weight instead of rotating
       // locked to the nose (glued camera hid the steering transient).
       // Drive9: big errors (reverse swing, drift recovery) get faster
-      // feedback + higher cap — pi error reaches +-20deg in ~0.5s
-      // (was 1.35s); small-error driving feel is unchanged.
-      this.yaw += headingRate * dt * .55;
+      // feedback; small-error driving feel is unchanged. Drive12: the
+      // cap is maxYawRate for every error size (was 7.5 rad/s = 430deg/s
+      // on big errors — the reverse whip), and the total-rate clamp
+      // below also bounds feedforward stacking on top of it.
+      // Drive13: in a held drift the velocity direction rotates with
+      // the nose, and the .55 feedforward left the camera a steady
+      // 5deg off velocity at 31deg/s yaw (probe) — road exit off-centre
+      // exactly when the driver is looking for it. Feedforward rises
+      // to .85 at full driftK (lag ~1.7deg); normal cornering weight
+      // is unchanged.
+      // Drive27 w12: low-pass the finite-difference feedforward rate
+      // (tau .05 s, DC gain 1 so sustained-turn/drift-hold lag is
+      // unchanged). Raw velRate amplifies va/vy jitter by 1/dt:
+      // +-1deg va noise at 10 Hz gave yaw-rate jitter sd 25.8deg/s
+      // (probe); the filter cuts that ~3x for ~50 ms ff delay.
+      const ffRate = headingRate * (1 - driftK) + velRate * driftK;
+      this.ffRateS += (ffRate - this.ffRateS)
+        * (1 - Math.exp(-Math.max(0, dt) / .05));
+      this.yaw += this.ffRateS
+        * dt * (.55 + .3 * Math.max(driftK, this.reversing ? 1 : 0)); // Drive22 reverse lag 4.8->~1.7deg
       const err = wrapPi(want - this.yaw);
-      const big = Math.abs(err) > .5;
-      const corr = err * (1 - Math.exp(-Math.max(0, dt) * (big ? 7 : 2.6)));
-      const cap = (big ? 7.5 : CAM.swingRate) * Math.max(0, dt);
+      // Gain ramps 2.6 (small driving errors, unchanged feel) to 10
+      // (reverse swing / drift recovery) across |err| .08-.5 rad.
+      // Drive12: was a step at .5 rad, so the swing tail suddenly
+      // dropped to the soft gain at 28deg off and crawled the last
+      // degrees (t5 1.37s at the 240deg/s cap).
+      const gain = 2.6 + 7.4 * Math.min(1, Math.max(0, (Math.abs(err) - .08) / .42));
+      const corr = err * (1 - Math.exp(-Math.max(0, dt) * gain));
+      const cap = CAM.maxYawRate * Math.max(0, dt);
       this.yaw += Math.max(-cap, Math.min(cap, corr));
-    }
-    if (!this.dragging) {
+      // Drive12: a pending align is satisfied only once driving (or a
+      // held reverse swing) has genuinely put the camera behind the
+      // car / behind the reverse direction; otherwise it stays pending
+      // and completes at the next standstill (see alignActive above).
+      if (this.alignTarget !== null
+          && ((!this.reversing && (speed >= CAM.engage || throttleIn > 0)
+                && Math.abs(wrapPi(heading - this.yaw)) < .15)
+            || (this.reversing && (speed <= -CAM.engage || throttleIn < 0)
+                && Math.abs(wrapPi(heading + Math.PI - this.yaw)) < .15))) {
+        this.alignTarget = null; this.alignExplicit = false;
+      }
+    } else this.ffRateS *= Math.exp(-Math.max(0, dt) / .05); // w12: no stale ff across a stop
+    if (!this.dragging && dt > 0) {
       // spring back over ~1.2 s (90% returned), starting at release;
       // snap the exponential tail to exactly zero
       const k = Math.exp(-dt * (Math.log(10) / CAM.springback));
@@ -145,6 +515,35 @@ export class ChaseCamera {
       if (Math.abs(this.dragYaw) < 5e-4) this.dragYaw = 0;
       if (Math.abs(this.dragPitch) < 5e-4) this.dragPitch = 0;
     }
+    // Drive12 total yaw-rate clamp + accel ramp, applied to the
+    // COMBINED yaw+dragYaw movement this frame so no combination
+    // (feedforward + correction + springback) can exceed maxYawRate
+    // (~241deg/s), and the rate ramps up at yawAccel instead of
+    // jumping 0->cap in one frame (smooth reverse-swing onset).
+    // Deceleration toward the target and stopping are never limited,
+    // so there is no overshoot; a direction reversal restarts the ramp
+    // from zero. Yaw and springback deltas scale together, preserving
+    // their relative direction; both still complete, just bounded.
+    if (dt > 0) {
+      const delta = (this.yaw - yaw0) + (this.dragYaw - dragYaw0);
+      const desiredRate = delta / dt;
+      let rate = desiredRate;
+      if (desiredRate * this.yawRate < 0)
+        rate = Math.sign(desiredRate)
+          * Math.min(Math.abs(desiredRate), CAM.yawAccel * dt);
+      else if (Math.abs(desiredRate) > Math.abs(this.yawRate))
+        rate = Math.sign(desiredRate)
+          * Math.min(Math.abs(desiredRate),
+                     Math.abs(this.yawRate) + CAM.yawAccel * dt);
+      const capRate = this.reversing ? 3.6 : CAM.maxYawRate; // Drive24 P1-4: 206deg/s reverse, no whip
+      rate = Math.max(-capRate, Math.min(capRate, rate));
+      if (delta !== 0 && rate !== desiredRate) {
+        const scale = (rate * dt) / delta;
+        this.yaw = yaw0 + (this.yaw - yaw0) * scale;
+        this.dragYaw = dragYaw0 + (this.dragYaw - dragYaw0) * scale;
+      }
+      this.yawRate = rate;
+    } else this.yawRate = 0;
     // Landing detection from target.y. The world is flat with sampled
     // surface heights (main heightAt), so a "landing" is a continuous
     // descent of >=.16 m (canal bank crest -> grade is .25-.42 m; road
@@ -181,8 +580,21 @@ export class ChaseCamera {
         * Math.exp(-3 * this.thumpT / CAM.thumpTime) : 0;
     if (this.thumpT >= CAM.thumpTime) this.thumpAmp = 0;
     const yaw = this.yaw + this.dragYaw;
-    const pitch = Math.max(.05, Math.min(.75, this.pitch + this.dragPitch));
-    const wantDist = this.baseDist + Math.min(.7, Math.abs(speed) * .035); // drive5: pullback muted speed sensation
+    // Drive51 w17: ease toward the per-vehicle pitch (tau .3s);
+    // pitch unchanged (.24 on foot/cycle/scooter/auto/tractor) = bit-identical.
+    this.pitchS += (this.pitch - this.pitchS)
+      * (1 - Math.exp(-Math.max(0, dt) / .3));
+    const pitch = Math.max(.05, Math.min(.75, this.pitchS + this.dragPitch));
+    // Drive13 low-speed framing: full baseDist at a standstill (7.4m
+    // pickup) put the camera outside a 5.5m-radius parking turn and
+    // into the houses on village lanes, vehicle small in frame. Sit
+    // 12% closer at rest, easing to full distance by 25km/h; the
+    // existing 2.5/s smoothing makes stop/start a slow push, not a pump.
+    // High-speed pullback cap .7 -> 1.1 (reached ~113km/h): probe had
+    // distance identical at 96 and 152km/h, speed sensation plateaued
+    // on the highway exactly where the Tacoma now runs.
+    const lowK = .88 + .12 * Math.min(1, frameSpd / 7);
+    const wantDist = this.baseDist * lowK + Math.min(1.1, frameSpd * .035); // drive5: pullback muted speed sensation
     this.dist += (wantDist - this.dist) * (1 - Math.exp(-Math.max(0, dt) * 2.5));
 
     // Obstacle pull-in: cast the XZ segment target -> desired camera
@@ -192,10 +604,13 @@ export class ChaseCamera {
     // reverse swing and speed pullback without touching any of them.
     const cosPitch = Math.cos(pitch);
     const horizDist = this.dist * cosPitch;
+    // Drive13: allowed horizontal reach along a sampled yaw, so the
+    // swing-lead sample below can reuse the exact same ray tests.
+    const allowedAt = (sampleYaw: number) => {
     let allowedHoriz = horizDist;
     if (obstacles && obstacles.length && horizDist > 1e-6) {
       // Unit XZ direction from target toward the desired camera position.
-      const ux = -Math.sin(yaw), uz = -Math.cos(yaw);
+      const ux = -Math.sin(sampleYaw), uz = -Math.cos(sampleYaw);
       for (const o of obstacles) {
         if (!(o.r >= 0)) continue; // also skips NaN radius
         const R = o.r + CAM.pullPad;
@@ -205,13 +620,26 @@ export class ChaseCamera {
         const perp2 = dx * dx + dz * dz - tc * tc;
         if (!(perp2 < R * R)) continue; // ray misses the circle
         const enter = tc - Math.sqrt(R * R - perp2);
-        // enter < 0: target centre inside this (approximate) circle —
-        // normal when a vehicle's nose/tail touches a house/tree, since
-        // footprint contact leaves the centre inside the collider. If the
-        // obstacle centre lies toward the camera (tc > 0) the camera ray
-        // exits through the obstacle: pull to minimum. Only ignore when
-        // the camera heads away from the centre.
-        if (enter < 0) { if (tc > 0) allowedHoriz = 0; continue; }
+        // Drive42 w16: enter < 0 (target inside the INFLATED circle)
+        // must test the REAL circle, not the centre direction. The
+        // tc > 0 heuristic collapsed the lens to 0.21 m horiz / y 6.6
+        // top-down on a pad-only graze (ray perp 0.5 vs r 0.3, never
+        // crosses geometry), and the box twin below let a diagonal
+        // ray cross a long wall with no pull-in at all (centre away,
+        // lens full-distance beyond the wall end, gaadi occluded).
+        // Pull only if the segment crosses real geometry, to
+        // realEnter - pullPad (0 when entry is already behind the
+        // target); a pad-only graze keeps full distance (lens still
+        // > near plane from geometry, shake clamp guards the rest).
+        if (enter < 0) {
+          if (perp2 < o.r * o.r) {
+            const half = Math.sqrt(o.r * o.r - perp2);
+            if (tc + half > 0)
+              allowedHoriz = Math.min(allowedHoriz,
+                Math.max(0, tc - half - CAM.pullPad));
+          }
+          continue;
+        }
         if (enter < allowedHoriz) allowedHoriz = enter;
       }
     }
@@ -220,30 +648,54 @@ export class ChaseCamera {
     // (inverse THREE rotation, same convention as sim/collision.ts),
     // box inflated by pullPad.
     if (boxes && boxes.length && horizDist > 1e-6) {
-      const ux = -Math.sin(yaw), uz = -Math.cos(yaw);
+      const ux = -Math.sin(sampleYaw), uz = -Math.cos(sampleYaw);
       for (const b of boxes) {
         const dx = target.x - b.x, dz = target.z - b.z;
         if (dx * dx + dz * dz > (horizDist + Math.hypot(b.hw, b.hd) + CAM.pullPad) ** 2) continue;
         const cos = Math.cos(b.rot), sin = Math.sin(b.rot);
         const ox = dx * cos - dz * sin, oz = dx * sin + dz * cos; // origin, local
         const lx = ux * cos - uz * sin, lz = ux * sin + uz * cos; // ray dir, local
-        let tMin = -Infinity, tMax = Infinity, miss = false;
-        for (const [o, d, half] of [[ox, lx, b.hw + CAM.pullPad], [oz, lz, b.hd + CAM.pullPad]] as const) {
-          if (Math.abs(d) < 1e-9) { if (Math.abs(o) > half) { miss = true; break; } continue; }
-          let t1 = (-half - o) / d, t2 = (half - o) / d;
-          if (t1 > t2) [t1, t2] = [t2, t1];
-          if (t1 > tMin) tMin = t1;
-          if (t2 < tMax) tMax = t2;
-          if (tMin > tMax) { miss = true; break; }
-        }
-        if (miss || tMax < 0) continue; // box behind the camera ray
-        if (tMin < 0) { // target inside inflated box: ray exits through it
-          if ((b.x - target.x) * ux + (b.z - target.z) * uz > 0) allowedHoriz = 0;
+        const slab = (pad: number): [number, number] | null => {
+          let lo = -Infinity, hi = Infinity;
+          for (const [o, d, half] of [[ox, lx, b.hw + pad], [oz, lz, b.hd + pad]] as const) {
+            if (Math.abs(d) < 1e-9) { if (Math.abs(o) > half) return null; continue; }
+            let t1 = (-half - o) / d, t2 = (half - o) / d;
+            if (t1 > t2) [t1, t2] = [t2, t1];
+            if (t1 > lo) lo = t1;
+            if (t2 < hi) hi = t2;
+            if (lo > hi) return null;
+          }
+          return [lo, hi];
+        };
+        const hit = slab(CAM.pullPad);
+        if (!hit || hit[1] < 0) continue; // box behind the camera ray
+        const tMin = hit[0];
+        if (tMin < 0) { // Drive42 w16: inside inflated box — test REAL
+          // box (see circle branch): pad-only graze (driving parallel
+          // 0.2 m off a house wall) keeps full distance instead of
+          // collapsing top-down; a diagonal ray that truly crosses
+          // the wall pulls in even when the box centre lies away
+          // from the camera direction (was: no pull, gaadi occluded
+          // behind the wall end at full distance).
+          const real = slab(0);
+          if (real && real[1] > 0 && real[0] < horizDist)
+            allowedHoriz = Math.min(allowedHoriz,
+              Math.max(0, real[0] - CAM.pullPad));
           continue;
         }
         if (tMin < allowedHoriz) allowedHoriz = tMin;
       }
     }
+    return allowedHoriz;
+    };
+    const allowedNow = allowedAt(yaw); // drive16: hard cap uses this, not the lead sample
+    let allowedHoriz = allowedNow;
+    // Drive13 swing lead: also cast where the camera yaw is heading
+    // (yawRate is the clamped total rate, drag springback included) so
+    // pull-in starts before a fast swing carries the lens into a wall.
+    const swingLead = this.yawRate * CAM.pullLead;
+    if (Math.abs(swingLead) > .02)
+      allowedHoriz = Math.min(allowedHoriz, allowedAt(yaw + swingLead));
     // Convert the horizontal cap back to a `dist` fraction (same pitch),
     // never closer than pullMin to the target even if the obstacle is.
     const minFrac = Math.min(1, this.pullMinDist / this.dist); // h14: floor from vehicle centre must clear its half-length
@@ -252,13 +704,70 @@ export class ChaseCamera {
     // Allow pulling below the floor to CAM.pullMin, compensated by
     // extra lift below so it looks down over the tail, not into it.
     const blockedBeforeFloor = allowedHoriz < this.pullMinDist * cosPitch;
+    // DRIVE17: the CAM.pullMin floor itself embedded the lens when
+    // the obstacle entry was closer than 1.2m of horizontal reach
+    // (probe: target 0.8m off a parked truck's end, camera floored
+    // at 1.2m behind target = 0.37m INSIDE the truck; side scallop
+    // target 2.3m from truck centre left 0.03m clearance vs the
+    // 0.35 pad). The floor may not exceed the allowed reach (+slack,
+    // matching the hard cap below): pull closer and let lift carry
+    // the framing instead of sitting inside the bodywork.
+    const allowedFrac = horizDist > 1e-6
+      ? Math.max(0, Math.min(1, allowedHoriz / horizDist)) : 1;
     const floorFrac = blockedBeforeFloor
-      ? Math.min(1, CAM.pullMin / this.dist) : minFrac;
+      ? Math.min(1, CAM.pullMin / this.dist,
+          allowedFrac + CAM.pullSlack / Math.max(this.dist, 1e-6))
+      : minFrac;
     const wantFrac = horizDist > 1e-6
       ? Math.max(floorFrac, Math.min(1, allowedHoriz / horizDist)) : 1;
     const rate = wantFrac < this.pullFrac ? CAM.pullInRate : CAM.pullOutRate;
-    this.pullFrac += (wantFrac - this.pullFrac) * (1 - Math.exp(-Math.max(0, dt) * rate));
-    const effDist = Math.max(CAM.pullMin, this.dist * this.pullFrac);
+    // Drive13: velocity-cap the pull movement (see CAM.pullInSpeed),
+    // then hard-cap past the inflated entry point by pullSlack so
+    // smoothing lag can never leave the lens inside real geometry.
+    // The hard cap only bites when allowed shrinks faster than the
+    // capped smoothing can follow (fast swing, teleport/spawn); in
+    // normal driving allowed moves continuously and it never engages.
+    let pullDelta = (wantFrac - this.pullFrac)
+      * (1 - Math.exp(-Math.max(0, dt) * rate));
+    const maxPullDelta = (pullDelta < 0 ? CAM.pullInSpeed : CAM.pullOutSpeed)
+      * Math.max(0, dt) / Math.max(this.dist, 1e-6);
+    pullDelta = Math.max(-maxPullDelta, Math.min(maxPullDelta, pullDelta));
+    this.pullFrac += pullDelta;
+    // Drive16: hard cap from the ACTUAL yaw ray only. Capping from
+    // the lead-sampled wantFrac snapped the camera up to 1.60m in
+    // one frame when the lead ray crossed a house corner (reverse
+    // swing / 3-point turn) — the lead sample now only starts the
+    // smoothed pull earlier (pullLead .2), the cap still guarantees
+    // the lens never sits past the real entry point + pullSlack.
+    // Probe: max jump 1.60->0.46m, 3-point 0.98->0.47m, min wall
+    // clearance 0.18-0.24m in those swings (was 0.30-0.32, never <0).
+    const fracNow = horizDist > 1e-6
+      ? Math.max(floorFrac, Math.min(1, allowedNow / horizDist)) : 1;
+    // Drive19: cap from the actual-ray allowed fraction, not
+    // fracNow. When blocked before the floor, floorFrac already
+    // includes the slack (allowedFrac + pullSlack/dist, drive17),
+    // so capping at
+    // fracNow + pullSlack/dist counted it twice: with the entry
+    // point <~1.2 m out (backed to a house, spawn/teleport, swing
+    // into a close wall) the transient lens sat pullPad -
+    // 2*pullSlack*cos(pitch) = -0.077 m INSIDE the wall for the
+    // first frames, and the shake clamp (allow >= 0, no worsening)
+    // could not pull it back out. allowedFrac + slack/dist is
+    // still >= floorFrac by construction, so steady framing is
+    // unchanged; transient clearance is now the steady bound
+    // pullPad - pullSlack*cos(pitch) = 0.136 m. Trace-gated.
+    if (fracNow < 1)
+      this.pullFrac = Math.min(this.pullFrac,
+        Math.min(1, allowedNow / horizDist)
+          + CAM.pullSlack / Math.max(this.dist, 1e-6));
+    // DRIVE17: same floor fix for the final distance — when blocked
+    // before the floor, effDist may go below CAM.pullMin down to the
+    // actual-ray allowed reach (hard cap above bounds pullFrac to
+    // allowed+slack, so this never re-embeds the lens).
+    const effMin = blockedBeforeFloor
+      ? Math.min(CAM.pullMin, Math.max(0, allowedNow) / cosPitch)
+      : CAM.pullMin;
+    const effDist = Math.max(effMin, this.dist * this.pullFrac);
     // Raise as the pull hardens (quadratic: negligible for a graze, ~1.7 m
     // at minimum distance) so a camera backed into a wall looks down over
     // the hero/vehicle instead of into its back.
@@ -270,14 +779,182 @@ export class ChaseCamera {
     // a breaker at 50 bobbed the camera 8.5cm in 0.12s (drive4).
     if (this.smoothY === null || Math.abs(ty - this.smoothY) > 1) this.smoothY = ty;
     else this.smoothY += (ty - this.smoothY) * (1 - Math.exp(-Math.max(0, dt) / .15));
-    const p = new THREE.Vector3(
-      target.x - Math.sin(yaw) * cosPitch * effDist,
-      Math.max(1.2, this.smoothY + Math.sin(pitch) * effDist + 1.6 + lift - thumpDip),
-      target.z - Math.cos(yaw) * cosPitch * effDist);
+    const p: Vec3Like = {
+      x: target.x - Math.sin(yaw) * cosPitch * effDist,
+      y: Math.max(1.2, this.smoothY + Math.sin(pitch) * effDist + 1.6 + lift - thumpDip),
+      z: target.z - Math.cos(yaw) * cosPitch * effDist,
+    };
+    // Drive10 trauma shake: layered-sine jitter (no per-frame random =
+    // no white-noise buzz), applied to position + roll after lookAt.
+    // Drive18: bound the positional shake by the clearance actually
+    // available at the unshaken lens position, directionally: only
+    // the component TOWARD each nearby obstacle is clamped (to
+    // clearance - shakeMargin, never below zero), so the shake
+    // slides along a wall instead of dying against it, and in open
+    // space it is bit-identical to drive10. Obstacles/boxes are the
+    // same lists pull-in uses, measured to REAL geometry (no
+    // pullPad). For convex geometry the endpoint clearance is then
+    // >= min(base clearance, shakeMargin): d(p+s) >= d(p) + s.n for
+    // the outward normal n. The player's own gaadi is not in those
+    // lists, so add a proxy circle around the target: radius
+    // .75*pullMinDist contains every footprint box corner (worst
+    // hypot(hw,hd)/pullMinDist = .745, pickup) yet at the pull
+    // floor the lens sits pullMinDist*cos(pitch) out, clearance
+    // >= .22*pullMinDist, so it never binds in normal framing —
+    // only below-floor overhead shots lose the toward-target
+    // component. Ground: downward shake capped by height above the
+    // filtered target ground. Whatever positional shake the clamp
+    // removes is handed to the roll below (rotation about the lens
+    // cannot clip), so a wall hit still kicks.
+    this.trauma = Math.max(0, this.trauma - Math.max(0, dt) * 1.4);
+    const shake = this.trauma * this.trauma;
+    let shakeK = 1; // fraction of XZ shake surviving the clamp
+    if (shake > .0004) {
+      const st = now * 47;
+      let sx = shake * .16 * Math.sin(st * 1.13);
+      let sy = shake * .11 * Math.sin(st * 1.71 + 2.1);
+      let sz = shake * .16 * Math.cos(st * .97 + .7);
+      // [nx, nz, allowedToward] per nearby obstacle; only geometry
+      // within shake reach (.226 max XZ) + margin can bind.
+      const cons: [number, number, number][] = [];
+      const near = CAM.shakeMargin + .23;
+      if (obstacles) for (const o of obstacles) {
+        if (!(o.r >= 0)) continue;
+        const dx = p.x - o.x, dz = p.z - o.z, rr = o.r + near;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > rr * rr || d2 < 1e-12) continue;
+        const d = Math.sqrt(d2);
+        cons.push([dx / d, dz / d,
+          Math.max(0, d - o.r - CAM.shakeMargin)]);
+      }
+      if (boxes) for (const b of boxes) {
+        const dx = p.x - b.x, dz = p.z - b.z;
+        const rr = Math.hypot(b.hw, b.hd) + near;
+        if (dx * dx + dz * dz > rr * rr) continue;
+        const cos = Math.cos(b.rot), sin = Math.sin(b.rot);
+        const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+        const ex = Math.abs(lx) - b.hw, ez = Math.abs(lz) - b.hd;
+        let nlx: number, nlz: number, clear: number;
+        if (ex > 0 || ez > 0) { // outside: closest point on the box
+          const qx = lx - Math.max(-b.hw, Math.min(b.hw, lx));
+          const qz = lz - Math.max(-b.hd, Math.min(b.hd, lz));
+          clear = Math.hypot(qx, qz);
+          if (clear < 1e-9) continue;
+          nlx = qx / clear; nlz = qz / clear;
+        } else { // inside: nearest face's outward normal, no worsening
+          clear = Math.max(ex, ez);
+          if (ex > ez) { nlx = Math.sign(lx) || 1; nlz = 0; }
+          else { nlx = 0; nlz = Math.sign(lz) || 1; }
+        }
+        if (clear >= near) continue;
+        // local -> world is the transpose of the transform above
+        cons.push([nlx * cos + nlz * sin, -nlx * sin + nlz * cos,
+          Math.max(0, clear - CAM.shakeMargin)]);
+      }
+      { // own-gaadi proxy circle (see above)
+        const dx = p.x - target.x, dz = p.z - target.z;
+        const d = Math.hypot(dx, dz), clear = d - .75 * this.pullMinDist;
+        if (d > 1e-6 && clear < near)
+          cons.push([dx / d, dz / d,
+            Math.max(0, clear - CAM.shakeMargin)]);
+      }
+      const rawXZ = Math.hypot(sx, sz);
+      if (cons.length && rawXZ > 1e-9) {
+        // Project out the excess toward-component per constraint;
+        // iterate for corners (clamping against one wall can push
+        // into the next), then a final scale-down guarantees every
+        // constraint holds even in an acute corner where the
+        // projections converge slowly.
+        for (let pass = 0; pass < 8; pass++) {
+          let worst = 0;
+          for (const [nx, nz, allow] of cons) {
+            const dot = sx * nx + sz * nz;
+            if (dot < -allow) {
+              worst = Math.max(worst, -allow - dot);
+              sx += (-allow - dot) * nx;
+              sz += (-allow - dot) * nz;
+            }
+          }
+          if (worst < 1e-7) break;
+        }
+        let k = 1;
+        for (const [nx, nz, allow] of cons) {
+          const dot = sx * nx + sz * nz;
+          if (dot < -allow && dot < 0) k = Math.min(k, allow / -dot);
+        }
+        if (k < 1) { sx *= k; sz *= k; }
+        shakeK = Math.min(1, Math.hypot(sx, sz) / rawXZ);
+      }
+      sy = Math.max(sy,
+        -Math.max(0, p.y - this.smoothY! - CAM.shakeMargin));
+      p.x += sx; p.y += sy; p.z += sz;
+    }
     this.cam.position.copy(p);
+    // Drive10 look-ahead: aim point slides ahead of the gaadi with
+    // speed along camera yaw, so corners enter frame earlier; zero on
+    // foot / reversing (aim stays on the hero/tail). Drive13: cap
+    // 5.5 -> 7.5m and rate .24 -> .26 — the old cap was reached at
+    // 82km/h, so at the Tacoma's 152km/h top the aim point was only
+    // 0.13s of travel ahead and framing was identical to 96km/h
+    // (probe: same dist/FOV/NDC). 7.5m is 0.18s at top speed and
+    // puts the gaadi in the lower third, GTA highway framing.
+    // Drive15: aim distance from |velocity|, not longitudinal speed —
+    // in a held slide the gaadi travels speed/cos(slip) along the
+    // camera yaw, so the aim point sat ~12% short at 28deg slip.
+    const fwdLook = Math.min(7.5, (speed > 0 ? velMag : 0) * .26);
+    const revLook = Math.min(2.5, Math.abs(speed) * .8); // Drive25 w06 P1-3: .35 gave only 0.95m at -9.7km/h (gate 1.5-2.5m); .8 gives 2.2m at -10km/h, 0.8m at creep
+    const lookWant = onFoot ? 0
+      : fwdLook + (revLook - fwdLook) * this.revK; // Drive27 w12: no aim teleport on flip
+    // Drive57 w04: look-ahead was the ONLY speed-coupled framing
+    // channel with no smoothing (dist 2.5/s, FOV 3/s, revK tau .15,
+    // pitch tau .3): it tracked instantaneous velMag, so a collision
+    // stop at 50 km/h teleported the aim point 3.61 m in one frame
+    // (~4.8deg pitch snap, on top of trauma shake), exiting to foot
+    // snapped the same 3.61 m, and +-2 m/s 5 Hz speed/slip jitter
+    // shook the aim with sd 0.37 m (0.26 m/frame). Exponential
+    // smoothing, tau .18 s (frame-rate exact, mean-preserving):
+    // collision frame delta 0.32 m / ~0.3deg, jitter sd ~0.06 m,
+    // settled <5 cm within 1 s, and steady-state framing is
+    // bit-identical (50 km/h 3.61 m, reverse 10 km/h 2.22 m);
+    // a 0->50 km/h 4 s accel ramp lags the authored aim by
+    // ~0.16 m (<5%), the price of not snapping. Symmetric on
+    // purpose: asymmetric grow/shrink rectifies speed jitter into
+    // a biased aim. snapTo() zeroes it (spawn frame is at rest).
+    this.lookS += (lookWant - this.lookS)
+      * (1 - Math.exp(-Math.max(0, dt) / .18));
+    const lookAhead = this.lookS;
     // lookAt dips less than the camera, so the thump reads as a nod
-    this.cam.lookAt(target.x, this.smoothY + 1.4 - thumpDip * .4, target.z);
-    const fov = 58 + Math.min(11, Math.abs(speed) * .5); // drive5: FOV carries speed feel, pullback doesn't
+    this.cam.lookAt(target.x + Math.sin(yaw) * lookAhead,
+      this.smoothY + 1.4 - thumpDip * .4,
+      target.z + Math.cos(yaw) * lookAhead);
+    // Drive10 speed FOV +8..14deg across the village speed range
+    // (saturating curve: +7 @36km/h, +11 @72, +12.5 @96) — FOV carries
+    // speed feel, pullback doesn't (drive5). Drive13: the saturating
+    // curve gave only +1.6deg from 96 to 152km/h (probe), so speed
+    // feel flatlined on the highway; add a smoothstepped +4deg that
+    // only engages above 72km/h forward (village framing untouched,
+    // reverse/on-foot never widen).
+    // Drive18: roll absorbs whatever positional shake the clearance
+    // clamp removed (shakeK 1 = untouched, .035 rad as drive10;
+    // fully clamped against a wall .075 rad = 4.3deg at full trauma).
+    this.rollS += (rollTgt - this.rollS) * (1 - Math.exp(-Math.max(0, dt) * 4));
+    this.cam.rotateZ(this.rollS + (shake > .0004
+      ? shake * (.035 + .04 * (1 - shakeK)) * Math.sin(now * 53 + 1.3) : 0));
+    const fwdMag = speed > 0 ? velMag : speed;
+    const hiK = Math.max(0, Math.min(1, (fwdMag - 20) / 22));
+    // Drive16: +2.5deg smoothstep above 38m/s — FOV/dist were
+    // identical at 150 and 175km/h (74.9/75.2deg), speed sensation
+    // flatlined at the Tacoma's top end again.
+    const hi2 = Math.max(0, Math.min(1, (fwdMag - 38) / 12));
+    // Drive34: widen from baseFov; portrait (74) takes half the
+    // gain — its vertical is already wide, the full +17.9deg at
+    // 152 km/h would read as fisheye (74->82.9, not 91.9).
+    // Landscape targets are bit-identical to drive10/13/16.
+    const gain = (14 * (1 - Math.exp(-frameSpd / 15))
+      + 4 * hiK * hiK * (3 - 2 * hiK) + 2.5 * hi2 * hi2 * (3 - 2 * hi2))
+      * (this.baseFov > 58 ? .5 : 1);
+    const fov = this.reducedMotion ? this.baseFov // w10: no speed FOV kick
+      : this.baseFov + gain;
     const newFov = this.cam.fov + (fov - this.cam.fov) * (1 - Math.exp(-Math.max(0, dt) * 3));
     if (Math.abs(newFov - this.cam.fov) > .01) {
       this.cam.fov = newFov;
