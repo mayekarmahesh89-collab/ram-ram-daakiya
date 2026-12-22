@@ -1,0 +1,163 @@
+declare const process: any;
+// heroFootplant.test.ts — Drive37 W01. Run: node --experimental-strip-types
+import { createPlant, stepPlant, displacementSpeed, smoothSpeed,
+  PLANT_MAX_CORR } from './heroFootplant.ts';
+
+let pass = 0, fail = 0;
+const chk = (name: string, ok: boolean) => {
+  if (ok) pass++; else { fail++; console.log('FAIL', name); }
+};
+const near = (a: number, b: number, eps = .01) => Math.abs(a - b) <= eps;
+const obs = (ankleX: number, ankleZ: number, sole: number, ankle: number,
+             orgX = 0, orgZ = 0, dt = 1 / 60, enabled = true,
+             ankleFwdVel = -1, originFwdVel = 1.6) =>
+  ({ ankleX, ankleZ, soleDist: sole, ankleDist: ankle, orgX, orgZ,
+     ankleFwdVel, originFwdVel, hipX: orgX, hipZ: orgZ, dt, enabled });
+
+// Plant latch + surge cancellation: clip ankle sweeps sinusoidally
+// past the plant; IK target must stay at the plant once w=1.
+{
+  const s = createPlant();
+  let out = stepPlant(s, obs(0, .28, .01, .14)); // heel strike
+  chk('plant event', out.event === 'plant' && out.planted);
+  // Realistic stance: body advances, clip ankle world pos surges
+  // +-8cm around the plant (sinusoidal sweep vs linear ground).
+  for (let i = 0; i < 30; i++)
+    out = stepPlant(s, obs(0, .28 + .08 * Math.sin(i / 30 * Math.PI * 2),
+      .005, .13, 0, i * .022));
+  chk('weight full', out.w === 1);
+  chk('target locked to plant', near(out.targetZ, .28, .001));
+  // Pathological correction (clip far from plant) is capped.
+  const s2 = createPlant(); stepPlant(s2, obs(0, 0, .01, .14));
+  for (let i = 0; i < 10; i++) out = stepPlant(s2, obs(0, -.5, .005, .13));
+  chk('correction capped', Math.abs(out.targetZ - (-.5)) <= PLANT_MAX_CORR + .001);
+  // Toe-off: sole + ankle rise -> release, weight decays, no snap.
+  out = stepPlant(s, obs(0, -.4, .06, .28, 0, .3));
+  chk('release on lift', out.event === 'release' && !out.planted && out.w < 1);
+  for (let i = 0; i < 10; i++) out = stepPlant(s, obs(0, -.3, .12, .3, 0, .3));
+  chk('weight decays to 0', out.w === 0);
+  chk('swing target = ankle', near(out.targetZ, -.3, .001));
+}
+// Swing foot transiting low sole heights at high ankle must NOT plant
+// (w45 ankle gate: swing ankle .24-.33 vs stance .12-.20).
+{
+  const s = createPlant();
+  const out = stepPlant(s, obs(0, 0, .01, .28));
+  chk('swing low-sole no plant', !out.planted && out.event === null);
+}
+// Idle stand: age release re-latches same spot, weight never drops.
+{
+  const s = createPlant();
+  for (let i = 0; i < 10; i++) stepPlant(s, obs(.1, 0, -.005, .115));
+  let minW = 1;
+  for (let i = 0; i < 60 * 4; i++) {
+    const out = stepPlant(s, obs(.1, 0, -.005, .115));
+    minW = Math.min(minW, out.w);
+  }
+  chk('idle plant holds 4s', s.planted && minW > .9);
+}
+// Stale plant (body teleported/turned away) releases, no leg stretch.
+{
+  const s = createPlant();
+  stepPlant(s, obs(0, .2, .01, .14));
+  const out = stepPlant(s, obs(0, .2, .01, .14, 0, 1.2)); // org 1m past
+  chk('reach release', !out.planted);
+}
+// Disabled (seated/entry) releases fast.
+{
+  const s = createPlant();
+  stepPlant(s, obs(0, .2, .01, .14));
+  for (let i = 0; i < 10; i++) stepPlant(s, obs(0, .2, .01, .14));
+  const out = stepPlant(s, obs(0, .2, .01, .14, 0, 0, 1 / 60, false));
+  chk('disabled release', !out.planted && out.w < .6);
+}
+// Displacement speed: wall stop = 0 despite commanded speed; forward
+// and lateral decomposition; teleport and zero-dt rejected.
+{
+  const wall = displacementSpeed(5, 5, 5, 5, 1 / 60, 0);
+  chk('wall displacement zero', wall !== null && wall.mag === 0);
+  const fwd = displacementSpeed(0, 0, 0, 1.6 / 60, 1 / 60, 0);
+  chk('forward 1.6', fwd !== null && near(fwd.vf, 1.6) && near(fwd.vl, 0));
+  const lat = displacementSpeed(0, 0, 1 / 60, 0, 1 / 60, 0);
+  chk('lateral sign', lat !== null && near(lat.vl, 1) && near(lat.vf, 0));
+  chk('teleport null', displacementSpeed(0, 0, 50, 0, 1 / 60, 0) === null);
+  chk('zero dt null', displacementSpeed(0, 0, 1, 0, 0, 0) === null);
+  const bail = displacementSpeed(0, 0, 0, 9 / 60, 1 / 60, 0);
+  chk('bail 9 kept', bail !== null && near(bail.mag, 9));
+}
+// Smoothing: EMA converges, bail jump snaps.
+{
+  let v = 0;
+  for (let i = 0; i < 30; i++) v = smoothSpeed(v, 1.6, 1 / 60);
+  chk('ema converges', near(v, 1.6, .02));
+  chk('jump snaps', smoothSpeed(0, 4.6, 1 / 60) === 4.6);
+  chk('small step lags', smoothSpeed(0, 1.6, 1 / 60) < .5);
+}
+
+// Drive42 w07: late-swing toe-drag must NOT latch (Walk sole<22mm
+// from phase .81, ankle swinging forward); stance sweep latches;
+// reverse stance (ankle forward rel body, body backward) latches;
+// idle (no travel, no sweep) latches.
+{
+  const swing = createPlant();
+  const o1 = stepPlant(swing, obs(0, -.17, .015, .19, 0, 0, 1 / 60, true, 2.2, 1.6));
+  chk('late swing no plant', !o1.planted && o1.event === null && o1.w === 0);
+  const rev = createPlant();
+  chk('reverse stance plants',
+    stepPlant(rev, obs(0, -.1, .01, .14, 0, 0, 1 / 60, true, 1, -1.2)).planted);
+  const idle = createPlant();
+  chk('idle plants',
+    stepPlant(idle, obs(.1, 0, -.005, .115, 0, 0, 1 / 60, true, 0, 0)).planted);
+  // Hip-reach release: plant .5m behind hip releases into toe roll
+  // even though sole/ankle still read contact.
+  const hr = createPlant();
+  stepPlant(hr, obs(0, .28, .01, .14));
+  const o2 = stepPlant(hr, obs(0, -.4, .01, .2, 0, .8));
+  chk('hip reach release', !o2.planted && o2.event === 'release');
+  // Age release in the ankle hysteresis gap re-latches (slow walk).
+  const slow = createPlant();
+  stepPlant(slow, obs(0, .23, .01, .14, 0, 0, 1 / 60, true, -.5, .5));
+  let out = stepPlant(slow, obs(0, -.1, .01, .23, 0, .3, 1 / 60, true, -.5, .5));
+  for (let i = 0; i < 120; i++)
+    out = stepPlant(slow, obs(0, -.1, .01, .23, 0, .3, 1 / 60, true, -.5, .5));
+  chk('age relatch in hysteresis gap', out.planted && slow.age < 1);
+  // Faster ramp-in: full weight inside Run contact (~75ms).
+  const ramp = createPlant();
+  stepPlant(ramp, obs(0, .05, .01, .17, 0, 0, 1 / 60, true, -4, 4.6));
+  const o3 = stepPlant(ramp, obs(0, 0, .005, .18, 0, .08, 1 / 60, true, -4, 4.6));
+  chk('ramp-in 28ms', o3.w > .9);
+}
+
+// Drive45 w03 handover: imminent contact (sole 12mm, ankle .18,
+// forward ankle vel decelerated to +.3) latches BEFORE sweep
+// reversal; fast late swing (+2.2) still does not; released weight
+// bridges >80ms so plantW cannot read [0,0] mid-handover.
+{
+  const imm = createPlant();
+  chk('imminent contact latches pre-reversal',
+    stepPlant(imm, obs(0, .3, .012, .18, 0, 0, 1 / 60, true, .3, 1.6)).planted);
+  const fast = createPlant();
+  chk('fast late swing still no plant',
+    !stepPlant(fast, obs(0, .3, .012, .18, 0, 0, 1 / 60, true, 2.2, 1.6)).planted);
+  const revImm = createPlant();
+  chk('reverse imminent latches',
+    stepPlant(revImm, obs(0, -.3, .012, .18, 0, 0, 1 / 60, true, -.3, -1.2)).planted);
+  // Drive55 w01: bridge holds while toe still rolls (ankle-height
+  // release, sole 30mm = still in contact band)...
+  const rel = createPlant();
+  for (let i = 0; i < 10; i++) stepPlant(rel, obs(0, .2, .01, .14));
+  let out = stepPlant(rel, obs(0, -.4, .03, .28, 0, .3));
+  for (let i = 0; i < 5; i++) out = stepPlant(rel, obs(0, -.3, .035, .3, 0, .3));
+  chk('toe-roll release weight bridges 100ms', out.w > 0 && out.w < .5);
+  // ...but clear lift (sole >48mm) frees the swing foot in ~55ms
+  // instead of dragging it toward the old plant for ~110ms.
+  const lift = createPlant();
+  for (let i = 0; i < 10; i++) stepPlant(lift, obs(0, .2, .01, .14));
+  out = stepPlant(lift, obs(0, -.4, .06, .28, 0, .3));
+  chk('clear-lift decay starts faster (w<.75 frame 1)', out.w < .75);
+  for (let i = 0; i < 3; i++) out = stepPlant(lift, obs(0, -.3, .12, .3, 0, .3));
+  chk('clear-lift weight free by ~67ms', out.w === 0);
+  chk('clear-lift target back on ankle', near(out.targetZ, -.3, .001));
+}
+console.log(`heroFootplant: ${pass} PASS, ${fail} FAIL`);
+if (fail) process.exit(1);
