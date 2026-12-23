@@ -25,7 +25,8 @@ const chk = (n: string, ok: boolean, d = '') => {
 const DT = 1 / 60;
 const IDS = Object.keys(SPECS) as VehicleId[];
 const THR: Record<VehicleId, number> = { cycle: .6, scooter: .45,
-  auto: .6, pickup: .5, tractor: .85, truck: .8 };
+  auto: .6, pickup: .5, tractor: .85, truck: .8,
+  sedan: .5, lorry: .75, bike: .45 };
 type Path = (s: number) => [number, number];
 
 function run(id: VehicleId, path: Path, s0: number, sEnd: number,
@@ -163,13 +164,16 @@ chk('datum is the only level source (canal level -.18)',
 // power/weight to traverse it at all.
 const EXPECT: Record<string, Record<VehicleId, boolean>> = {
   ford: { pickup: true, cycle: true, tractor: true, scooter: true,
-    auto: true, truck: true },
+    auto: true, truck: true, sedan: true, lorry: true, bike: true },
   bank: { pickup: true, cycle: false, tractor: true, scooter: false,
-    auto: false, truck: true },
+    auto: false, truck: true, sedan: false, lorry: true, bike: false },
   johad: { pickup: false, cycle: false, tractor: false,
-    scooter: false, auto: false, truck: false },
+    scooter: false, auto: false, truck: false,
+    sedan: false, lorry: false, bike: false },
+  // Drive59 w02+w07: truck (torque) + sedan/lorry traverse johad with momentum; stop = stuck.
   johadMoving: { pickup: true, cycle: false, tractor: false,
-    scooter: false, auto: false, truck: false },
+    scooter: false, auto: false, truck: true,
+    sedan: true, lorry: true, bike: false },
 };
 for (const id of IDS) {
   const f = run(id, fordPath, -6, 6, { secs: 30 });

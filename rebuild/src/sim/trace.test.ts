@@ -39,15 +39,26 @@ function effYaw(id: VehicleId, kmh: number, steer = 1) {
 //      R table all the way to top speed and asserts the braking
 //      envelope back down to the village limit instead.
 //    Every other vehicle is a village vehicle (top <= 62) and is
-//    asserted curve-takeable at its top — scooter at its 55 km/h
-//    flat settle (62 is downhill-only; R@62 ~45.8 m > Rmin, printed
-//    in 1b, not hidden).
+//    asserted curve-takeable at its top — except the scooter since
+//    Drive63 restored its 62 flat top: full-lock R@58 = 41.5m <
+//    Rmin but R@62 = 47.7m > Rmin, so 62 is a straight-line top
+//    and the tightest curve wants a lift to ~58 (printed in 1b,
+//    not hidden; steering itself untouched).
 const VILLAGE_CURVE_LIMIT_KMH = 66;
 console.log(`road Rmin ${R_MIN.toFixed(1)}m, village curve limit ${VILLAGE_CURVE_LIMIT_KMH}kmh, pickup highway top ${SPECS.pickup.maxKmh}kmh (brake-for-curve above ${VILLAGE_CURVE_LIMIT_KMH})`);
 for (const id of Object.keys(SPECS) as VehicleId[]) {
   const s = SPECS[id];
-  const curveTop = id === 'pickup' ? Math.min(VILLAGE_CURVE_LIMIT_KMH, s.maxKmh)
-    : id === 'scooter' ? 55 : s.maxKmh; // Drive25 scooter flat settle 55, 62 downhill-only
+  // Drive59 w07: sedan (top 132) / bike (96) / lorry (78) are
+  // highway-capable like the pickup — brake-for-curve above their
+  // measured village limits (full-lock R@limit: sedan 37.9m@66,
+  // bike 41.2m@64, lorry 38.3m@60; at top speed R is 167/219/63m,
+  // printed by this gate's FAIL before this map existed — the
+  // integration patch never ran trace.test). Limits keep margin
+  // under Rmin 44.5m; tops are NOT capped to village speed.
+  const CURVE_TOP: Partial<Record<VehicleId, number>> = {
+    pickup: VILLAGE_CURVE_LIMIT_KMH, sedan: 66, bike: 64, lorry: 60,
+    scooter: 58 }; // Drive63 measured R@58=41.5m<Rmin, R@62=47.7m: brake-for-curve at top
+  const curveTop = Math.min(CURVE_TOP[id] ?? s.maxKmh, s.maxKmh);
   for (const kmh of [...new Set([20, 30, 40, 50, 60, curveTop])].filter(k => k <= curveTop)) {
     const r = effYaw(id, kmh);
     const R = (kmh / 3.6) / (r.yawDeg * Math.PI / 180);
@@ -108,10 +119,10 @@ for (const id of Object.keys(SPECS) as VehicleId[]) {
     highestTakeable >= VILLAGE_CURVE_LIMIT_KMH
       && (top <= VILLAGE_CURVE_LIMIT_KMH || topRow.R > R_MIN),
     `highest takeable tested ${highestTakeable}kmh, R@${top}=${topRow.R.toFixed(1)}m vs Rmin ${R_MIN.toFixed(1)}m`);
-  // Scooter downhill honesty: flat settle 55 asserted in §1; the
-  // 62 downhill top is printed so it cannot be read as takeable.
+  // Scooter top-speed honesty (Drive63): flat top 62 asserted in
+  // the settle gate; R@62 printed so it cannot be read as takeable.
   const sc = effYaw('scooter', SPECS.scooter.maxKmh);
-  console.log(`  scooter full-lock @${SPECS.scooter.maxKmh}kmh (downhill-only top) R=${((SPECS.scooter.maxKmh / 3.6) / (sc.yawDeg * Math.PI / 180)).toFixed(1)}m vs Rmin ${R_MIN.toFixed(1)}m — flat settle 55 is the village number`);
+  console.log(`  scooter full-lock @${SPECS.scooter.maxKmh}kmh (flat top, Drive63) R=${((SPECS.scooter.maxKmh / 3.6) / (sc.yawDeg * Math.PI / 180)).toFixed(1)}m vs Rmin ${R_MIN.toFixed(1)}m — brake to ~58 for the tightest curve`);
   // Braking envelope: highway speed -> village curve limit, on the
   // S pedal a GTA player actually uses and on Shift emergency brake.
   const brakeTo = (fromKmh: number, mode: 'S' | 'Shift') => {
@@ -271,7 +282,7 @@ for (const id of ['tractor', 'scooter', 'auto', 'truck'] as VehicleId[]) {
     if (!t60 && r.kmh >= 60) t60 = i / 60;
   }
   console.log(`  ${id} 0-30 ${t30 ? t30.toFixed(2) + 's' : 'never'} 0-60 ${t60 ? t60.toFixed(2) + 's' : 'never'} top ${(v.speed * 3.6).toFixed(0)} gear ${v.gear}`);
-  chk(`${id} reaches near top speed`, v.speed * 3.6 > (id === 'scooter' ? 54 : SPECS[id].maxKmh - 4), // Drive25 scooter flat 55
+  chk(`${id} reaches near top speed`, v.speed * 3.6 > SPECS[id].maxKmh - 4, // Drive63 scooter flat now reaches 62 spec (was 54.9)
     (v.speed * 3.6).toFixed(0) + '/' + SPECS[id].maxKmh);
 }
 
@@ -505,9 +516,26 @@ function tapRun(hz: number) {
   chk('Drive19 cycle hold ~15 cruise, tap 28-32 graded no cliff, mash slower',
     hold > 10.5 && hold < 14 && h25 > hold + 9 && h25 >= 22
       && hold < h1 && h1 < h15 && h15 < h2 && h2 < h25
-      && h1 - hold < 4.5 && h15 - h1 < 4 && h2 - h15 < 4 && h25 - h2 < 4
+      // Drive63 lane08 sprint shoulder steepens top steps to ~4.2
+      // (10s: 13.2/15.8/19.7/23.6/27.8) so tap-W can reach the 32
+      // spec; still graded, no cliff (was steps <4, top 28.5@30s).
+      && h1 - hold < 4.5 && h15 - h1 < 4.6 && h2 - h15 < 4.6 && h25 - h2 < 4.6
       && h5 < h25 + .5 && h6 < h25 - 1,
     `hold ${hold.toFixed(1)} 1Hz ${h1.toFixed(1)} 1.5Hz ${h15.toFixed(1)} 2Hz ${h2.toFixed(1)} 2.5Hz ${h25.toFixed(1)} 5Hz ${h5.toFixed(1)} 6Hz ${h6.toFixed(1)}`);
+  // Drive63 lane08: 30s tap-W must reach the 32 spec (was 28.5 at
+  // 2.5Hz) without exceeding it at 3Hz or letting mash win.
+  const tap30 = (hz: number) => {
+    const v = new Vehicle('cycle'); const period = Math.round(60 / hz);
+    for (let i = 0; i < 60 * 30; i++) {
+      if (i % period === 0) v.tap(i / 60);
+      v.step(1 / 60, IN({ throttle: (i % period) < period * .4 ? 1 : 0 }));
+    }
+    return v.speed * 3.6;
+  };
+  const t25 = tap30(2.5), t3 = tap30(3), t5 = tap30(5);
+  chk('Drive63 cycle tap-W 30s reaches 32 spec, mash slower',
+    t25 >= 31 && t25 <= 32.05 && t3 <= 32.05 && t5 < t25 - .5,
+    `2.5Hz ${t25.toFixed(1)} 3Hz ${t3.toFixed(1)} 5Hz mash ${t5.toFixed(1)}`);
   // Duty grades at fixed frequency (gap-filling), coast is a
   // freewheel (25->20 in >4s, was 2.0s), S/Space brake tiers
   // stop in human distances (was 4.6m / 31.8m), grade bites.
@@ -573,7 +601,9 @@ function tapRun(hz: number) {
   // the mechanic, graded with no stall cliff between tap rates.
   chk('Drive19 cycle 12% hold creeps, tap climbs graded no cliff, park/reverse hold',
     u0 > 2 && u0 < 7 && u15 > u0 + 2 && u2 > u15 && u25 > u2
-      && u2 - u15 < 3.2 && u25 - u2 < 3.2 && u25 > 11 && u25 < 17
+      // Drive63 sprint shoulder: uphill steps 3.1/3.2 (was <3.2),
+      // still graded monotonic with no stall cliff.
+      && u2 - u15 < 3.6 && u25 - u2 < 3.6 && u25 > 11 && u25 < 17
       && Math.abs(park.speed * 3.6) < .1
       && rev.speed * 3.6 < -5 && rev.speed * 3.6 > -9,
     `12% 10s hold ${u0.toFixed(1)} 1.5Hz ${u15.toFixed(1)} 2Hz ${u2.toFixed(1)} 2.5Hz ${u25.toFixed(1)} parked=${(park.speed * 3.6).toFixed(2)} S-rev=${(rev.speed * 3.6).toFixed(1)}kmh`);
@@ -789,8 +819,12 @@ function tapRun(hz: number) {
   // re-engage add a little energy per feather cycle (50% duty
   // 74.8->77.4, limit-cycle phase sensitive); spread stays graded
   // (42 vs 77), which is what this gate exists to prove.
+  // Drive70 tap-W duty bridge: low-duty tapping now holds pedal
+  // at duty*.45 in the off-phase (was dumped + engine braking:
+  // truck duty-1/3 stuck at 10kmh), so 30% cruise rises 42->47;
+  // spread vs 50% (70) stays graded, which is the gate's intent.
   chk('cruise duty spread graded (was 18%=30, 50%=57-60 cliff)',
-    dutyKmh(.3) > 32 && dutyKmh(.3) < 46 && dutyKmh(.5) > 52 && dutyKmh(.5) < 80,
+    dutyKmh(.3) > 32 && dutyKmh(.3) < 50 && dutyKmh(.5) > 52 && dutyKmh(.5) < 80,
     `30%=${dutyKmh(.3).toFixed(0)} 50%=${dutyKmh(.5).toFixed(0)}kmh`);
   const kd = new Vehicle('pickup'); kd.speed = 45 / 3.6; kd.gear = 5; kd.avgPedal = .3;
   let kdT = 99;
@@ -4385,9 +4419,10 @@ function tapRun(hz: number) {
     return { kmh: v.speed * 3.6, t40 };
   };
   const flat = settle(0), up10 = settle(.10), dn10 = settle(-.10);
-  // Drive21 scooter spec: flat 62.0 +10% 51.4 -10% 72.8 0-40 4.73
-  chk('Drive25 scooter flat top ~55, 62 downhill-only, grade settles',
-    flat.kmh > 54 && flat.kmh <= 56
+  // Drive63 lane08: variator shoulder restores the 62 spec on the
+  // flat (was 54.9, Drive25 taper); +10%/-10%/0-40 unchanged.
+  chk('Drive63 scooter flat top reaches 62 spec, grade settles',
+    flat.kmh > 60.5 && flat.kmh <= 62.2
       && up10.kmh > 40 && up10.kmh < 46
       && dn10.kmh > 70.5 && dn10.kmh < 75
       && flat.t40 > 5.6 && flat.t40 < 6.4, // Drive25 w04 scooter 55 flat/43.2 up/72.8 down/0-40 6.0
@@ -4744,7 +4779,7 @@ function tapRun(hz: number) {
   // vehicle 'STOP zor brake · ◉ drift').
   const L = TOUCH_CONTEXT_LABELS;
   chk('Drive18 touch sublabels match corrected hints (foot daud, cycle halka brake)',
-    L.foot.ShiftLeft.sub === 'daud' && L.foot.Space.sub === 'baat'
+    L.foot.ShiftLeft.sub === 'daud' && L.foot.Space.sub === 'koodo'
       && L.cycle.Space.sub === 'halka brake'
       && L.cycle.ShiftLeft.sub === 'zor brake'
       && L.vehicle.Space.sub === 'drift'
@@ -5682,9 +5717,14 @@ function tapRun(hz: number) {
     return { v, firstDown, downRpm };
   };
   { const r = lug('truck', .55, .06, 34, 4, 45);
-    // Drive21 pedal exp .9: truck holds 27.5g4 on 6% thr.55, no lug
-    chk('Drive22 load truck thr.55 6%: downshifts out of lug, recovers',
-      r.firstDown <= 20 && r.v.rpm >= 1400,
+    // Drive59 w02 torque pass: truck no longer lugs here at all —
+    // thr.55 on 6% pulls 4th to ~41kmh @1763rpm, so no load
+    // downshift is needed (was: downshift out of lug). Gate is
+    // now no-lug recovery: healthy rpm + settle speed, with a
+    // downshift still acceptable if the tune moves.
+    chk('Drive22 load truck thr.55 6%: no lug, recovers (Drive59 torque)',
+      (r.firstDown <= 20 || r.v.rpm >= 1600) && r.v.rpm >= 1400
+        && r.v.speed * 3.6 >= 38,
       `down@${r.firstDown.toFixed(1)}s settle=${(r.v.speed * 3.6).toFixed(0)}g${r.v.gear}rpm${r.v.rpm.toFixed(0)}`); }
   { const r = lug('tractor', .55, .06, 19, 3, 45);
     chk('Drive19 load downshift tractor thr.55 6%: 3->2 by 40s, settle rpm>=1000',
@@ -6113,8 +6153,15 @@ function tapRun(hz: number) {
   const t40 = (id: VehicleId) => { const v = new Vehicle(id);
     for (let i = 0; i < 1800; i++) { v.step(1 / 60, IN({ throttle: 1 }));
       if (v.speed * 3.6 >= 40) return i / 60; } return 99; };
-  const hier = (['pickup', 'scooter', 'auto', 'truck', 'tractor'] as VehicleId[]).map(t40);
-  chk('Drive25 hierarchy 0-40 pickup<scooter<auto<truck<tractor (w04)',
+  // Drive59 w02: truck torque pass moves it ahead of the auto
+  // (0-40 10.40 -> 6.12s, Ratin: truck slow/no thrill), still
+  // behind scooter 5.98 and pickup 4.07.
+  // Drive66 lane05: Ratin repeated slow/no-thrill; truck
+  // 0-40 6.05 -> 5.67 now edges the scooter (5.98) — the
+  // scooter's edge was launch-only (truck already beat it
+  // 0-60 by 3.2s, CVT top 62). Pickup still clear ahead.
+  const hier = (['pickup', 'truck', 'scooter', 'auto', 'tractor'] as VehicleId[]).map(t40);
+  chk('Drive25 hierarchy 0-40 pickup<truck<scooter<auto<tractor (Drive66)',
     hier.every((t, i) => i === 0 || t > hier[i - 1]),
     hier.map(t => t.toFixed(2)).join('/'));
 }

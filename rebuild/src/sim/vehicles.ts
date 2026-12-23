@@ -46,7 +46,8 @@
 // real) + 0.32 s rear-grip recovery ramp. No authored slip target,
 // no isotropic lateral damping. Legacy speed/slip/slideX/Z stay
 // synced for main.ts (slip = -beta, + = nose left of travel).
-export type VehicleId = 'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck';
+export type VehicleId = 'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck'
+  | 'sedan' | 'lorry' | 'bike'; // Drive59 Digiboy taxi / mini-lorry / motorcycle
 // Drive28 B31 parcel/cargo mass (L5 Task 4 + L9 §4: "the parcel
 // changes how the vehicle drives" was unimplemented — boolean
 // `loaded` existed in sim but main.ts never set it from parcel
@@ -55,7 +56,8 @@ export type VehicleId = 'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 't
 // error in the pickup, real work on the scooter, and a handful
 // on the cycle. Kerb = vehicle + rider/driver, village-realistic.
 export const KERB_KG: Record<VehicleId, number> = {
-  pickup: 2100, cycle: 85, tractor: 1800, scooter: 180, auto: 550, truck: 2600 };
+  pickup: 2100, cycle: 85, tractor: 1800, scooter: 180, auto: 550, truck: 2600,
+  sedan: 1250, lorry: 1450, bike: 210 }; // +driver; lorry = mini-truck kerb, load via setLoadKg
 // Single-parcel masses wired from main.ts mission state. The
 // 150kg / 400kg L5 acceptance classes are cargo loads (atta /
 // cylinder class in the bed), reachable via setLoadKg, not a
@@ -89,6 +91,8 @@ export interface Spec {
   yawCapDeg?: number; // body yaw-rate cap at village speed, shrinks with kmh (drive8)
   radiusFull: number; // drive9/10: cruise full-lock radius scale (deltaCruise=atan(wb/(.82*radiusFull)))
   driftGain: number;  // drive9: handbrake drift authority 0..1 (cycle/tractor ~0)
+  driveF?: number;    // Drive59 front-axle share of drive force (sedan FWD .85; absent = rear-drive)
+  creep?: number;     // Drive59 idle-creep accel cap m/s^2 (manual/bike ~0; absent = converter default)
 }
 export const SPECS: Record<VehicleId, Spec> = {
   // Pickup: village workhorse, GTA-brisk not sports car. Top 72 (village
@@ -153,7 +157,7 @@ export const SPECS: Record<VehicleId, Spec> = {
   // leanTau .065->.055; >=40kmh deltaCruise unchanged (blend endpoint).
   scooter: { id: 'scooter', wheelbase: 1.34, track: 0, wheelR: .23, // Drive21 split vs auto: twitchy, quicker
     maxKmh: 62, revKmh: 3, brake: 6.2, gripG: .76, steerDeg: 41, steerRamp: .095, steerReturn: .115, yawTau: .05, axleF: .67, axleR: -.67,
-    gearTops: [62], gearAccel: [2.14], // CVT: Drive25 w04 P1/P2: 2.05 x legacy curve 1.046, torqueCurve==1; taper sets ~55 flat settle, 62 downhill-only
+    gearTops: [62], gearAccel: [2.14], // CVT: Drive25 w04 P1/P2: 2.05 x legacy curve 1.046, torqueCurve==1; Drive63 taper shoulder: flat settle reaches 62 spec (was 54.9)
     idleRpm: 1400, redline: 7500, shiftS: 0, lean: .35, leanGain: .92, leanTau: .055, leanMax: .52, suspHz: 2.0, suspTravel: .07, wheelHz: 13, yawCapDeg: 44, radiusFull: 25, driftGain: 0.35 },
   // Drive32 v05: real auto front-wheel rack ~42deg (was 34, U-turn
   // R@10 4.1m); slow ramp .22 keeps it ponderous vs scooter .095.
@@ -162,9 +166,98 @@ export const SPECS: Record<VehicleId, Spec> = {
     gearTops: [24, 36, 64], gearAccel: [1.55, 1.22, 0.82], // Drive25 integrator: 1st top 20->24 closes auto24 kick ratio-gap (P3 floor holds 2nd @24, 1st unreachable); 0-40 9.68->9.55
     idleRpm: 950, redline: 4600, shiftS: .26, suspHz: 1.7, suspTravel: .1, wheelHz: 12, yawCapDeg: 36, radiusFull: 29, driftGain: 0.6 }, // Drive22: R@40 21.1->24.7, @50 beta11.2->2.9
   truck: { id: 'truck', wheelbase: 2.6, track: 1.69, wheelR: .36,
-    maxKmh: 62, revKmh: 10, brake: 3.4, gripG: .72, steerDeg: 32, steerRamp: .24, steerReturn: .28, yawTau: .09, axleF: 1.467, axleR: -1.134, // Drive34 brake 5.5->3.4: laden truck (was Shift avg 0.73g, modern-car stop)
-    gearTops: [16, 28, 42, 60, 85], gearAccel: [1.45, 1.22, 0.98, 0.78, 0.58], // Drive25 w04 P1: was out-accelerating the auto (0-40 6.85 vs 7.79s)
-    idleRpm: 600, redline: 2600, shiftS: .36, suspHz: 1.2, suspTravel: .15, wheelHz: 9.5, yawCapDeg: 34, radiusFull: 28, driftGain: 0.6 },
+    // Drive59 w02 TRUCK TORQUE THRILL (Ratin: acceleration slow, no
+    // thrill, suspension/torque/brake/turn physics missing). Before:
+    // gearAccel 1.45..0.58 = 0-40 10.40s (SLOWER than the auto's
+    // 9.55), 0-60 21.10s, peak accel 1.63 m/s2, squat 0.73deg —
+    // a laden lorry, not the unladen mini-truck the player steals.
+    // Diesel shove now: 1st/2nd ~1.75x, tapering up the box so it
+    // stays clearly behind the pickup (0-60 7.25s) but pulls hard
+    // off the line and through the village gears; gearTops stretched
+    // so 60 is not sitting on the 4th-gear redline cliff (5th top
+    // 84, not 88: landing-rpm floor put the feather 4->5 upshift
+    // at 50.8kmh and killed the truck50 kickdown cell). aero pins
+    // drag at the old gearAccel[last]=.58 value (Drive13 decoupling)
+    // so coast/feather/top-settle drag is unchanged by the power.
+    // maxKmh stays 62: village-vehicle identity (full-lock R at
+    // top must stay under road Rmin; 68 broke HOLD-W/curve gates).
+    // GearAccel scaled to keep 0-40 hierarchy pickup<scooter<truck
+    // <auto. Brake 3.4->3.65:
+    // S-pedal 60-0 was 27.1m; a faster truck gets a touch more
+    // pedal, still demand-bound well under the grip cap (Drive34
+    // identity: no modern-car stop). Steer ramp/return a beat
+    // (steer ramp .21 tried: Drive17 truck@60 full-lock paint +
+    // analog monotonic broke; .24/.28 kept). suspTravel
+    // .15->.16: visible travel headroom for the bigger squat/dive.
+    // Drive64 lane04 TOP-GEAR PULL (Ratin again: truck slow/no
+    // thrill, gear feel absent, 80 vs 800 same). Measured Drive63:
+    // launch fine (peak 2.68, 0-40 6.12) but 40-60 took 5.70s at
+    // ~1.0 m/s2 (accel@55 ~0.9) — the village band wheezed, and
+    // the 4->5 shift at 59 dropped into a weak 5th (.94) for the
+    // last 3kmh to the 62 cap. Fix is torque, not gearing:
+    // 3rd/4th/5th 1.62/1.26/.94 -> 1.68/1.70/1.10, tops unchanged
+    // (5th 1.25+ hit the cap taper as a jerk-26..37 step at the
+    // 4->5 re-engage, Drive19 dip gate; 1.10 keeps jerk 6).
+    // Stretched tops (63/80, 66/88) were measured and rejected:
+    // 4th top >60 puts the truck in 4th at 60-62, breaking
+    // Drive17 paint@60, Drive21 analog-monotonic@62, Drive19
+    // full-thr shift count (5th unreachable) and Drive22 load
+    // rpm; HOLD-W also thinned to 3.91-4.11. Torque-only:
+    // 0-60 11.82->10.45s, 40-60 5.70->4.40s, accel@55
+    // ~0.9->1.41 m/s2, HOLD-W maxOff 3.21<4.0, feather-50
+    // kickdown drop .30/held. 1st/2nd untouched: 0-40 6.05
+    // keeps pickup<scooter<truck<auto, grade/canal torque same.
+    // maxKmh stays 62 (HOLD-W village identity above; raising
+    // it is a design call, lorry precedent 78 brake-for-curve).
+    // Drive66 lane05: Ratin again (accel slow/no thrill, gear
+    // feel absent). Audit found Drive64 left gearAccel
+    // NON-monotonic (3rd 1.68 < 4th 1.70: upshift into MORE
+    // nominal pull) and 0-60 still 10.45s (pickup 7.23).
+    // 1st/2nd/3rd +6-10%, 4th kept (Drive64 top pull/HOLD-W),
+    // 5th 1.10->1.14, shiftS .36->.32 (still manual-slow vs
+    // pickup .24): monotonic box, 0-40 6.05->5.67, 0-60
+    // 10.45->9.92, peak 2.68->2.80. Truck now edges the
+    // scooter 0-40 (5.98; it already beat it 0-60 by 3.2s)
+    // but stays well behind pickup/sedan/bike; tops/maxKmh
+    // untouched for the HOLD-W/curve gates above.
+    // Drive68 lane05 (Ratin again: truck slow/no thrill, no
+    // GTA burnout/donut feel, cannot enter farm): gearAccel
+    // 1st-3rd +~5% [2.52/2.18/1.92], 4th/5th kept
+    // (stronger 4th/5th broke Drive19 dip jerk + Drive25
+    // truck50 kickdown settle-gear cell),
+    // brake 3.65->3.78
+    // (3.85 broke Drive34 avg-g identity band). shiftS
+    // stays .32: shortening to .29/.26 broke Drive19 4->5
+    // re-engage jerk (25-28 > 20, cap-taper interaction).
+    // Measured: 0-40 5.68->5.42, 0-60 9.93->9.60, peak
+    // 2.80->2.94, S 60-0 25.4->24.7m (pickup 18.1, identity
+    // kept), tops/maxKmh/steer untouched (HOLD-W gates).
+    // Part-throttle + field pull below (PEDAL_EXP/OFFROAD);
+    // burnout hold/donut/launch at the Drive58 regime.
+    maxKmh: 62, revKmh: 10, brake: 3.78, gripG: .72, steerDeg: 32, steerRamp: .24, steerReturn: .28, yawTau: .09, axleF: 1.467, axleR: -1.134, // Drive34 brake 5.5->3.4: laden truck (was Shift avg 0.73g, modern-car stop)
+    gearTops: [18, 30, 45, 60, 84], gearAccel: [2.52, 2.18, 1.92, 1.70, 1.14], aero: .58,
+    idleRpm: 600, redline: 2600, shiftS: .32, suspHz: 1.2, suspTravel: .16, wheelHz: 9.5, yawCapDeg: 34, radiusFull: 28, driftGain: 0.6 },
+  // Drive59 sedan (Digiboy Kerala taxi, measured GLB: wb 2.45 track 1.53
+  // wheelR .31 axles +1.25/-1.20, 4.07x2.04x1.65m). FWD manual petrol:
+  // brisk not sports, grip-capped on village curves like pickup.
+  sedan: { id: 'sedan', wheelbase: 2.45, track: 1.53, wheelR: .31,
+    maxKmh: 132, revKmh: 10, brake: 6.0, gripG: .86, steerDeg: 38, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.25, axleR: -1.20,
+    gearTops: [28, 48, 72, 102, 140], gearAccel: [2.90, 2.35, 1.85, 1.35, .92], aero: .62,
+    idleRpm: 750, redline: 5800, shiftS: .22, suspHz: 1.6, suspTravel: .11, wheelHz: 11, yawCapDeg: 36, radiusFull: 30, driftGain: 0.85, driveF: .85, creep: .30 },
+  // Drive59 lorry (Digiboy mini-truck, measured: wb 2.10 track 1.22
+  // wheelR .268 axles +1.25/-.85, 3.87x1.85x1.85m). Small diesel, heavy
+  // torque low down, slow box, drum brakes: pulls, does not hurry.
+  lorry: { id: 'lorry', wheelbase: 2.10, track: 1.22, wheelR: .268,
+    maxKmh: 78, revKmh: 8, brake: 3.6, gripG: .70, steerDeg: 36, steerRamp: .22, steerReturn: .26, yawTau: .09, axleF: 1.25, axleR: -.85,
+    gearTops: [14, 26, 42, 62, 88], gearAccel: [1.90, 1.85, 1.48, 1.12, .82], aero: .80, // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
+    idleRpm: 700, redline: 3200, shiftS: .34, suspHz: 1.3, suspTravel: .13, wheelHz: 9.5, yawCapDeg: 33, radiusFull: 27, driftGain: 0.5, creep: .45 },
+  // Drive59 bike (Digiboy commuter motorcycle, measured: wb 1.236
+  // wheelR .309 axles +-.618, 1.94x.73x1.21m). Geared single, lean
+  // like scooter but faster/taller-geared; no creep (clutch, not CVT).
+  bike: { id: 'bike', wheelbase: 1.236, track: 0, wheelR: .309,
+    maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 36, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618,
+    gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.55, 1.10], aero: .85,
+    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .55, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 }, // Drive59 w07 radiusFull 26->30: B28 shelf (R step 67%/86% + non-monotonic on grip.82 at 26; 57%/50% monotonic at 30, R@64 unchanged 41.2m)
 };
 
 
@@ -181,6 +274,9 @@ const PARAMS: Record<VehicleId, { wf: number; cgH: number; brakeBias: number;
   scooter: { wf: .45, cgH: .55, brakeBias: .60, Bf: 11, Cf: 1.42, Br: 12, Cr: 1.60, hb: 2.0, rollShareF: .5 },
   auto:    { wf: .42, cgH: .66, brakeBias: .60, Bf: 9, Cf: 1.36, Br: 10, Cr: 1.58, hb: 2.2, rollShareF: .5 },
   truck:   { wf: .45, cgH: .95, brakeBias: .60, Bf: 8, Cf: 1.32, Br: 9,  Cr: 1.55, hb: 2.4, rollShareF: .52 },
+  sedan:   { wf: .60, cgH: .55, brakeBias: .68, Bf: 15, Cf: 1.20, Br: 13, Cr: 1.58, hb: 2.6, rollShareF: .55 }, // FWD nose-heavy: front saturates first (power understeer)
+  lorry:   { wf: .48, cgH: .80, brakeBias: .58, Bf: 8.5, Cf: 1.30, Br: 9.5, Cr: 1.52, hb: 2.2, rollShareF: .50 },
+  bike:    { wf: .47, cgH: .62, brakeBias: .65, Bf: 12, Cf: 1.40, Br: 12.5, Cr: 1.58, hb: 2.2, rollShareF: .5 },
 };
 // DRIVE13 per-vehicle drift params. Drive12 derived every drift term
 // from driftGain/Bf, which mis-scaled by geometry: truck counter cap
@@ -220,18 +316,24 @@ const DRIFT: Record<VehicleId, { capK: number; capQ: number; capSlope: number;
   tractor: { capK: .32, capQ: 0,   capSlope: 0, counterFloor: 0, blend: .45, scrub: .30,  rearDrop: .18, wallK: 5.5, wallLo: .13, wallHi: .26, neutralK: .25, assistK: 1 },
   scooter: { capK: .38, capQ: 1.1, capSlope: -.20, counterFloor: .60, blend: .95, scrub: .80,  rearDrop: .34, wallK: 10, wallLo: .20, wallHi: .32, neutralK: .6, assistK: 3.0 },
   auto:    { capK: .42, capQ: .60, capSlope: -.08, counterFloor: .50, blend: .95, scrub: .32,  rearDrop: .72 /* Drive32 w06: counter-hold flipped at ~2.5s (beta 11->-12, yaw -55) at every counter grade; rearDrop .54->.72 + scrub .45->.32 holds beta ~12deg, kmh 35->23 in 5s */, wallK: 8.0, wallLo: .19, wallHi: .30, neutralK: 1.0, assistK: 1.9 },
+  sedan:   { capK: .34, capQ: .65, capSlope: .15, counterFloor: .35, blend: 1, scrub: 1.90, rearDrop: .52, wallK: 5.8, wallLo: .16, wallHi: .28, neutralK: 1.5, assistK: 1 },
+  lorry:   { capK: .40, capQ: .80, capSlope: 0, counterFloor: .70, blend: .95, scrub: .55, rearDrop: .62, wallK: 7.0, wallLo: .18, wallHi: .30, neutralK: 1.7, assistK: 1 },
+  bike:    { capK: .36, capQ: .90, capSlope: -.15, counterFloor: .55, blend: .95, scrub: .90, rearDrop: .38, wallK: 9, wallLo: .20, wallHi: .32, neutralK: .7, assistK: 2.4 },
   truck:   { capK: .40, capQ: .85, capSlope: 0, counterFloor: .75, blend: .95, scrub: .60,  rearDrop: .68 /* integrator: w04 truck drive cut, power-slide beta 7.5->12.3 */, wallK: 6.8, wallLo: .185, wallHi: .30, neutralK: 1.9, assistK: 1 }, // DRIVE15 capQ 1.3->.85 (quadratic cap fed the beta pump), capSlope -.18->0, wall earlier, rearDrop deeper: counter -.25 peak 17.2->14.7, grading 14.2/12.7/12.0 @-.15/-.45/-1
 };
 // Drive21 pedal exponent per vehicle (was flat 1.25, cycle .35):
 // bottom pedal was dead then cliff; full throttle bit-identical.
 const PEDAL_EXP: Record<VehicleId, number> =
-  { pickup: 1.15, cycle: .35, tractor: 1.0, scooter: 1.25, auto: 1.10, truck: 1.0 }; // Drive25 w04 P8
+  { pickup: 1.15, cycle: .35, tractor: 1.0, scooter: 1.25, auto: 1.10, truck: .86, // Drive68 lane05 truck 1.0->.86 (.82 broke Drive22 lug-cell rpm): part-throttle was dead (thr.4 0-30 9.62s -> 8.00s); full W bit-identical, diesel bite early
+    sedan: 1.15, lorry: .88, bike: 1.20 }; // Drive25 w04 P8; Drive69 lorry 1.0->.88 diesel bite (thr.4 0-30 14.65s dead pedal)
 // Drive21 per-vehicle off-road identity: drag scales roll-dependent
 // resistance, mu factor roll-gated -> tarmac bit-identical.
 const OFFROAD: Record<VehicleId, { drag: number; mu: number }> = {
   tractor: { drag: .55, mu: 1.35 }, pickup: { drag: 1, mu: 1 },
-  truck:   { drag: 1.1, mu: .95 },  auto:   { drag: 1.25, mu: .9 },
+  truck:   { drag: .82, mu: 1.06 }, // Drive68 lane05 was drag1.1/mu.95: crop field bogged (0-30 8.45s, top 38.8) — a diesel truck entering a farm must pull through: now 0-30 5.77s, top 48.3, still well under grass/tarmac
+  auto:   { drag: 1.25, mu: .9 },
   scooter: { drag: 1.35, mu: .88 }, cycle:  { drag: .75, mu: .95 },
+  sedan: { drag: 1.15, mu: .92 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.30, mu: .90 }, // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 // Drive25 w04 P2: torque curve vs in-gear frac. Was (.92+.18*frac):
@@ -241,16 +343,33 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 // cvtTaper/effort ODE: curve == 1 (scooter gearAccel pre-scaled).
 const torqueCurve = (id: VehicleId, frac: number) => {
   const f = clamp(Math.min(1, frac), 0, 1);
-  return id === 'pickup' ? .82 + .36 * Math.sin(Math.PI * f ** .75)
+  return id === 'pickup' || id === 'sedan' || id === 'bike' ? .82 + .36 * Math.sin(Math.PI * f ** .75)
     // Drive27 w03 tractor diesel: torque backup — peak same 1.16 but
     // earlier (~40% of gear top) and fatter at both ends (.92 vs .86
     // at launch/redline), so a climb that drags rpm down gains pull
     // instead of falling off a cliff. Upshift landings ~unchanged
     // (1->2 .63: 1.11 vs 1.12; 3->4 .77: 1.05 vs 1.05).
     : id === 'tractor' ? .92 + .24 * Math.sin(Math.PI * f ** .75)
-    : id === 'auto' || id === 'truck'
+    // Drive59 w02 truck diesel: fatter at launch (.90 vs .86) and
+    // peak earlier (~38% of gear top) — torque backup off the line
+    // and out of the canal, sagging to .90 at redline so the manual
+    // upshift is earned. Auto keeps the shared curve bit-identical.
+    : id === 'truck'
+      ? .90 + .28 * Math.sin(Math.PI * f ** .85)
+    : id === 'auto' || id === 'lorry'
       ? .86 + .30 * Math.sin(Math.PI * f ** .90)
       : 1;
+};
+/** Drive69 lane09 rev-limiter chop rate (Hz) per gaadi. The
+ * burnout flare (Drive65) and a top-gear redline hold (tractor
+ * governor at its 34 km/h cap, sedan near 132) sat at a flat rpm
+ * drone — comment in step() said "No limiter bounce yet". Real
+ * limiters cut fuel/spark in pulses: diesels govern slow and
+ * shallow, petrol/bike chop fast and deep. Cycle/scooter (CVT)
+ * have no stepped limiter here. Pure table, gated in step(). */
+export const LIMITER_HZ: Record<VehicleId, number> = {
+  pickup: 10, cycle: 0, tractor: 5.5, scooter: 0, auto: 8,
+  truck: 6, sedan: 10, lorry: 6.5, bike: 13,
 };
 const smooth01 = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t);
@@ -269,7 +388,13 @@ export interface Input { throttle: number; steer: number; brake: boolean; handbr
   // present it is authoritative depth: >0 brakes even without the
   // boolean (S tier, or Shift tier if brake is also true), 0 = no
   // service brake. Keyboard S depth grading is internal (tap duty).
-  brakeDepth?: number }
+  brakeDepth?: number;
+  // Drive58 w04 GTA burnout: W+S held together (main maps both
+  // keys to throttle=1 + burnout). Front brakes hold the car,
+  // rear tyres spin; A/D then rotates it around the front axle
+  // (donut), releasing S launches. Ignored on cycle; at road
+  // speed it resolves to plain S braking until crawl (below).
+  burnout?: boolean }
 export interface Readout {
   yawDeg: number; kmh: number; latG: number; lean: number; wheelDeg: number;
   gear: number; rpm: number; rpmFrac: number; shifting: boolean;
@@ -285,6 +410,13 @@ export interface Readout {
   // torque cut, 0 = inactive) so HUD/audio can show the lamp
   // instead of the car braking invisibly (brakePedal stays 0).
   escScrub?: number;
+  // Drive58 w04 burnout intensity 0..1 + rear tyre surface
+  // speed m/s while spinning (marks/smoke/screech/wheel visual).
+  burnout?: number; wheelSpin?: number;
+  // Drive69 lane09: rev-limiter cut phase live this step (burnout
+  // flare / top-gear redline hold) so HUD/audio can flash/chop in
+  // sync with the rpm bounce instead of guessing from rpmFrac.
+  limiter?: boolean;
 }
 
 export class Vehicle {
@@ -358,7 +490,8 @@ export class Vehicle {
   // ease off, cool rolling — parked cools >2x slower).
   brakeWarn01 = 0;
   get brakeMaxFade() { return { pickup: .12, truck: .18,
-    tractor: .08, scooter: 0, auto: 0, cycle: 0 }[this.id]; }
+    tractor: .08, scooter: 0, auto: 0, cycle: 0,
+    sedan: .12, lorry: .16, bike: .06 }[this.id]; }
   private brakeTapDown = false; private brakeOnT = 0; private brakeOffT = 0;
   private brakeLastOn = 0; private brakeLastOff = 0; private brakeDuty = 0;
   private betaPrev = 0; private betaRateF = 0; // DRIVE14 transient beta-rate damping state
@@ -390,6 +523,10 @@ export class Vehicle {
   private kickDelta = 0;
   private kickHoldT = 0; private kickSign = 0; // washout (transient-only kick)
   rearGripFactor = 1; // 1 normal, ~0.50 full handbrake drift (pickup)
+  burnout = 0; // Drive58 w04 W+S burnout intensity 0..1 (public: FX/HUD)
+  private burnoutWant = false; private launchT = 0; // S-release launch window
+  private limiterPhase = 0; private limiterOn = false; // Drive69 lane09
+  private burnYaw = 0; // Drive63 lane12 smoothed donut yaw target (inertia)
   private kickVel = 0; // collision yaw shove, decays tau .45s
   surface = { grip: 1, roll: 0, bump: .12 }; // main SURF convention:
                  // grip multiplier, roll 0..1 rolling resistance,
@@ -611,6 +748,8 @@ export class Vehicle {
     this.id = id; this.spec = SPECS[id];
     this.steer = 0; this.cadence = 0; this.wobble = 0; this.tapAge = 9; this.brakeHold = false;
     this.vy = 0; this.yawRate = 0; this.rearGripFactor = 1; this.kickVel = 0;
+    this.burnout = 0; this.burnoutWant = false; this.launchT = 0; this.burnYaw = 0;
+    this.limiterPhase = 0; this.limiterOn = false; // Drive69 lane09
     this.wheelSlip = [0, 0, 0, 0]; this.wheelAlphaDeg = [0, 0, 0, 0];
     this.wheelLongSlip = [0, 0, 0, 0]; this.axPrev = 0; this.ayPrev = 0;
     this.leanState = 0; this.steerPrev = 0; this.shiftT = 0; this.driftDir = 0; this.hbHoldT = 0; this.hbTailT = 0; this.hbWas = false; this.hbRamp = 0; this.capState = 1; this.betaPrev = 0; this.betaRateF = 0; this.pedal = 0; this.avgPedal = 0; this.mapPedal = 0; this.steerReleaseT = 1; this.alignDelta = 0; this.kickDelta = 0; this.kickHoldT = 0; this.kickSign = 0; this.catchT = 0; this.catchK = 0; this.catchDir = 0; this.lastTap = -Infinity;
@@ -707,6 +846,15 @@ export class Vehicle {
     input = { ...input,
       steer: Math.max(-1, Math.min(1, input.steer || 0)),
       throttle: Math.max(-1, Math.min(1, input.throttle || 0)) };
+    // Drive58 w04: burnout only engages at crawl. W+S at road
+    // speed is S braking (GTA: you brake down, then it bites);
+    // rolling backward fast, W is just the reverse brake. Cycle
+    // has no driven-axle burnout: S wins outright.
+    if (input.burnout && (this.id === 'cycle' || this.speed > 4)) {
+      input = { ...input, throttle: -1, burnout: false };
+    } else if (input.burnout && this.speed < -1.5) {
+      input = { ...input, burnout: false };
+    }
     const s = this.spec;
     const prevSpeed = this.speed;
 
@@ -982,6 +1130,24 @@ export class Vehicle {
               * Math.max(1 - smooth01(84, 104, kmhAbs), .5 * smooth01(90, 130, kmhAbs)) : 1); // Drive21 W01 + Drive35 floor (above)
     this.steer += (steerTgt - this.steer) * (1 - Math.exp(-dt / tauSteer));
 
+    // Drive58 w04 burnout state: intensity ramps in ~0.35s (tyres
+    // break loose, not a switch), out faster on S-release so the
+    // launch bites. Release edge with W still held arms the
+    // launch window (stored wheel speed + hot rubber).
+    const wantBurn = !!input.burnout && input.throttle > .5;
+    if (this.burnoutWant && !wantBurn && input.throttle > .5
+        && this.burnout > .35) this.launchT = .9;
+    // Both pedals up after a burnout: stay put, no converter
+    // creep walking the car away from its smoke patch.
+    if (this.burnoutWant && !wantBurn && input.throttle <= .5
+        && this.burnout > .35) this.creepArmed = false;
+    this.burnoutWant = wantBurn;
+    this.burnout += ((wantBurn ? 1 : 0) - this.burnout)
+      * (1 - Math.exp(-dt / (wantBurn ? .16 : this.launchT > 0 ? .07 : .14)));
+    if (!wantBurn && this.burnout < .01) this.burnout = 0;
+    if (!wantBurn) this.burnYaw *= Math.exp(-dt / .2); // Drive63: no stale donut yaw on re-engage
+    this.launchT = Math.max(0, this.launchT - dt);
+
     // --- pedal filter (drive3): throttle demand eases in/out
     // (tau .09 tip-in, .06 lift-off) so W is a pedal, not a switch —
     // accel and engine braking both follow `pedal`, killing the jerk
@@ -1157,7 +1323,39 @@ export class Vehicle {
     }
     else {
       // drive5: W+Shift left pedal=1, releasing Shift surged +2.7m/s2
-      const pedalTgt = brakingNow ? 0 : input.throttle > 0 ? input.throttle : 0;
+      let pedalTgt = brakingNow ? 0 : input.throttle > 0 ? input.throttle : 0;
+      // Drive70 lane05 tap-W duty bridge (mirrors the DRIVE15
+      // S-brake tap-duty estimator): fixed-rhythm W tapping is
+      // keyboard part-throttle, but pedal dumped at tau .065 in
+      // every off-phase and engine braking ate the burst, so
+      // duty-1/3 tapping equilibrated at 10kmh in the truck
+      // (pickup/sedan 30-54s to 30kmh) while analog thr.33
+      // cruises at 62/75/66kmh — tapping to modulate speed in
+      // the village was ~dead below duty .5. When the last
+      // >=3 ended bursts form a regular rhythm (period
+      // .2-.7s, spacing spread <35%, duty .18-.65) and the
+      // current off-phase is still inside the expected period,
+      // hold pedal at duty*.45 instead of 0 (on-phase surge to 1 makes mean pedal exceed the bridge level; .45 measured tap~analog parity): the off-phase
+      // becomes part-throttle cruise, not lift-off. Speed-
+      // triggered feather bursts (duty .7-.9, irregular
+      // spacing) and any brake/reverse input are excluded;
+      // bridge expires one period after the last burst end,
+      // so a real lift-off still coasts/engine-brakes.
+      if (pedalTgt === 0 && !brakingNow && input.throttle === 0
+          && this.burstDurs.length >= 3 && this.speed > .3) {
+        const n = this.burstEnds.length;
+        const iv1 = this.burstEnds[n - 1] - this.burstEnds[n - 2];
+        const iv2 = this.burstEnds[n - 2] - this.burstEnds[n - 3];
+        const period = (iv1 + iv2) / 2;
+        const dur = (this.burstDurs[n - 1] + this.burstDurs[n - 2]
+          + this.burstDurs[n - 3]) / 3;
+        const duty = period > 0 ? dur / period : 0;
+        if (period >= .2 && period <= .7
+            && Math.max(iv1, iv2) <= Math.min(iv1, iv2) * 1.35
+            && duty >= .18 && duty <= .65
+            && this.offT <= period * 1.15)
+          pedalTgt = duty * .45;
+      }
       // Drive14: tip-in tau .12 normally (duty-cruise grading
       // depends on it), but .06 once a full-throttle hold is
       // sustained past 0.10s from cruise (avgPedal low, not
@@ -1567,7 +1765,7 @@ export class Vehicle {
         // Drive21: cap unconditional — fresh floor-it surged 4.72
         // BEFORE the drop, ~3.0 after (kickdown read as a sag).
         // Cap 2.42+grade+rollEst keeps straddle pace via rollEst.
-        const capDrive = ({ pickup: 2.00, auto: 1.55, truck: 1.70, tractor: 1.45 } as any)[this.id] // Drive25 w04 P5 per-vehicle; integrator raised slow caps (P5 1.15/1.25/1.05 starved burst-shortening, surge was .7-.9 vs 2.5 gate)
+        const capDrive = ({ pickup: 2.00, auto: 1.55, truck: 1.70, tractor: 1.45, sedan: 2.00, lorry: 1.70, bike: 2.20 } as any)[this.id] // Drive25 w04 P5 per-vehicle; integrator raised slow caps (P5 1.15/1.25/1.05 starved burst-shortening, surge was .7-.9 vs 2.5 gate)
           + clamp(9.81 * this.grade, -2.5, 2.5) + rollEst;
         convTgt = clamp(Math.min(
           s.gearAccel[convGear - 1] / s.gearAccel[this.gear - 1]
@@ -1798,7 +1996,13 @@ export class Vehicle {
                && ((input.throttle < .99
                     && (input.throttle > .08
                         || (input.throttle === 0 && this.liftUpshifts < 1
-                            && this.avgPedal > .15))
+                            && this.avgPedal > .15
+                            // Drive67 lane05 truck (see kickdown
+                            // inhibit below): hold gear under
+                            // accelerating feather, redline shifts.
+                            && !(this.id === 'truck'
+                              && this.avgPedal > .48
+                              && this.burstInterval < .65)))
                     && this.simT - this.lastShiftT > 0.9 // Drive25 w04 P3 anti-hunt lockout (was 1.4)
                     && kmhNow >= s.gearTops[this.gear - 1]
                        * (.38 + .48 * Math.pow(this.mapPedal, 1.3))
@@ -1871,12 +2075,15 @@ export class Vehicle {
         const winF = (this.id === 'pickup' ? .88 - .30 * (1 - this.shiftThr) /* Drive25 w04 P4 */
           : this.id === 'auto' ? .82 - .26 * (1 - this.shiftThr)
           : this.id === 'tractor' ? .88 - .20 * (1 - this.shiftThr)
-          : .80 - .18 * (1 - this.shiftThr))
+          // Drive59 w02 truck manual: .80->.92 of shiftS (.29->.33s
+          // window) — with 1.75x drive the pause must read as a
+          // heavy lever throw between shoves, not a blip.
+          : .92 - .18 * (1 - this.shiftThr))
           * (1 - .25 * clamp((extDrag - .5) / 1.5, 0, 1) * loadBlend);
         this.shiftT = s.shiftS * winF;
         const floorBase = this.id === 'pickup' ? .38
           : this.id === 'auto' ? .36
-          : this.id === 'truck' ? .30 : .26; // Drive25 w04 P4: dip perceptible, not a hole (P1 alone makes it negative)
+          : this.id === 'truck' ? .18 : .26; // Drive25 w04 P4: dip perceptible, not a hole. Drive59 w02 truck .30->.18: deeper cut against the stronger gears (dip accel ~0.5 vs ~2.4 pre-shift), floorNeed still bounds it above -0.28 on loose/grade
         // DRIVE19 part-throttle dip grading: floorNeed targets
         // aMin -0.28 at FULL pedal and loadBlend is 0 below
         // shiftThr .6, so powered part-throttle overdrive shifts
@@ -1924,6 +2131,20 @@ export class Vehicle {
         this.bogT = 0;
       } else if (this.gear > 1 && !input.handbrake && !brakingNow
                && this.kickArmed && kickDue
+               // Drive67 lane05 truck: no kickdown within 1.4s of an
+               // upshift while avgPedal says accelerating feather
+               // (duty>=.7 avgPedal>=.54, fixed tap rhythm; cruise
+               // feather avgPedal <=.32, so a
+               // deliberate floor from cruise still drops in ~.25s).
+               // Before: lift-off/redline upshift paired with a
+               // kickdown 0.4s later every gear under tap-W accel
+               // (17 shifts/20s at duty .7, accel dip sawtooth,
+               // mean accel 20-50kmh 0.67 vs 1.06 duty-scaled).
+               // Converter boost still surges in the held gear.
+               && !(this.id === 'truck' && this.shiftIsUp
+                    && this.avgPedal > .48
+                    && this.burstInterval < .65
+                    && this.simT - this.lastShiftT < 1.4)
                && this.kickSnapGear === this.gear
                && this.kickSnapKmh / s.gearTops[this.gear - 1] < .90) {
         // Kickdown to the LOWEST VALID gear, validity judged at
@@ -2069,11 +2290,11 @@ export class Vehicle {
     // DRIVE4 shaped shift: torque ramps out over ~70ms and back over
     // ~90ms with a small re-engage overshoot (the jolt), instead of a
     // square-wave cut (jerk 214m/s3, worse than the pedal-step limit).
-    if (this.wasShifting && !shifting && this.shiftIsUp && this.shiftThr > .6) this.boostT = .12; // Drive25 w04 P4 re-engage
+    if (this.wasShifting && !shifting && this.shiftIsUp && this.shiftThr > .6) this.boostT = .16; // Drive60 w02 re-engage surge
     this.wasShifting = shifting;
     if (this.boostT > 0) this.boostT -= dt;
     const torqueTgt = shifting ? this.shiftTorqueFloor
-      : (this.boostT > 0 ? 1.06 : 1) * this.convBoost;
+      : (this.boostT > 0 ? 1 + .12 * Math.min(1, this.shiftThr) : 1) * this.convBoost; // Drive60 w02 graded surge 1.12 full thr
     // Drive12 jerk budget: accel swing across a shift is ~3.5m/s2
     // (pickup 1->2), so jerk <15 needs the torque ramp stretched to
     // ~0.30s out / ~0.35s back (scaled by shiftS: tractor/truck
@@ -2168,6 +2389,53 @@ export class Vehicle {
       const tgt = Math.max(s.idleRpm, Math.min(s.redline, Math.max(inGear, clutch)));
       // rpm falls fast on upshift (clutch), rises with speed otherwise
       this.rpm += (tgt - this.rpm) * Math.min(1, dt * (shifting ? 7 : tgt < this.rpm ? 9 : 12)); // Drive25 w04 P6: pitch arrives with pull, not before
+    }
+
+    // Drive58 w04: burnout revs — engine held against the front
+    // brakes flares toward the top of 1st, not launch-clutch rpm.
+    // Drive65 laneC: target .78 was never reached — the normal
+    // in-gear/clutch pull above (dt*9..12 toward ~launch rpm)
+    // fought the dt*25 flare to a .63-frac equilibrium on every
+    // vehicle (truck 1851/2600rpm, pickup 3593/5200), so W+S
+    // sounded held-back, not GTA. Flare now targets .88 and
+    // blends at dt*60*burnout (the burnout-intensity ramp,
+    // tau .16s, is the smoothing), so revs actually arrive;
+    // on S-release the normal pull resumes from the flare,
+    // giving the launch its rev hang. No limiter bounce yet.
+    if (this.burnout > .01 && this.id !== 'cycle') {
+      const tgt = s.idleRpm + (s.redline - s.idleRpm) * .88;
+      this.rpm += (tgt - this.rpm)
+        * Math.min(1, dt * 60) * this.burnout;
+    }
+    // Drive69 lane09 rev limiter: bounce, don't drone. Active
+    // only where rpm is HELD at the ceiling — burnout flare
+    // (frac ~.88) or top gear past .92 frac (tractor governor /
+    // sedan top-end; every other gaadi caps below .92 in top).
+    // Mid-gear redline still upshifts untouched, so launch/shift
+    // traces are bit-identical. Cut phase pulls rpm toward a
+    // lower frac at LIMITER_HZ; the burnout/in-gear pull above
+    // fights it, so equilibrium bounce is ~3-4 frac points
+    // (pickup ~145 rpm @10 Hz, tractor ~65 rpm @5.5 Hz) — pitch
+    // chop + HUD bar bounce, floor stays >=.84 frac in burnout
+    // (Drive65 >=.80 flare gate holds at every phase).
+    this.limiterOn = false;
+    if (this.id !== 'cycle' && s.gearTops.length > 1
+        && input.throttle > .5 && LIMITER_HZ[this.id] > 0) {
+      const frac = (this.rpm - s.idleRpm) / (s.redline - s.idleRpm);
+      const burning = this.burnout > .5;
+      const held = burning ? frac > .80
+        : this.gear >= s.gearTops.length && frac > .92;
+      if (held) {
+        this.limiterPhase += dt * LIMITER_HZ[this.id];
+        const cut = this.limiterPhase % 1 < .45;
+        this.limiterOn = cut;
+        const hi = burning ? .88 : .985;
+        const diesel = this.id === 'tractor' || this.id === 'truck'
+          || this.id === 'lorry';
+        const tgt = s.idleRpm + (s.redline - s.idleRpm)
+          * (cut ? hi - (diesel ? .055 : .085) : hi);
+        this.rpm += (tgt - this.rpm) * Math.min(1, dt * 38);
+      } else this.limiterPhase = 0;
     }
 
     // --- longitudinal demand (drive10): branches compute tyre force
@@ -2327,7 +2595,12 @@ export class Vehicle {
       ?? [this.surface, this.surface, this.surface, this.surface];
     const uniform = wsurf.every(w => w.grip === wsurf[0].grip
       && w.roll === wsurf[0].roll && w.bump === wsurf[0].bump);
-    const effI = wsurf.map(w => clamp(w.grip, 0, 1.3) ** 1.30);
+    // Drive58 w06: clamp 1.3->2.0 — grip >1.3 only occurs via
+    // water.ts harsh-torque claw rut bite (surface grip <=1,
+    // rut-capped .68 pre-multiplier); at 1.3 the claw's bite
+    // was silently discarded and truck bank equilibrium never
+    // broke (stuck s=1.93 at 70 s attempt, grade .283).
+    const effI = wsurf.map(w => clamp(w.grip, 0, 2.0) ** 1.30);
     const bumpMuI = wsurf.map(w => 1 - .12 * Math.max(0, w.bump - .12)
       * Math.min(1, Math.abs(vx) / 12));
     const surfGripEff = uniform ? effI[0]
@@ -2548,7 +2821,13 @@ export class Vehicle {
     let driveA = this.id === 'cycle'
       ? Math.min(1.05 + 1.9 * this.cadence
             + .9 * this.cadence * Math.max(0, gradeA),
-          4.4 * this.cadence ** 1.28 * (1 - .38 * this.wobble) /* Drive22 mash tax */
+          // Drive63 lane08: tap-W settled 28.5@30s (2.5Hz) vs the 32
+          // spec. Sprint shoulder on pedal power, cadence-gated so
+          // hold-W (cad .23) and <=1.5Hz taps are bit-identical and
+          // only a real sprint cadence (>=.45, ~2Hz+) gains power;
+          // mash still pays the wobble tax below.
+          4.4 * (1 + .48 * smooth01(.45, .75, this.cadence))
+            * this.cadence ** 1.28 * (1 - .42 * this.wobble) /* Drive22 mash tax; Drive63 .38->.42 so mash cannot ride the sprint shoulder */
             * (1 / (1 + .85 * Math.min(this.loadRatio, 1.2))) /* Drive28 B31 graded cycle load */ / (Math.max(vx, 0) + .45)
             * (1 + 3.2 * Math.max(0,
                 1 - Math.max(vx, 0) / (2.2 + 4.5 * this.cadence))
@@ -2594,6 +2873,25 @@ export class Vehicle {
             ? 1 + .62 * (aGear === 1 ? 1 : .55)
                 * smooth01(.02, .16, this.grade)
                 * clamp(1 - kmhNow / 11, 0, 1)
+            : 1)
+        // Drive63 lane12 truck/lorry low-range bank torque
+        // (Ratin: canal truck escapes with torque). Before:
+        // full W from rest failed at >=30% grade (rolled back
+        // -1.7kmh; part-throttle -3.7kmh) — a stopped truck on
+        // the canal bank face had no torque answer at all, only
+        // the >9s silt claw. Same shape as the tractor reserve:
+        // grade-gated (.06->.30, flat launch bit-identical),
+        // 1st gear (2nd keeps .45), fading out by 8kmh so it
+        // is crawl torque, not road speed. It multiplies INTO
+        // driveA before the extDriveScale open-diff cap below,
+        // so deep mud/water (cap <<1 + suction + stall) still
+        // sticks honestly; on a grippy bank the patch cap is
+        // the limit, as it should be.
+        * ((this.id === 'truck' || this.id === 'lorry') && aGear <= 2
+            ? 1 + (this.id === 'truck' ? .55 : .85)
+                * (aGear === 1 ? 1 : .45)
+                * smooth01(.06, .30, this.grade)
+                * clamp(1 - kmhNow / 8, 0, 1)
             : 1);
     // Drive14 rev limiter in a bog-held gear: downhill pull would
     // otherwise run the held gear ~7% past its top, clear the
@@ -2603,7 +2901,7 @@ export class Vehicle {
     // descent still runs past 1.08x top and clears the hold.
     // Drive32 w10: open-diff cap — buried driven patch caps axle
     // torque for both wheels (water.ts driveScale; 1 = dry).
-    driveA *= clamp(isFinite(this.extDriveScale) ? this.extDriveScale : 1, 0, 1.35); // Drive37 low-range silt torque (water.ts)
+    driveA *= clamp(isFinite(this.extDriveScale) ? this.extDriveScale : 1, 0, 4.6); // Drive37 low-range + Drive58 w06 harsh-torque claw (water.ts; >1.35 only after >9s sustained full throttle in silt)
     if (this.bogHoldGear === this.gear && s.gearTops.length > 1
         && kmhNow > s.gearTops[this.gear - 1])
       driveA *= clamp(1 - (kmhNow / s.gearTops[this.gear - 1] - 1) * 10,
@@ -2630,8 +2928,17 @@ export class Vehicle {
     // Applied to driveTerm only, not driveA: the handbrake drift
     // feed reads driveA and its initiation calibration (trace
     // gentle-initiation beta) must not move with road-power taper.
-    const cvtTaper = this.id === 'scooter' // Drive25 w04 P2: monotonic variator fall, no thrust bump; power-limited settle ~55, 62 downhill-only
-      ? 1 - .88 * smooth01(.42, 1.05, topFrac)
+    // Drive63 lane08: Drive25 taper settled flat at 54.9 vs the 62
+    // spec (Ratin: top speed never arrives). Variator shoulder:
+    // max() of the old fall and a gentler tail that only wins past
+    // topFrac .70 (43km/h), so launch/0-40/+10% settle (~43) are
+    // bit-identical, drive at 55 rises .27->.57 of gearAccel (real
+    // pull through the old wall), flat settles at the 62 spec, and
+    // the tail rejoins the old curve by topFrac 1.17 so -10%
+    // downhill (~72.8) is unchanged. Monotonic: max of two falls.
+    const cvtTaper = this.id === 'scooter'
+      ? Math.max(1 - .88 * smooth01(.42, 1.05, topFrac),
+          .633 - .60 * smooth01(.78, 1.30, topFrac))
       : topFrac > .88 ? 1 - .25 * ((topFrac - .88) / .12) ** 2 : 1;
     const driveTerm = driveA * cvtTaper * Math.pow(this.pedal, PEDAL_EXP[this.id]) * this.torqueScale; // Drive21 per-vehicle pedal exp // DRIVE19 cycle: cadence already encodes effort, pedal^1.25 double-counted (analog .2 dead)
     // Drive14 engine braking scales with rpm in gear (was flat per
@@ -2640,7 +2947,7 @@ export class Vehicle {
     // the downshift step and lift-off bite are perceptible per gear.
     const eng = this.id === 'cycle' ? 0 // DRIVE16 freewheel: no engine braking (was .3, half the coast drag)
       : s.gearTops.length > 1
-      ? ({ pickup: 1.35, truck: 1.90, tractor: 1.75, auto: 1.25 } as any)[this.id] / this.gear * (.35 + .95 * Math.min(1, /* Drive25 w04 P7 */
+      ? ({ pickup: 1.35, truck: 1.90, tractor: 1.75, auto: 1.25, sedan: 1.15, lorry: 1.70, bike: 1.50 } as any)[this.id] / this.gear * (.35 + .95 * Math.min(1, /* Drive25 w04 P7 */
           kmhNow / s.gearTops[this.gear - 1]) ** 1.3)
         // Drive32 v04 tractor descent: hold existed only in 1st —
         // lift-off in 3rd on -10% ran 19->25.2kmh, 4th pinned at
@@ -2742,7 +3049,7 @@ export class Vehicle {
         // tractor are demand-bound classes, so their coefficient
         // is smaller or demand alone busts their bound.
         * (1 - ({ pickup: .18, truck: .12, tractor: .08,
-            scooter: 0, auto: 0, cycle: 0 }[this.id]) * this.brakeFade)
+            scooter: 0, auto: 0, cycle: 0, sedan: .18, lorry: .12, bike: .10 }[this.id]) * this.brakeFade)
         + extra; // DRIVE15 engine-braking blend, inside the ABS cap
       // Combined-slip ceiling: lateral force already using the patch
       // (ayPrev, filtered) leaves only sqrt(cap^2-ay^2) for braking,
@@ -2875,7 +3182,7 @@ export class Vehicle {
       // brakes heat faster per unit energy; payload is pure
       // extra energy. Cycle/scooter/auto: no fade in v1.
       const heatK = { pickup: 1, cycle: 0, tractor: 1.2,
-        scooter: 0, auto: 0, truck: 1.6 }[this.id]
+        scooter: 0, auto: 0, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7 }[this.id]
         * this.loadHeat();
       this.brakeHeat = Math.min(2.2, this.brakeHeat
         + .00102 * heatK * rate * Math.abs(vx) * dt);
@@ -2915,7 +3222,8 @@ export class Vehicle {
       // ~3.4kmh (slower/heavier, in the 2.8-5.5 trace band), idle
       // climbs 6% at ~1.1kmh, holds ~10-12%, bounded rollback
       // ~-0.8kmh @15%. Downhill gets no bonus (engFade holds it).
-      const creepMax = this.id === 'tractor'
+      const creepMax = s.creep !== undefined ? s.creep // Drive59 manual/bike: no converter creep
+        : this.id === 'tractor'
           ? .64 + .45 * clamp(gradeA, 0, 1.2)
         : this.id === 'truck' ? .68 : this.id === 'auto' ? .76 : .80; // DRIVE16: 8% grade creep was net-negative
       const creepV = this.id === 'tractor' ? 1.08
@@ -2927,7 +3235,7 @@ export class Vehicle {
         * this.creepRamp;
     }
     const absUtilS = { pickup: .855, cycle: .855, tractor: .78,
-      scooter: .84, auto: .82, truck: .855 }[this.id]; // Drive24 tier split
+      scooter: .84, auto: .82, truck: .855, sedan: .855, lorry: .84, bike: .85 }[this.id]; // Drive24 tier split
     const absUtilShift = Math.min(.95, absUtilS + .11);
     let fxF = 0, fxR = 0, clampZero = false;
     let guardDrive = false, guardCoast = false, parkHold = false;
@@ -3015,9 +3323,12 @@ export class Vehicle {
       // warm the pedal, they cannot cook it to full fade alone.
       if (this.brakeMaxFade > 0 && this.brakeHeat < .72)
         this.brakeHeat = Math.min(.72, this.brakeHeat + .3 * .00102
-          * ({ pickup: 1, tractor: 1.2, truck: 1.6 } as any)[this.id]
+          * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7 } as any)[this.id]
           * this.loadHeat() * hbDecel * Math.abs(vx) * dt);
+      fxF = driveAllow * driveA * Math.pow(this.pedal, .55) * this.torqueScale
+          * (s.driveF ?? 0); // Drive59 FWD front pull in HB drift
       fxR = driveAllow * driveA * Math.pow(this.pedal, .55) * this.torqueScale
+          * (1 - (s.driveF ?? 0))
         - Math.sign(vx) * hbDecel
         - engNow * Math.sign(vx) * (1 - this.hbRamp) * (this.driftDir === 0 ? 1 : 0) // Drive21 apply surge: never decel less than coast
         // Sideways scrub: established slide bleeds against throttle
@@ -3059,8 +3370,12 @@ export class Vehicle {
           ? 1 - .6 * smooth01(.3, .8, Math.abs(this.steer)) : 1);
       const hbDecel = Math.max(0,
         Math.min(hbRaw + extDragMag, brakeCap * .46) - extDragMag);
+      fxF = (1 - this.hbRamp * (1 - driftResid))
+          * driveA * Math.pow(this.pedal, .55) * this.torqueScale
+          * (s.driveF ?? 0);
       fxR = (1 - this.hbRamp * (1 - driftResid))
           * driveA * Math.pow(this.pedal, .55) * this.torqueScale
+          * (1 - (s.driveF ?? 0))
         - Math.sign(vx) * hbDecel
         - engNow * Math.sign(vx) * (1 - this.hbRamp)
         - Math.sign(vx) * DRIFT[this.id].scrub
@@ -3228,6 +3543,11 @@ export class Vehicle {
       // Drive14 idle creep: torque computed above as creepA
       // (DRIVE19, shared with the residual-brake branch).
       fxR += creepA;
+      // Drive59 FWD (sedan): move driveF share of drive/engine-brake/
+      // creep force to the front axle so the front friction ellipse
+      // saturates first under power (power understeer). TC above caps
+      // total demand on the rear-patch estimate; front-patch TC is v2.
+      if (s.driveF) { fxF += fxR * s.driveF; fxR *= 1 - s.driveF; }
       // DRIVE16 scooter clutch drag: CVT bite at parking throttle
       // was dead (thr.15 full-lock 1.0kmh/24deg in 4s vs 3.3-4.0
       // for every other vehicle). Small launch-only drag torque,
@@ -3341,13 +3661,25 @@ export class Vehicle {
         this.revEngageDur = Math.max(this.revDelay, .07);
         this.revArmed = true;
       }
+      // Drive68 lane07: reverse torque goes through the same
+      // extDriveScale driveline cap as forward driveA. It
+      // ignored it entirely: revA capped at 1.8 (truck) vs 18%
+      // canal-bank grade (1.77) + silt roll, so reverse-out
+      // was impossible at any throttle even with claw
+      // driveScale 2.38 / grip x2.6 / sinkage 0 (stuck at
+      // dz=-1.46 m forever). Dry (ext=1) bit-identical;
+      // bogged ext<1 weakens reverse like forward (floor .35,
+      // never dead), claw/seal ext>1 lets sustained reverse
+      // torque climb the bank.
+      const revK = clamp(isFinite(this.extDriveScale)
+        ? this.extDriveScale : 1, .35, 2.5);
       if (this.revDelay > 0) {
         this.revDelay -= dt;
         const k = clamp(1 - this.revDelay / this.revEngageDur, 0, 1);
         const auth = k * k * (3 - 2 * k);
-        const revA = this.id === 'cycle' ? 1.25
+        const revA = (this.id === 'cycle' ? 1.25
           : this.id === 'tractor' ? 2.0 /* Drive32 v04: reverse is the lowest ratio — 1.45 could not reverse up 15% (creep pushed it forward +.2kmh) */ : this.id === 'scooter' ? 1.5
-          : this.id === 'truck' ? 1.8 : this.id === 'auto' ? 1.85 : 1.9;
+          : this.id === 'truck' ? 1.8 : this.id === 'lorry' ? 2.05 /* Drive69: reverse is lowest ratio; 1.9 could not back mini-truck out of canal silt */ : this.id === 'auto' ? 1.85 : 1.9) * revK;
         // Drive32 w35 fix: tractor grade FEEDFORWARD, not bonus.
         // PD gain 1.6 alone equilibrates where error*gain = gravity:
         // 15% -> error .92m/s -> settles -9.1kmh vs 6 cap (gate FAIL
@@ -3355,8 +3687,18 @@ export class Vehicle {
         // equilibrium AT the cap; reverse-up (grade<0) unchanged.
         const vTgt = -(s.revKmh / 3.6 + (this.id === 'tractor' ? 0 : clamp(this.grade, 0, .15) * 10))
           * Math.pow(Math.abs(input.throttle), 1.12)
-          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6 : 0);
-        const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15), -revA, revA); // Drive32 v04 tractor rev gain: grade equilibrium, not crawl
+          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6
+          // Drive69 lane04: same feedforward, reversing UP a bank
+          // (grade<0) for truck/lorry. PD demand alone capped at
+          // (vTgt-vx)*1.15 = -2.55 lorry vs 49% bank face 4.8
+          // m/s2 — equilibrated at -0.07kmh on the canal bank
+          // forever despite claw ext 2.38. Shifting vTgt by
+          // grade*g/gain puts equilibrium AT the rev cap;
+          // flat/downhill reverse bit-identical.
+          : (this.id === 'truck' || this.id === 'lorry')
+            ? clamp(this.grade, -.5, 0) * 9.81 / 1.15 : 0);
+        const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15)
+          + Math.min(gradeA, 0) * Math.pow(Math.abs(input.throttle), 1.12), -revA, revA); // Drive70 lane07 grade feedforward (union w/ Drive69 truck/lorry vTgt shift) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl
         this.revForce += (demand - this.revForce)
           * (1 - Math.exp(-dt / (this.id === 'cycle' ? .07 : .13)));
         // DRIVE16 PD hold, fading with authority (was full 1.17x
@@ -3380,9 +3722,9 @@ export class Vehicle {
         // tracks vTgt=-revCap*|thr|^1.12 (thr.3 ~ -2.6kmh pickup,
         // thr.5 ~ -4.6, full = cap) capped at per-vehicle revA
         // (all motor vehicles reverse up 10%), filtered tau .13.
-        const revA = this.id === 'cycle' ? 1.25 // DRIVE16 verifier: .55 could not reverse/hold cycle on 10% grade
+        const revA = (this.id === 'cycle' ? 1.25 // DRIVE16 verifier: .55 could not reverse/hold cycle on 10% grade
           : this.id === 'tractor' ? 2.0 /* Drive32 v04: reverse is the lowest ratio — 1.45 could not reverse up 15% (creep pushed it forward +.2kmh) */ : this.id === 'scooter' ? 1.5
-          : this.id === 'truck' ? 1.8 : this.id === 'auto' ? 1.85 : 1.9;
+          : this.id === 'truck' ? 1.8 : this.id === 'lorry' ? 2.05 /* Drive69: reverse is lowest ratio; 1.9 could not back mini-truck out of canal silt */ : this.id === 'auto' ? 1.85 : 1.9) * revK;
         // Drive32 w35 fix: tractor grade FEEDFORWARD, not bonus.
         // PD gain 1.6 alone equilibrates where error*gain = gravity:
         // 15% -> error .92m/s -> settles -9.1kmh vs 6 cap (gate FAIL
@@ -3390,8 +3732,11 @@ export class Vehicle {
         // equilibrium AT the cap; reverse-up (grade<0) unchanged.
         const vTgt = -(s.revKmh / 3.6 + (this.id === 'tractor' ? 0 : clamp(this.grade, 0, .15) * 10))
           * Math.pow(Math.abs(input.throttle), 1.12)
-          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6 : 0); // DRIVE16 downhill-reverse runaway (w5 cap bonus in target too)
-        const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15), -revA, revA); // Drive32 v04 tractor rev gain: grade equilibrium, not crawl // DRIVE16 verifier: cycle vTgt small, 1.15 gain demand < 10% grade force
+          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6
+          : (this.id === 'truck' || this.id === 'lorry')
+            ? clamp(this.grade, -.5, 0) * 9.81 / 1.15 : 0); // DRIVE16 downhill-reverse runaway (w5 cap bonus in target too); Drive69 bank reverse-up feedforward (see engage branch)
+        const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15)
+          + Math.min(gradeA, 0) * Math.pow(Math.abs(input.throttle), 1.12), -revA, revA); // Drive70 lane07 grade feedforward (union w/ Drive69 truck/lorry vTgt shift) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl // DRIVE16 verifier: cycle vTgt small, 1.15 gain demand < 10% grade force
         this.revForce += (demand - this.revForce)
           * (1 - Math.exp(-dt / (this.id === 'cycle' ? .07 : .13)));
         fxR = this.revForce;
@@ -3988,8 +4333,86 @@ export class Vehicle {
     // Drive13: boost scales with effective grip — on loose ground
     // the extra angle only pushes alpha past the peak (full-W
     // widening steps 49 -> 39 held-speed; tarmac unchanged).
-    const driveBoost = input.throttle > 0 && !(s.lean && s.lean > .4)
+    const driveBoostBase = input.throttle > 0 && !(s.lean && s.lean > .4)
       ? Math.min(.026, .011 * Math.max(0, fxF + fxR)) * effFront : 0; // drive15 front patches
+    // Drive64 lane03 power-on full-lock widening: coast full lock
+    // held R44.5 at truck62/pickup70, but W+A/D (how Ratin drives)
+    // ran R47.6/45.2 — truck@60 W R45.2 lat .626 vs coast R39.9
+    // lat .710, truck@50 +19% R. Load transfer (axPrev*cgH/wb)
+    // unloads the front patch and the rear ellipse eats alphaR
+    // (truck@60 alphaR -4.6 -> -3.3deg); the base boost above
+    // only raised deltaLim, while deltaDemandFull (authored
+    // speed cap) bound first at village speeds, so most of it
+    // never reached the wheel. At curve speed + real lock the
+    // allowance now scales with soft-tyre/high-CG need
+    // ((12/Bf)^2 * cgH/wb: truck/lorry/auto >> pickup) capped
+    // +0.92deg over base, and the same gated share is added to
+    // deltaDemandFull below. Gate is steer x speed (an ayPrev
+    // saturation gate was bistable: R cliff .65->.70 lock).
+    // FWD sedan keeps its power-understeer identity, lean
+    // vehicles and handbrake/drift are untouched, coast and
+    // <=42km/h are bit-identical. Result W/coast R: truck@60
+    // 1.13 -> 1.04, truck@62 R47.6 -> 43.6, pickup@70 1.06 ->
+    // 1.01, lorry@78 1.25 -> 1.10; lat stays <= coast + .01g.
+    // Drive68 lane06: per-vehicle audit found the Drive64 gate
+    // left three classes running wide power-on at cruise/curve
+    // speeds: lean bike/scooter were excluded outright (bike W
+    // full-lock R54.6m @64 vs coast 40.7, lat only .59g of .80
+    // grip — delta-starved, not grip-capped; scooter needed
+    // .67 lock @58), and the flat +0.92deg cap starved the
+    // soft-tyre/high-CG classes it was sized for (truck needed
+    // .87 lock / .79 kb duty @62, full R44.1 barely inside
+    // R44.5 and R49.0 with 800kg aboard; lorry .74 @60). The
+    // allowance now includes lean (cycle top 32 < speed gate,
+    // untouched; lean share graded by cgH/wheelbase so the
+    // scooter does not overshoot its grip the way the bike
+    // needs), the gate engages early (.25 lock) only where
+    // need is real so the partial-lock operating point gains
+    // margin without a mid-lock sensitivity cliff on the
+    // pickup (its gate stays ~Drive64), and the cap scales
+    // with need x (1+loadRatio) instead of flat +0.92deg
+    // (pickup floor x1 = Drive64 cap). Result (W, R44.5):
+    // every vehicle needs <=61% lock at cruise50 (or top) and
+    // <=74% at its curve-top, kb duty <=58% cruise / <=72%
+    // top, full-lock R<=43.3 at curve-top; laden truck@62
+    // still saturates R45.6 (alpha peak — brake laden).
+    // FWD sedan power-understeer identity, coast, <=42km/h
+    // and drift/handbrake stay untouched.
+    // steering-margin.test.ts gates all of it per vehicle.
+    // Drive70 lane04: loose surfaces were the remaining hole.
+    // The effFront gate smooth01(.65,.9) (eff=grip^1.3:
+    // kharanja .90, kachcha .77, patri .68) plus the x effFront
+    // boost scaling collapsed this allowance exactly where the
+    // rear ellipse eats the most alpha, so holding W ran WIDER
+    // than coast at cruise50 full lock — truck kachcha R38.6
+    // coast -> 45.2 W, patri 44.7 -> 53.6; bike 40.1 -> 46.1 /
+    // 51.3 -> 59.6; scooter/auto/lorry likewise past R44.5 on
+    // kachcha — at lat only .43-.45g of .54-.66 muCap and
+    // alphaF -3.2..-5.6deg (peak 7-9): delta-starved, not
+    // grip-capped. Gate now smooth01(.40,.70,effFront) and the
+    // boost share scales (1+1.2(1-effFront)) to offset the
+    // x effFront shrink (pucca eff=1: bit-identical; sedan FWD
+    // and cycle/tractor speed-gated paths unchanged). Result
+    // cruise50 W full R: kachcha every vehicle <=43.4 (need
+    // <=.90 lock, was >1.0 for five), patri 50.1-52.8 (was
+    // 53.6-59.7; still wide at 50 on a canal bank — brake,
+    // asserted as a band), beta <=1.8deg, alphaF <=6.4deg,
+    // zero widening steps steer .3-1 on any surface.
+    // steering-loose.test.ts gates it + drift/braking bands.
+    const driveNeed = (12 / P.Bf) ** 2 * (P.cgH / s.wheelbase / .3)
+      * (1 + 1.0 * Math.min(this.loadRatio, .9)); // laden: more alpha eaten
+    const driveSat = smooth01(.45 - .20 * clamp(driveNeed - .5, 0, 1),
+        .85, Math.abs(this.steer)) // early only where need is real (pickup gate ~Drive64: no mid-lock cliff)
+      * smooth01(42, 58, kmhAbsNow)
+      * (1 - smooth01(72, 86, kmhAbsNow)) // ESC owns >72 recovery
+      * smooth01(.40, .70, effFront) // Drive70: loose keeps allowance (was .65,.9)
+      * (s.driveF || input.handbrake
+          || this.driftDir !== 0 ? 0 : 1);
+    const driveBoost = Math.min(
+      driveBoostBase + .016 * clamp(driveNeed, 1, 2.8)
+        * (s.lean ? clamp(P.cgH / s.wheelbase / .54, .6, 1) : 1)
+        * driveSat * effFront * (1 + 1.2 * (1 - effFront)), // Drive70 loose share; pucca x1
+      driveBoostBase * (1 + 3 * driveSat * driveNeed));
     const deltaLim = Math.atan(s.wheelbase / Math.max(rLim, .01))
       // Drive13: understeer allowance grows on loose surfaces
       // (front wash vs rear berm = bigger alphaF-alphaR at the
@@ -4002,6 +4425,10 @@ export class Vehicle {
                   : 1 + 2 * washRoll) // drive15 front wash, Drive52 outside
         * (1 - .35 * smooth01(100, 150, kmhAbsNow))
         * rearSplitK // Drive45: allowance assumed rear berm bite
+      // Drive62 lane06: bike deltaLim kinematic angle ~1/v^2 fell
+      // below the ~3deg alpha its tyres need (lat .75g@60 -> .38g@96,
+      // R189m at top). Alpha allowance floor, bike/high-speed only.
+      + (this.id === 'bike' ? .012 * smooth01(75, 95, kmhAbsNow) : 0)
       + driveBoost;
     // DRIVE15 lean trail-brake delta: as speed falls deltaLim grows
     // (rLim shrinks) and the front keeps demanding full lateral
@@ -4060,7 +4487,8 @@ export class Vehicle {
     // pickup); full-lock settle
     // delta/lat are soft-min-set and ~unchanged throughout.
     const deltaDemandFull = Math.min(deltaMaxTurn,
-      deltaMaxTurn * (1.20 * deltaLimEff / deltaMaxTurn) ** steerHsK);
+      deltaMaxTurn * (1.20 * deltaLimEff / deltaMaxTurn) ** steerHsK)
+      + driveBoost * driveSat;
     const deltaDemand = effCurve * deltaDemandFull;
     const deltaTurn = deltaDemand
       / (1 + (deltaDemand / deltaLimEff) ** 8) ** .125;
@@ -4994,7 +5422,7 @@ export class Vehicle {
     // drag above is tyre scrub and still adds no brake heat.
     if (escScrub > 0 && this.brakeMaxFade > 0 && this.brakeHeat < .72)
       this.brakeHeat = Math.min(.72, this.brakeHeat + .6 * .00102
-        * ({ pickup: 1, tractor: 1.2, truck: 1.6 } as any)[this.id]
+        * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7 } as any)[this.id]
         * this.loadHeat() * (escScrub / (1 + .55 * this.pedal))
         * Math.abs(vx) * dt);
     const vxDot = fxBody + aExt + this.vy * this.yawRate
@@ -5109,6 +5537,114 @@ export class Vehicle {
       if (Math.abs(this.vy) < .35) this.vy *= Math.exp(-dt * 8);
       this.yawRate *= Math.exp(-dt * 8);
     }
+    // Drive58 w04 burnout/donut regime (authored, GTA): front
+    // brakes hold the car to a creep while the rear tyres spin
+    // (wheelLongSlip/wheelSlip truth below feeds marks, smoke
+    // and screech in main). Steer grades yaw rate; vy is set so
+    // the FRONT axle is the pivot (vy = -yawRate*axleF), so A/D
+    // walks the rear around in continuous circles instead of
+    // the whole car translating sideways. Straight W+S just
+    // creeps forward against the brakes.
+    if (this.burnout > .01) {
+      const b = this.burnout;
+      // Drive63 lane12: grip floor .55 -> .30 (mud/water .45,
+      // johad .40 donut at ~half tarmac yaw, not near-full), and
+      // extDriveScale (open-diff mud cap, 1 dry) scales the
+      // authored regime: spinning in canal silt digs (slip truth
+      // below still .96, sinkage/spray read it) instead of
+      // donutting on the spot. Slope: front-brake hold loses to
+      // gravity past ~20% grade — creep goes negative (dragging
+      // rollback) on a 59% bank face instead of creeping UP it,
+      // and donut yaw fades on the face. Flat tarmac unchanged.
+      // Drive69 lane04: loose-but-firm ground (kachcha .82,
+      // grass .72, crop .60) breaks the rear free EASIER than
+      // tarmac, yet linear gripK strangled the donut there
+      // (truck dirt 47.5/crop 34.7 vs tarmac 58deg/s). Map
+      // grip through a shoulder: mud/johad/water (.40-.45)
+      // keep the old .45 digging factor and silt still scales
+      // by extDriveScale; tarmac bit-identical (factor 1).
+      const gripK = (.45 + .55 * smooth01(.42, .78, this.surface.grip))
+        * clamp(isFinite(this.extDriveScale) ? this.extDriveScale : 1, .15, 1);
+      const slopeK = clamp(1 - Math.max(0, Math.abs(this.grade) - .15) * .9, .45, 1);
+      // Drive63 lane12: table +~18% vs Drive58 — burnYaw
+      // smoothing + blend settles ~15% under target, so this
+      // restores the measured donut rates (pickup ~58deg/s)
+      // with the reversal inertia kept.
+      const maxYaw = { pickup: 1.35, truck: 1.38, auto: 1.18, // Drive65 laneC truck 1.0->1.30 (42->54deg/s); Drive68 lane05 ->1.38: settled ~58deg/s, pickup parity, centre tighter (creep below)
+        scooter: 1.30, tractor: .68, cycle: 0,
+        sedan: 1.12, lorry: 1.18, bike: 1.42 }[this.id] * gripK * slopeK; // Drive69 lorry .94->1.18 donut parity (39.7deg/s) // Drive59 w07 rebase: Drive58 maps predated new ids (undefined = NaN yaw)
+      const yawTgt = Math.sign(this.steer)
+        * Math.pow(Math.abs(this.steer), .8) * maxYaw;
+      // Drive63 lane12: inertia lives in the TARGET state.
+      // The old per-substep pins (+.35 yaw / +.12 speed,vy at
+      // 120Hz) flipped donut yaw +58 -> -58deg/s with a 0.03s
+      // zero cross on counter-steer — no inertia,
+      // uncontrollable; a plain tau approach instead loses to
+      // tyre yaw damping (steady donut 23deg/s, creep drives
+      // off at 2.5kmh — measured). So burnYaw smooths toward
+      // the steer target at tau .30s (counter-steer reversal
+      // ~0.2s, steer-release spin-down with real heading
+      // carry), and yawRate/speed/vy blend hard to the
+      // authored targets as before.
+      this.burnYaw += (yawTgt - this.burnYaw)
+        * (1 - Math.exp(-dt / .30));
+      const kB = Math.min(1, dt * 24) * Math.min(1, b * 1.5);
+      this.yawRate += (this.burnYaw - this.yawRate) * kB;
+      // Donut creep lower (.36-.24|steer|): forward creep while
+      // rotating walks the pivot in a circle of radius
+      // creep/yaw — at .20m/s the pickup centre reached 3.73m.
+      // Drive66 lane05: .36->.24 base: walk 4.34->3.19m/10s.
+      // Drive68 lane05: .24->.17 base (-.11|steer|): front
+      // brakes HOLD it GTA-style, walk 2.51m/10s at .91kmh,
+      // donut orbit tighter. Slope term unchanged.
+      const creep = clamp((.17 - .11 * Math.abs(this.steer)) * gripK
+        - clamp(this.grade, -.6, .6) * 1.1, -.45, .55);
+      this.speed += (creep - this.speed) * kB;
+      // vy pivot from ACTUAL yawRate, not burnYaw: blend vs
+      // tyre damping settles yawRate ~15% under burnYaw, and
+      // the mismatch walked the donut centre to 3.71m.
+      this.vy += (-this.yawRate * s.axleF - this.vy) * kB;
+      // Drive59 w07: driven axle spins/smokes — sedan is FWD
+      // (driveF .85), so its FRONT tyres take the .96 slip and
+      // the held rears the .55, mirror of the rear-drive fleet.
+      const drv = (s.driveF ?? 0) > .5 ? [0, 1] : [2, 3];
+      const held = (s.driveF ?? 0) > .5 ? [2, 3] : [0, 1];
+      for (const i of drv) {
+        this.wheelLongSlip[i] = Math.max(this.wheelLongSlip[i], .96 * b);
+        this.wheelSlip[i] = Math.max(this.wheelSlip[i], .98 * b);
+      }
+      for (const i of held) {
+        this.wheelLongSlip[i] = Math.max(this.wheelLongSlip[i], .55 * b);
+        this.wheelSlip[i] = Math.max(this.wheelSlip[i], .60 * b);
+      }
+      this.alphaRearDeg = -Math.sign(this.yawRate) * 18 * b;
+      this.rearGripFactor = Math.min(this.rearGripFactor, 1 - .55 * b);
+      this.brakePedal = Math.max(this.brakePedal, .85 * b);
+    }
+    // Drive58 w04 S-release launch: stored wheel speed bites.
+    // Extra drive on top of normal 1st-gear pull, decaying over
+    // .9s; vy straightens so a donut release launches along the
+    // nose, rear slip stays high while it hooks up (marks/smoke
+    // trail the launch, then clean grip).
+    if (this.launchT > 0 && input.throttle > .5) {
+      const f = this.launchT / .9;
+      const launchK = clamp(isFinite(this.extDriveScale)
+        ? this.extDriveScale : 1, .1, 1); // Drive63 lane12
+      this.speed += { pickup: 2.6, truck: 2.85, auto: 2.0, // Drive65/66 1.6->2.45; Drive68 lane05 plain start faster again (gain .41s) -> 2.85 restores >=.42s launch margin
+        scooter: 2.4, tractor: 1.0, cycle: 0,
+        sedan: 2.4, lorry: 2.1, bike: 2.8 }[this.id] * f * launchK * dt; // Drive69 lorry launch 1.5->2.1 // Drive59 w07
+      this.vy *= Math.exp(-dt * 2.2);
+      // Drive63 lane12: launch slip on the DRIVEN axle (sedan
+      // FWD front, was rear-only so its launch painted/smoked
+      // the wrong tyres); boost itself scaled by the mud
+      // open-diff cap above via launchK (no S-release launch
+      // out of deep silt — it digs, honestly).
+      const drvL = (s.driveF ?? 0) > .5 ? [0, 1] : [2, 3];
+      for (const i of drvL) {
+        this.wheelLongSlip[i] = Math.max(this.wheelLongSlip[i], .85 * f);
+        this.wheelSlip[i] = Math.max(this.wheelSlip[i], .90 * f);
+      }
+    }
     this.heading += (this.yawRate + this.kickVel) * dt;
     const hMid = headingBefore + (this.yawRate + this.kickVel) * dt / 2;
     this.kickVel *= Math.exp(-dt / .65); // Drive22 yaw shove integral
@@ -5185,7 +5721,13 @@ export class Vehicle {
       lean = this.leanState;
     }
     this.steerPrev = this.steer;
-    const kmh = Math.abs(this.speed) * 3.6;
+    // Drive67 lane08 speedometer honesty: ground speed, not the
+    // longitudinal component. In a 30deg drift the old readout
+    // under-read true velocity by 15% (indicated 140 = travelling
+    // 162) while chase FOV/pullback already keyed on velMag — the
+    // number disagreed with the feel exactly when sliding. Straight
+    // line (vy~0) is bit-identical, so accel/top-speed traces hold.
+    const kmh = Math.hypot(this.speed, this.vy) * 3.6;
     return {
       yawDeg: (this.yawRate + this.kickVel) * 180 / Math.PI,
       kmh, latG: fyBody / 9.81, lean,
@@ -5201,6 +5743,10 @@ export class Vehicle {
       kickDeg: this.kickDelta * 180 / Math.PI,
       alignDeg: this.alignDelta * 180 / Math.PI,
       escScrub,
+      burnout: this.burnout, limiter: this.limiterOn, // Drive69 lane09
+      wheelSpin: this.burnout * { pickup: 13, truck: 13, auto: 11, // Drive65 laneC truck 10->13m/s surface speed (marks/smoke/wheel visual read it)
+        scooter: 12, tractor: 7, cycle: 0,
+        sedan: 12, lorry: 11.5, bike: 14 }[this.id], // Drive59 w07; Drive69 lorry spin 9->11.5
     };
   }
 }

@@ -9,12 +9,13 @@ import {
   ambienceExposure, brakeLockTerm, brakeRenderGain, brakeVoiceParams,
   engineLoad, engineRenderMix,
   handbrakeTerm, HORN_BACK_PEAK_CAP, hornBackVol, HORN_HOLD_CAP_S,
+  impactPlan, scrapeFilterHz,
   hornTonePlan, landingPlan,
   launchChirp, LOCK_SLIP, parcelThudPlan, reverseWhine,
   shiftClunkPlan, skidAudibleLevel, skidToneRenderMix,
   skidVoiceParams, SKID_GATE,
   splashEntryPlan, stallEventPlan, stallVoiceScale, suspCreakPlan,
-  suspTrigger,
+  suspTrigger, tyreLevelAt, windLevelAt,
   SUSP_CREAK_ONSET, wetVoiceParams,
 } from './audio.ts';
 
@@ -128,6 +129,25 @@ ok('gate: over-range/NaN safe',
     ambienceExposure(null, 0, 0) === 1
     && near(ambienceExposure('tractor', 0, 0), 0.75)
     && ambienceExposure('cycle', 32, 0) > 0.5);
+  // Drive67 lane14: riding keeps onFoot=true in main, so gallop
+  // speed must duck ambience (was full 1) while walk/run is exact.
+  ok('exposure: on-foot walk/run exact 1, gallop ducks, floored',
+    ambienceExposure(null, 6, 0) === 1
+    && ambienceExposure(null, 15, 0) === 1
+    && near(ambienceExposure(null, 57, 0), 0.44)
+    && ambienceExposure(null, -57, 0)
+      === ambienceExposure(null, 57, 0)
+    && ambienceExposure(null, 200, 0) === 0.3
+    && ambienceExposure(null, NaN, 0) === 1);
+  // On-foot wind law (update() null branch): walk near-silent,
+  // gallop audible, monotonic.
+  ok('wind on foot: walk ~silent, gallop speaks',
+    windLevelAt(6, true) < 0.005
+    && windLevelAt(57, true) > 0.06
+    && windLevelAt(57, true) > windLevelAt(25, true)
+    && windLevelAt(25, true) > windLevelAt(6, true),
+    `6:${windLevelAt(6, true).toFixed(3)} `
+    + `57:${windLevelAt(57, true).toFixed(3)}`);
   ok('exposure: load+speed mask (tractor work < pickup coast < foot)',
     ambienceExposure('tractor', 30, 1) < ambienceExposure('pickup', 50, 0) + 0.01
     && near(ambienceExposure('pickup', 100, 0.5), 0.1)
@@ -471,6 +491,66 @@ ok('gate: over-range/NaN safe',
     && engineRenderMix('cycle').fund === 1
     && engineRenderMix(null).peak === 0
     && engineRenderMix(null).fund === 0);
+}
+
+// Drive63 lane08: wind/tyre gains saturated at 160kmh with
+// shrinking steps (wind +.050/+.020, tyre +.023/+.011 per 40kmh
+// across 100/140/180). Village (<90) bit-identical, highway tail
+// keeps each 40kmh step audible, soft-capped.
+{
+  const kmh = [60, 100, 140, 180];
+  const wind = kmh.map(k => windLevelAt(k));
+  const tyre = kmh.map(tyreLevelAt);
+  const steps = (a: number[]) => a.slice(1).map((v, i) => v - a[i]);
+  ok('Drive63 wind steps >=.04 per 40kmh to 180',
+    steps(wind).every(d => d >= .04), wind.map(v => v.toFixed(3)).join('/'));
+  ok('Drive63 tyre steps >=.03 per 40kmh to 180',
+    steps(tyre).every(d => d >= .03), tyre.map(v => v.toFixed(3)).join('/'));
+  ok('Drive63 village audio bit-identical @60kmh + cycle x1.3',
+    Math.abs(wind[0] - .0607) < .0005 && Math.abs(tyre[0] - .0544) < .0005
+    && near(windLevelAt(60, true), wind[0] * 1.3));
+  ok('Drive63 audio tails capped + NaN-safe',
+    windLevelAt(400) <= .27 && tyreLevelAt(400) <= .185
+    && windLevelAt(NaN) === 0 && tyreLevelAt(-5) === 0);
+}
+// --- Drive68 lane13 indoor/dialogue ambience ---
+{
+  ok('lane13 ambience: indoor muffles to .35, dialogue ducks',
+    near(ambienceExposure(null, 0, 0, 1), .35)
+    && near(ambienceExposure(null, 0, 0, 0, .45), .45)
+    && ambienceExposure('pickup', 0, 0, 1)
+      < ambienceExposure('pickup', 0, 0) * .4
+    && near(ambienceExposure(null, 0, 0), 1));
+  ok('lane13 ambience: indoor/duck NaN-safe, outdoor anchors kept',
+    near(ambienceExposure(null, 0, 0, NaN, NaN), 1)
+    && near(ambienceExposure('tractor', 0, 0), .75));
+}
+
+// --- Drive70 lane15 impact material state->sound mapping ---
+{
+  const m = impactPlan('metal', 0.8), b = impactPlan('body', 0.8),
+    w = impactPlan('masonry', 0.8), wd = impactPlan('wood', 0.8);
+  ok('lane15 metal = legacy crash numbers exact',
+    near(m.thudHz, 150) && near(m.thudGain, 0.69)
+    && near(m.crunchHz, 2180) && near(m.crunchGain, 0.52)
+    && near(m.ringGain, 0.028) && near(m.duck, 0.83));
+  ok('lane15 body/masonry/wood never ring like sheet metal',
+    b.ringGain === 0 && w.ringGain === 0 && wd.ringGain === 0
+    && impactPlan('body', 1).ringGain === 0);
+  ok('lane15 material identity: body softest/dullest, wood hollow knock, masonry deep',
+    b.crunchGain < wd.crunchGain && wd.crunchGain < w.crunchGain
+    && b.crunchHz < w.crunchHz && wd.thudHz > m.thudHz
+    && w.thudEndHz < m.thudEndHz && b.thudHz < m.thudHz);
+  ok('lane15 impact monotonic in strength, NaN/over-range safe',
+    impactPlan('body', 0.2).thudGain < b.thudGain
+    && near(impactPlan('metal', NaN).thudGain, 0.25)
+    && near(impactPlan('metal', 5).thudGain, 0.8)
+    && impactPlan('metal', 0.3).ringGain === 0);
+  ok('lane15 scrape timbre: masonry grit below metal band, legacy metal exact',
+    scrapeFilterHz('masonry', 1) < scrapeFilterHz('metal', 1)
+    && scrapeFilterHz('metal', 0) === 1500
+    && scrapeFilterHz('metal', 1) === 2900
+    && scrapeFilterHz('wood', NaN) === 1000);
 }
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');

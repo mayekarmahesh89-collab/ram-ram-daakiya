@@ -77,13 +77,26 @@ export interface WaterOut {
  *  how much of the open-diff cap the driveline defeats (lock pedal /
  *  LSD); cycle/scooter drive one wheel, so no diff to limit. */
 export const WADE: Record<VehicleId, { clearance: number; intake: number;
-  width: number; tyreW: number; fill: number; diffLock: number }> = {
+  width: number; tyreW: number; fill: number; diffLock: number;
+  suckK?: number }> = {
   cycle:   { clearance: .28, intake: .30, width: .35, tyreW: .06, fill: .05, diffLock: 1 },
   scooter: { clearance: .12, intake: .35, width: .48, tyreW: .10, fill: .12, diffLock: 1 },
   auto:    { clearance: .15, intake: .45, width: 1.30, tyreW: .14, fill: .15, diffLock: .25 },
   pickup:  { clearance: .24, intake: .65, width: 1.90, tyreW: .26, fill: .32, diffLock: .30 },
   tractor: { clearance: .40, intake: .95, width: 1.95, tyreW: .34, fill: .16, diffLock: .80 },
-  truck:   { clearance: .28, intake: .80, width: 2.15, tyreW: .28, fill: .30, diffLock: .55 },
+  // Drive59 w02 suckK: 5.2t loaded truck on .28m tyres has the
+  // highest ground pressure in the fleet (pressK clamps at 1.6),
+  // yet suction massK=900/5200 gave it the LOWEST extraction
+  // resistance — invisible while its road drive was 1.45 m/s2,
+  // but the Drive59 torque pass (2.55) then walked it out of
+  // canal silt in 3.75s (pickup 8.8s) and through johad clay
+  // moving (tractor bogs). Silt/clay now price the weight:
+  // canal stays harsh-eventual via the Drive58 claw, johad
+  // stays bogged, ford (mud .03, suction ~0) unchanged.
+  truck:   { clearance: .28, intake: .80, width: 2.15, tyreW: .28, fill: .30, diffLock: .55, suckK: 2.1 },
+  sedan:   { clearance: .16, intake: .55, width: 1.85, tyreW: .20, fill: .45, diffLock: .10 }, // FWD open diff, low intake
+  lorry:   { clearance: .22, intake: .70, width: 1.70, tyreW: .22, fill: .34, diffLock: .55 }, // Drive69 lane04: mini-truck LSD — open-diff .30 could not reverse out of canal centre at full S (fwd escaped 9.5s, rev stuck); truck .55/tractor .80 precedent, johad clay still bogs
+  bike:    { clearance: .18, intake: .45, width: .45, tyreW: .11, fill: .08, diffLock: 1 },
 };
 const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(b, isFinite(v) ? v : 0));
@@ -103,6 +116,26 @@ export class WaterModel {
   // at crawl, suction returned to full, and pickup/tractor/truck
   // sat immobile facing the bank (Drive36 QUEUE pin).
   private sealBroken = 0;
+  // Drive58 w06 harsh eventual torque: sustained full forward
+  // throttle at a standstill in silt (heavy classes only, via
+  // siltK) slowly claws a rut and breaks the seal without
+  // rocking. Before: truck straight at the bank was stuck at
+  // 70 s (probe), only the diagonal extracted it.
+  // Drive66 lane07: the claw was a binary cliff — drive>.85
+  // only, >9 s dead time, then grip x5 / drive x4.55 and a
+  // 5.5 m/s2 launch sustaining 22 km/h in .65 m of water
+  // (uniform-cell probe), while thr .85 in .20 m of water over
+  // silt moved 0.4 m in 40 s. Torque must be an envelope, not
+  // a switch: the rut now builds graded by excess throttle
+  // above .45 after 3 s sustained (rocking legs flip before
+  // that, so rocking alone still extracts nobody), full in
+  // ~8 s at full race / ~18 s at thr .7, and its grip/drive
+  // multipliers are capped near x2.5 total and wash out with
+  // speed (clawK) so breakaway torque cannot become road
+  // speed in the channel. Gentle throttle (<.55), reverse,
+  // clay and light drowned classes (siltK=0) are unchanged;
+  // lifting off lets the rut slump (tau ~5 s).
+  private harshT = 0; private claw = 0; private clawSign = 0;
   readonly id: VehicleId; readonly clearance: number;
   constructor(id: VehicleId, clearance = WADE[id].clearance) {
     this.id = id; this.clearance = clearance;
@@ -119,7 +152,8 @@ export class WaterModel {
     else for (let i = 0; i < 4; i++) this.sink[i] = t;
   }
   reset() { this.sink = [0, 0, 0, 0]; this.flood = 0; this.driveSign = 0;
-    this.sealBroken = 0; this.rockSuppress = 0; this.rockCool = 0; }
+    this.sealBroken = 0; this.rockSuppress = 0; this.rockCool = 0;
+    this.harshT = 0; this.claw = 0; this.clawSign = 0; }
 
   step(dtIn: number, inp: WaterInput): WaterOut {
     const dt = clamp(dtIn, 0, .05), s = SPECS[this.id], w = WADE[this.id];
@@ -180,27 +214,139 @@ export class WaterModel {
     const heavyK = clamp((1.05 - massK) / .55, 0, 1);
     const siltK = mud.map(m =>
       smooth01(.05, .09, m) * smooth01(.20, .14, m) * heavyK);
+    // Harsh-torque claw (see field note). Drive68 lane07:
+    // reverse gear is the lowest gear in the box — sustained
+    // reverse torque must also excavate its rut and back the
+    // gaadi out the way it came in. Before, claw was forward-
+    // only and claw slumped under reverse (drive < .4), so a
+    // truck at canal centre reversed 0.4 m in 30 s at ANY
+    // throttle (more throttle dug it deeper: -.5 -> .66 m,
+    // -1 -> .49 m) and pickup/tractor could not reverse out
+    // even with zero dwell. Reverse builds the same rut at
+    // 55% rate (weight transfers off the driven rear climbing
+    // backwards, steering axle leads), so reverse-out is
+    // eventual and slower than forward torque, never free:
+    // gentle reverse, clay (siltK=0) and light classes stay
+    // stuck. Direction must persist: a sign flip resets the
+    // harsh timer, so rocking legs (.8 s) never build claw —
+    // rocking alone still extracts nobody.
+    const siltMean = mean(siltK);
+    // Drive67 lane07 rolling seal-break: the silt seal (grip
+    // bite + suction relief) only broke on a rocking sign-flip
+    // or the harsh claw, so a rolling canal traverse that
+    // churned silt at speed arrived at the far bank with the
+    // seal intact and rolled back, while a slow entry crossed
+    // only because the cruise driver braked downhill then
+    // throttled — an accidental "rock" at crawl (pickup canal
+    // entry 5 crossed with gripScale 1.80, entry 10-18 stopped
+    // with rollback to -4.2 km/h at gripScale 1.00, entry 22+
+    // punched through on momentum; truck 10/12 likewise).
+    // Tyres rolling through silt at wading speed churn the
+    // seal open just as rocking does: build sealBroken while
+    // rolling >0.9 m/s in silt (heavy classes only, via
+    // siltK; ford gravel / johad clay / light classes have
+    // siltK=0 and are bit-identical). Crawl-speed creep from
+    // a dwell/crawl (<1.2 m/s) breaks nothing, so gentle throttle
+    // from a stop still bogs and rocking/claw remain the
+    // stopped escapes; seal decay in a stopped dwell is
+    // unchanged above. Rolling churn caps at .65 — a full
+    // break still takes rocking/claw — which measured
+    // monotonic (pickup/truck cruise entries 5-30 all cross,
+    // tractor 8-30 cross with 3/5 still stopping) without
+    // making the
+    // canal ford-easy (pickup 15: 4.3 s vs ford 3.3 s).
+    if (siltMean > .3 && Math.abs(vx) > 1.2
+        && this.sealBroken < .65)
+      this.sealBroken = clamp(this.sealBroken
+        + dt * .8 * siltMean
+          * clamp((Math.abs(vx) - 1.2) / 1.6, 0, 1), 0, .65);
+    // Rut excavation is a standstill/crawl act: rolling
+    // traverses (johad clay edge, canal momentum) must not
+    // build claw/seal state they never dug.
+    const clawDir = Math.abs(drive) > .25 ? Math.sign(drive) : 0;
+    if (clawDir !== 0 && clawDir !== this.clawSign) {
+      this.clawSign = clawDir; this.harshT = 0;
+    }
+    if (siltMean > .3 && Math.abs(drive) > .55 && Math.abs(vx) < .7) {
+      this.harshT += dt;
+      if (this.harshT > 3)
+        this.claw = clamp(this.claw
+          + dt * (Math.abs(drive) - .45) / 4.5 * siltMean
+            * (drive < 0 ? .55 : 1), 0, 1);
+    } else {
+      this.harshT = Math.max(0, this.harshT - dt * 2);
+      if (Math.abs(drive) < .4) this.claw *= Math.exp(-dt / 5);
+    }
+    if (this.claw > this.sealBroken) this.sealBroken = this.claw;
+    // Drive66 lane07: rut bite is a crawl phenomenon — once the
+    // gaadi is rolling the rut is behind it, so the claw's
+    // grip/drive/suction terms wash out 1.2->3.7 m/s instead of
+    // sustaining channel speed. State (seal, sink relief) keeps
+    // the full claw; only the force multipliers fade.
+    // Drive68 lane07: wash tightened 3.7 -> 2.7 m/s; at the old
+    // rate claw still added +52% drive at 9.3 km/h in .65 m.
+    const clawK = this.claw
+      * clamp(1 - Math.max(0, Math.abs(vx) - 1.2) / 1.5, 0, 1);
     for (let i = 0; i < 4; i++) {
       if (sinkMax[i] <= .002) { this.sink[i] *= Math.exp(-dt * 2); continue; }
       const head = 1 - this.sink[i] / sinkMax[i];
-      // Digging is cubic in THIS tyre's slip: the spinning driven
-      // wheel excavates its own hole; its firm partner does not.
-      // Drive36 w02: excavation saturates past ~120% slip (was
-      // slip^3 to 8x at slip 2, re-digging ~6.8cm per rock
-      // half-cycle vs ~4.4cm relief) and silt digs slower than
-      // clay, so rocking relief can finally get ahead in silt.
-      const dig = .13 * Math.min(slip[i], 1.2) ** 3
+      // Digging is in THIS tyre's excess slip: the spinning
+      // driven wheel excavates its own hole; its firm partner
+      // does not. Drive36 w02: excavation saturates past ~120%
+      // slip and silt digs slower than clay, so rocking relief
+      // can finally get ahead in silt.
+      // Drive66 lane07: slip here is |fx|/cap (utilisation), so
+      // slip^3 dug even at honest working utilisation (~.4,
+      // feathered escape) and dug at full rate while actually
+      // creeping forward — the escape excavated its own trap
+      // and more throttle was often worse than less (pickup
+      // .35 m cell: thr .3 travelled 2.4 m, thr .5 only .7 m).
+      // Dig now starts past peak-grip utilisation (.35);
+      // full-spin dig rate is unchanged (.30*.65^2 ~= .13).
+      // Narrow tyres cut in at lower utilisation and excavate
+      // faster; wide heavy tyres bridge (cycle canal crawl
+      // must still bog: its 6 cm tyre digs from slip .14).
+      // Silt-band only (band without the heavy gate): ford
+      // gravel and johad clay dig bit-identically to before —
+      // clay traverse equilibrium is knife-edge calibrated
+      // (water-escape johad-moving) and is not this lane's fix.
+      const digBand = smooth01(.05, .09, mud[i])
+        * smooth01(.20, .14, mud[i]);
+      const digThr = .35 * clamp(w.tyreW / .16, .4, 1);
+      const digNew = .30 * Math.max(0, Math.min(slip[i], 1.2) - digThr) ** 2
+        * (1 - .85 * siltK[i]) * Math.abs(drive) * mudK[i]
+        * clamp(massK, .5, 1.4) * head
+        * clamp(1.15 - Math.abs(vx) / 1.4, .3, 1)
+        * clamp(.16 / w.tyreW, .8, 2);
+      const digOld = .13 * Math.min(slip[i], 1.2) ** 3
         * (1 - .85 * siltK[i]) * Math.abs(drive) * mudK[i]
         * clamp(massK, .5, 1.4) * head;
+      const dig = digOld + digBand * (digNew - digOld);
       // Pressure creep in deep mud at crawl (canal silt/johad clay,
       // not ford gravel): even rolling slowly, weight sinks it.
       const creep = .011 * (1 - .7 * siltK[i]) * pressK[i] * mudK[i] * smooth01(.06, .12, mud[i])
         * clamp(1 - Math.abs(vx) / 2, 0, 1)
-        * (this.rockSuppress > 0 ? 0 : 1) * head;
+        * (this.rockSuppress > 0 ? 0 : 1) * head
+        // Drive66 lane07: claw rut walls carry the tyre, so
+        // creep stops fighting claw sink-relief. Before, the
+        // two equilibrated at ~1.5 cm sinkage — above stall.ts
+        // 1 mm restart tolerance — so a pickup stalled by
+        // sinkage at canal depth could never crank again on
+        // sustained torque, however long it held full race.
+        * (1 - .98 * this.claw * siltK[i]);
       // Stopped dwell: parked weight squeezes water out, suction
       // sets. Only when truly stopped, not while trying to drive.
+      // Drive66 lane07: heavy classes in silt dwelt at pressK-
+      // clamped 1.6 x .045 = 7 cm/s — a truck stopping 3 s in
+      // the canal sank 14.6 cm, drowned its .80 intake at .65
+      // depth and stalled before torque was ever asked. Wide
+      // heavy tyres bridge silt (the siltK classes), so their
+      // consolidation is ~half; ford gravel, johad clay and
+      // light classes (siltK=0) are bit-identical, and a long
+      // dwell still sinks to the cap and genuinely sticks.
       const dwell = Math.abs(vx) < .25 && Math.abs(drive) < .15
-        ? .045 * pressK[i] * Math.sqrt(mudK[i]) * head : 0;
+        ? .045 * pressK[i] * Math.sqrt(mudK[i]) * head
+          * (1 - .55 * siltK[i]) : 0;
       this.sink[i] += (dig + creep + dwell) * dt;
       if (rocking) this.sink[i] *= .74 - .25 * siltK[i]; // silt-heavy rocking frees more
       // Steering wiggle breaks front suction sideways (rear gets
@@ -211,6 +357,10 @@ export class WaterModel {
         this.sink[i] *= Math.exp(-dt * .55 * (i < 2 ? 1 : .5));
       if (Math.abs(vx) > .45 && slip[i] < .38)
         this.sink[i] *= Math.exp(-dt * .5);
+      // Claw rut: sustained harsh torque excavates a climbable
+      // rut wall, sinkage eases only while claw is built.
+      if (this.claw > 0)
+        this.sink[i] *= Math.exp(-dt * .5 * this.claw * siltK[i]);
       this.sink[i] = clamp(this.sink[i], 0, sinkMax[i]);
     }
     this.steerPrev = steer;
@@ -260,10 +410,31 @@ export class WaterModel {
     // (rKin = vx/wb*tan(delta) = 0 at vx=0). Bite is siltK +
     // seal gated: ford/clay/light classes bit-identical, and
     // gentle throttle from a dwell (seal intact) still bogs.
+    // Drive68 lane07: seal bite is a breakaway phenomenon.
+    // Unwashed, sealBroken=1 gave grip x1.8 / drive x1.35 at
+    // any speed forever, so a pickup that clawed out of a
+    // stall then sustained 11.8 km/h in .65 m of water —
+    // FASTER than its 7.4 km/h in .40 m (deeper = faster,
+    // dragAccel -3.1 m/s2 out-muscled by multipliers).
+    // Bite washes out .8 -> 2.3 m/s like clawK; seal STATE
+    // (suction break, bogK fade) is untouched, crawl-speed
+    // extraction keeps full bite.
+    const sealK = this.sealBroken
+      * clamp(1 - Math.max(0, Math.abs(vx) - .8) / 1.5, 0, 1);
+    // Drive70 lane07 bank straddle: seal/claw bite is a
+    // vehicle-level rut, but it was priced per-tyre by siltK[i]
+    // — nose-in reverse-out puts the DRIVEN rear on firm bank
+    // (mud 0, siltK 0, gripScale exactly 1) while the front
+    // sits in silt, so the axle that must climb got no rut
+    // bite at all. Bite factor floors at the vehicle silt
+    // fraction siltMean; uniform cells (all siltK equal) and
+    // ford/clay/light (siltMean ~0) are bit-identical, shear
+    // collapse above stays per-tyre.
     const gripScale = this.sink.map((v, i) => clamp(
       (1 - .72 * smooth01(.02, this.clearance, v)
         * clamp(mud[i] / .12, 0, 1) * (1 - .80 * siltK[i]))
-      * (1 + .80 * siltK[i] * this.sealBroken), .18, 1.75));
+      * (1 + .80 * Math.max(siltK[i], siltMean) * sealK)
+      * (1 + 1.15 * Math.max(siltK[i], siltMean) * clawK), .18, 2.6));
 
     // --- Open-diff driven-axle cap ----------------------------------
     // All classes drive the rear pair (cycle/scooter: one wheel,
@@ -279,8 +450,38 @@ export class WaterModel {
     // vehicles still limits force). Truck 1st-gear demand at
     // part throttle was under bank grade alone; without this it
     // crept the final shoulder for ~25s. Dry/clay/ford: x1.
+    // Drive59 w02 truck bog factor: the 5.2t truck's patches shear
+    // silt/clay instead of gripping it (highest ground pressure,
+    // narrow tyres), so pre-claw drive demand is halved in silt
+    // and deep clay — its new road torque (gearAccel 2.55) must
+    // not walk it out in 4s or through johad moving. The claw
+    // term below still multiplies past 1 once sustained harsh
+    // torque has excavated the rut (bogK fades with claw, and
+    // mostly with a rocking-broken seal so the taught diagonal
+    // switchback still works), so canal escape stays
+    // harsh-eventual, diagonal-first.
+    // Drive66 lane07: bogK was mud-presence only, so a fresh
+    // truck with 2 cm sinkage in ankle-deep water over silt
+    // already lost 62% of drive — no torque envelope at all
+    // until the claw cliff. Shear failure is a sinkage state:
+    // fade bogK in as effective sinkage eats clearance, so
+    // entry momentum / shallow silt torques through and only
+    // a genuinely sunk truck shears. Deep-sink value unchanged.
+    // Drive66 integrator: lane07 sinkage fade kept, but restore
+    // laneD's water gate on the silt term — without it dry
+    // flooded-paddy mud (waterDepth 0, sink 9cm) bogged the
+    // truck again at thr .3 (drive65SuspensionCanal FAIL).
+    // Wet canal (dMean>=.15) is bit-identical to lane07.
+    const bogK = this.id === 'truck'
+      ? clamp(1 - .62 * Math.max(siltMean * smooth01(.03, .15, dMean),
+          smooth01(.16, .24, mean(mud)))
+          * smooth01(.04, .30, sinkEff / this.clearance)
+          * (1 - Math.max(this.claw, .45 * this.sealBroken)), .38, 1)
+      : 1;
     const driveScale = clamp(w.diffLock + (1 - w.diffLock) * openK, 0, 1)
-      * (1 + .35 * mean(siltK) * this.sealBroken);
+      * bogK
+      * (1 + .35 * mean(siltK) * sealK
+        + 1.15 * mean(siltK) * clawK);
 
     // --- Hydrodynamic drag ------------------------------------------
     const bowRise = .15 * (1 - Math.exp(-((vx / 4.2) ** 2)))
@@ -308,15 +509,29 @@ export class WaterModel {
     // dwell still bogs and skill is still required; clay suction
     // never breaks (johad stays tow-only); ford unchanged.
     const suctionTyre = this.sink.map((v, i) => {
-      const breakK = 1 - .70 * siltK[i] * Math.max(
+      const breakK = Math.max(.03, 1 - .70 * siltK[i] * Math.max(
         this.sealBroken,
         clamp(this.rockSuppress / 1.2, 0, 1),
-        smooth01(.10, .50, Math.abs(vx)));
+        smooth01(.10, .50, Math.abs(vx)))
+        - .25 * siltK[i] * clawK);
+      // Drive66 lane07 progressive mud drag: suction was linear
+      // in sinkage, so the first centimetres cost as much per
+      // cm as belly-deep. Extraction resistance is superlinear
+      // (seal area + displaced mud): normalised at 15 cm, shallow
+      // sinkage is cheaper to break away from; at/above 15 cm
+      // the linear price plus the belly term already make deep
+      // sinkage disproportionately dear — stuck stays stuck.
+      // Silt-band heavy classes only (siltK): light narrow
+      // tyres and clay/ford keep the linear price exactly
+      // (cycle canal crawl, ford-stop scooter and johad-moving
+      // pins are suction-priced to the centimetre).
+      const prog = 1 + siltK[i]
+        * (clamp((v / .15) ** .3, .55, 1) - 1);
       return clamp(
-        ((13 * v * (.35 + .65 * Math.min(mudK[i], 1.4))
+        ((13 * v * prog * (.35 + .65 * Math.min(mudK[i], 1.4))
           + 1.15 * bellyTyre[i] * clamp(mud[i] / .1, 0, 1.6)) * massK
         + 1.6 * mud[i] * massK * smooth01(.02, .12, mud[i]))
-        * breakK, 0, 4.5);
+        * (w.suckK ?? 1) * breakK, 0, 4.5);
     });
     const suckMag = clamp(mean(suctionTyre), 0, 2.8);
     const resistDir = Math.abs(vx) > .08 ? Math.sign(vx)
