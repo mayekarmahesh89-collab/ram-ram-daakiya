@@ -112,3 +112,11 @@ Audio is synthesised in code (no samples); type is the player's system font
 project, all rights reserved unless a separate licence is stated — the
 third-party licences above cover only the works they name, and no
 endorsement by any licensor is implied.
+
+- Truck (`truck.glb`, replaced 2026-12-23) and Pickup (`pickup.glb`, replaced
+  2026-12-23): "Indian Decorated Truck" and "Rusty Old Pickup Truck" from
+  Mint (https://mint.gg/free-3d-models/indian-decorated-truck ,
+  https://mint.gg/free-3d-models/rusty-old-pickup-truck), CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/), no attribution
+  required. Modified: weathered/rusted/faded textures, wheels cut into
+  separate wheel_FL/FR/RL/RR nodes, rescaled to game size, re-axed nose -Z.

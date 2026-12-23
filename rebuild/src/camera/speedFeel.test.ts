@@ -12,12 +12,12 @@ const ok = (n: string, c: boolean, x = '') => {
 // Accel surge: launch vs cruise vs brake at the SAME speed differ.
 ok('accel FOV kick launch/cruise/brake separate, bounded, NaN-safe',
   accelFovKick(3) > 3 && accelFovKick(0) === 0
-    && accelFovKick(-6) < -2 && accelFovKick(99) <= 3.3
-    && accelFovKick(-99) >= -2.2 && accelFovKick(NaN) === 0,
+    && accelFovKick(-6) < -2 && accelFovKick(99) <= 4.3 // Drive72 lane09 surge cap 3.3->4.3
+    && accelFovKick(-99) >= -2.6 && accelFovKick(NaN) === 0,
   [3, 1, 0, -3, -6].map(a => accelFovKick(a).toFixed(2)).join('/'));
 ok('accel dist kick lag on launch, push-in on brake, bounded',
   accelDistKick(3) > .5 && accelDistKick(0) === 0
-    && accelDistKick(-6) < -.7 && accelDistKick(99) <= .63
+    && accelDistKick(-6) < -.7 && accelDistKick(99) <= .84 // Drive72 lane09
     && accelDistKick(NaN) === 0);
 
 // Rendered chase FOV at fixed 80km/h: accelerating frames wider

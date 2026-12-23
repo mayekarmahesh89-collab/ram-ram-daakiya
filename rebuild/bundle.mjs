@@ -230,7 +230,25 @@ const guard = `<script>window.__PANEL_BUNDLE__=true;(()=>{`
   + `throw new Error('zero-fetch panel bundle: blocked '+k+' '+u);}};`
   + `if(navigator.sendBeacon)navigator.sendBeacon=()=>{`
   + `throw new Error('zero-fetch panel bundle: blocked sendBeacon');};})();</script>`;
-const inject = guard + `<script>window.__GLB_B64=${JSON.stringify(glbs)};</script>`;
+// Drive72 lane11: GLB payload as a JSON DATA BLOCK, not JS. Lane15
+// deferred execution past DOMContentLoaded but kept ~4.4MB of base64
+// string literals inside the starter script, so the JS parser still
+// scanned all of it before DCL (cold Node vm compile of the Drive70
+// payloads: lane15 wrapper 163-203ms vs 133-143ms with the payload
+// out of JS; old sync GLB script alone ~18ms compile + exec, game
+// init execution on top was the audit-timeout mechanism). Browsers
+// do not JS-parse <script type="application/json"> data blocks; the
+// starter JSON.parse()s it inside start() after DCL + paint (30-63ms
+// here, behind the loading card), assigns window.__GLB_B64 (the
+// assets.ts contract, unchanged) and removes the node so the 4.4MB
+// DOM text is freed. Base64 + filenames cannot contain </script or
+// <!--; assert anyway so a future payload shape fails the bundle
+// instead of breaking out of the data block.
+const glbJson = JSON.stringify(glbs);
+if (/<\/script|<!--/i.test(glbJson))
+  fail('GLB JSON payload contains a script-breakout sequence — refusing to inline as a data block');
+const inject = guard
+  + `<script type="application/json" id="__GLB_JSON__">${glbJson}</script>`;
 // Drive45 w12: Vite hoists the module tag into <head>. Replacing it in
 // place put the inline module in <head> too; a panel host that executes
 // inline scripts non-deferred then ran it before <body> existed and boot
@@ -248,20 +266,64 @@ if (!/<\/body>/.test(html))
 // Drive46 w03: classic-script emission (see header). Strict IIFE keeps
 // module scope/strict mode and undefined top-level `this`; the marker
 // comment lets tooling/coordinator grep the game script unambiguously.
+//
+// Drive71 lane15 init yield: the classic script used to run the whole
+// ~5.9MB bundle synchronously at parse time — GLB base64 assignment,
+// JS parse, then main.ts top-level world build — so DOMContentLoaded
+// could not fire until init finished and the panel audit (15s DCL
+// timeout) timed out on slow CPUs. Now the inline script only
+// registers a starter: GLB payload parse + game IIFE sit inside
+// start() (Drive72 lane11: payload itself is a JSON data block,
+// see inject above), which
+// runs after DOMContentLoaded plus a paint yield (double rAF, 120ms
+// timeout race so a hidden/throttled tab still boots). DCL therefore
+// fires as soon as the HTML parses; the static loading card paints
+// before init blocks the main thread. Semantics preserved: classic
+// script, strict IIFE, undefined `this`, guard still first, GLB map
+// still assigned before game code reads it, start runs exactly once
+// (readyState branch covers hosts that inject after DCL already
+// fired — a listener added then would never run).
 const classicJs = `(function(){'use strict';/*__GAME_CLASSIC_IIFE__*/\n${js}\n}).call(undefined);`;
-try { new Script(classicJs); } // parse-only; never executed here
+const deferredJs = `(function(){var started=false;`
+  + `function start(){if(started)return;started=true;`
+  + `var el=document.getElementById('__GLB_JSON__');`
+  + `if(!el)throw new Error('panel bundle: GLB payload block missing — rebuild with bundle.mjs (zero-fetch)');`
+  + `window.__GLB_B64=JSON.parse(el.textContent);el.remove();${classicJs}}`
+  + `function schedule(){var fired=false;`
+  + `function go(){if(fired)return;fired=true;setTimeout(start,0);}`
+  + `if(window.requestAnimationFrame){`
+  + `requestAnimationFrame(function(){requestAnimationFrame(go);});`
+  + `setTimeout(go,120);}else go();}`
+  + `if(document.readyState==='loading')`
+  + `addEventListener('DOMContentLoaded',schedule,{once:true});`
+  + `else schedule();})();`;
+try { new Script(deferredJs); } // parse-only; never executed here
 catch (e) {
   fail(`game JS does not parse as a classic script (${e.message}) — it likely gained import/export/import.meta/top-level await; the panel refuses type="module", so fix the chunk (single-file IIFE) instead of re-adding the attribute`);
 }
 html = html.replace(/<\/body>/, () => inject
-  + `<script>${classicJs.replace(/<\/script>/g, '<\\/script>')}</script></body>`);
+  + `<script>${deferredJs.replace(/<\/script>/g, '<\\/script>')}</script></body>`);
 if (/type\s*=\s*["']module["']/i.test(html))
   fail('bundled output still contains type="module" — panel platform refuses module scripts, bundle would not install verbatim');
 const modAt = html.indexOf('/*__GAME_CLASSIC_IIFE__*/');
 if (!(modAt > html.indexOf('id="loading"') && modAt < html.indexOf('</body>')))
   fail('bundle classic script not positioned after body markup / before </body> — boot would race DOM parsing');
-if (!(html.indexOf('__PANEL_BUNDLE__') < html.indexOf('__GLB_B64') && html.indexOf('__GLB_B64') < modAt))
-  fail('injection order broken: zero-fetch guard and GLB map must precede the game script');
+if (!(html.indexOf('__PANEL_BUNDLE__') < html.indexOf('id="__GLB_JSON__"')
+    && html.indexOf('id="__GLB_JSON__"') < modAt
+    && html.indexOf('__GLB_B64') < modAt))
+  fail('injection order broken: zero-fetch guard and GLB payload must precede the game script');
+// Drive72 lane11: payload must stay OUT of the JS (data block) — a
+// regression to an inline __GLB_B64={...} literal re-adds ~4.4MB to
+// the pre-DOMContentLoaded JS parse.
+if ((html.match(/id="__GLB_JSON__"/g) ?? []).length !== 1
+    || /__GLB_B64\s*=\s*\{/.test(html)
+    || !html.includes("window.__GLB_B64=JSON.parse(el.textContent)"))
+  fail('GLB payload not in exactly one JSON data block parsed by the starter');
+// Drive71 lane15: init must stay deferred past DOMContentLoaded —
+// a regression to synchronous execution re-breaks the panel audit.
+const dclAt = html.indexOf("addEventListener('DOMContentLoaded',schedule");
+if (!(dclAt > modAt && html.includes('function start(){if(started)return;')))
+  fail('deferred init wrapper missing — game script would run synchronously and block DOMContentLoaded');
 if (!html.includes('__GLB_B64') || !html.includes('__PANEL_BUNDLE__'))
   fail('injection markers missing from output');
 assertShellClean(html, 'bundled output');
@@ -286,4 +348,4 @@ if (total > BUDGET)
 const tmp = `${out}.tmp`;
 writeFileSync(tmp, html);
 renameSync(tmp, out);
-console.log(`bundled ${out} ${(total / 1048576).toFixed(2)}MiB, ${rows.length} GLBs inlined, zero-fetch guard on, classic IIFE script (no type=module), budget OK (${statSync(out).size.toLocaleString()} B on disk)`);
+console.log(`bundled ${out} ${(total / 1048576).toFixed(2)}MiB, ${rows.length} GLBs inlined, zero-fetch guard on, classic IIFE script deferred past DOMContentLoaded, GLB payload in JSON data block (no type=module), budget OK (${statSync(out).size.toLocaleString()} B on disk)`);

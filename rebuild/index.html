@@ -195,7 +195,22 @@ left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right))/2)!impo
   .t-right{flex-direction:row-reverse;align-items:flex-end}
   .t-gas{width:72px;height:72px}
   .t-actions{bottom:calc(96px + env(safe-area-inset-bottom));max-width:70vw}
-  #credits{bottom:calc(86px + env(safe-area-inset-bottom))}
+  /* Drive71 lane15: was bottom:86 — steer top is 14+76=90 and the
+     pedal row top is 14+80=94, so the credits summary's bottom
+     4-8px sat under the thumb clusters (touch paints above, same
+     z6 later in DOM) in tall coarse landscape. 96 aligns with the
+     short-landscape lane below and clears both cluster tops.
+     Drive72 lane11: bottom:96 is also the .t-actions lane (right:14,
+     up to 9 foot-context buttons x48px + 8 gaps x<=14px = 544px
+     wide, top 96+48=144). Credits at left:8 max-width:420 reached
+     x=428, so below ~986px wide the action row (left edge W-558)
+     painted over the summary and ate its tap. Cap credits to the
+     lane left of the worst-case action row (112px floor like the
+     portrait lane; summary wraps taller, bottom-anchored). At
+     >=1024px the cap is >=452px, so the 420px lane is unchanged.
+     Short landscape overrides max-width again below (19vw lane). */
+  #credits{bottom:calc(96px + env(safe-area-inset-bottom));
+  max-width:min(420px,max(112px,calc(100vw - 572px - env(safe-area-inset-left) - env(safe-area-inset-right))))}
 }
 /* Short/landscape screens: shrink type, never clip a line. */
 @media (max-height:500px){

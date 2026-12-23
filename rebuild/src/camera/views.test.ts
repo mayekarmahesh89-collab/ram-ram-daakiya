@@ -13,8 +13,8 @@ const ok = (n: string, c: boolean, x = '') => {
 // (main.ts), copied so this suite runs without three/node_modules.
 const SEAT: Record<VehicleId, [number, number, number]> = {
   cycle: [0, .87, -.27], scooter: [0, .87, -.08], tractor: [0, 1.37, -.48],
-  auto: [0, .76, .28], pickup: [-.38, .64, .15], truck: [-.45, 1.12, 1.54],
-  sedan: [-.39, .60, .02], lorry: [-.33, .70, .93], bike: [0, .81, -.30],
+  auto: [0, .766, .28], pickup: [-.38, .64, .15], truck: [-.45, 1.12, 1.54],
+  sedan: [-.43, .585, -.04], lorry: [-.33, .712, .93], bike: [0, .785, -.30],
 };
 const NOSE: Record<VehicleId, number> = {
   cycle: .77, scooter: .90, tractor: 1.80, auto: 1.35, pickup: 2.35,

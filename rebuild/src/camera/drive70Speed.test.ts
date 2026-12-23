@@ -62,7 +62,7 @@ const bikeWind = [30, 80, SPECS.bike.maxKmh]
   .map(k => windLevelAt(k) * windOpenFactor('bike'));
 ok('bike wind 30<80<top(96) and > sedan at same kmh',
   bikeWind[0] < bikeWind[1] && bikeWind[1] > windLevelAt(80)
-    && Math.abs(bikeWind[1] - .130) < .002,
+    && Math.abs(bikeWind[1] - .171) < .002, // Drive72 lane09 wind shoulder @80
   bikeWind.map(v => v.toFixed(3)).join('/'));
 // Buffet now reaches open gaadis (depth>0 at 80), enclosed law same.
 ok('buffet open-air depth at 80, still bounded',

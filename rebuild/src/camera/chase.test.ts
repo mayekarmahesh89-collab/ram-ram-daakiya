@@ -75,13 +75,13 @@ ok('cam unknown/invalid = no override',
     return c2.fov;
   };
   const near = (a: number, b: number) => Math.abs(a - b) <= .4;
-  ok('Drive34 landscape FOV rest/50/152 = 58/66.4/79.8',
-    near(steadyFov(0), 58) && near(steadyFov(50), 66.3)
-      && near(steadyFov(152), 79.8),
+  ok('Drive34 landscape FOV rest/50/152 = 58/65.7/82.2', // Drive72 lane09 FOV shoulder
+    near(steadyFov(0), 58) && near(steadyFov(50), 65.7)
+      && near(steadyFov(152), 82.2),
     `${steadyFov(0).toFixed(1)}/${steadyFov(50).toFixed(1)}/${steadyFov(152).toFixed(1)}`);
-  ok('Drive34 portrait FOV rest/50/152 = 74/78.2/84.9 (half gain)',
-    near(steadyFov(0, 74), 74) && near(steadyFov(50, 74), 78.2)
-      && near(steadyFov(152, 74), 84.9),
+  ok('Drive34 portrait FOV rest/50/152 = 74/77.9/86.1 (half gain)', // Drive72 lane09
+    near(steadyFov(0, 74), 74) && near(steadyFov(50, 74), 77.9)
+      && near(steadyFov(152, 74), 86.1),
     `${steadyFov(0, 74).toFixed(1)}/${steadyFov(50, 74).toFixed(1)}/${steadyFov(152, 74).toFixed(1)}`);
   ok('Drive60 w02 FOV non-saturating 40->120 widening',
     steadyFov(60)-steadyFov(40) > 2.4 && steadyFov(120)-steadyFov(100) > 2.4
@@ -374,12 +374,12 @@ ok('cam unknown/invalid = no override',
   ok('Drive64 pull step >=0.14m/20kmh 100-180 (was 0.12 top)',
     st(k => speedPullback(k / 3.6)).every(d => d >= .14),
     st(k => speedPullback(k / 3.6)).map(d => d.toFixed(3)).join('/'));
-  ok('Drive64 shake amp/hz steps constant to 180, silent <=40',
-    st(speedShakeAmp).every(d => d >= .005)
+  ok('Drive64 shake amp/hz steps constant to 180, silent <=35', // Drive72 lane09 onset/slope
+    st(speedShakeAmp).every(d => d >= .0049)
     && st(speedShakeHz).every(d => d >= .85)
-    && speedShakeAmp(0) === 0 && speedShakeAmp(40) === 0
-    && Math.abs(speedShakeAmp(80) - .0112) < 1e-9
-    && Math.abs(speedShakeAmp(180) - .0392) < 1e-9
+    && speedShakeAmp(0) === 0 && speedShakeAmp(35) === 0
+    && Math.abs(speedShakeAmp(80) - .0162) < 1e-9
+    && Math.abs(speedShakeAmp(180) - .05) < 1e-9
     && speedShakeAmp(400) === .05 && speedShakeAmp(NaN) === 0,
     [80, 120, 180].map(k => speedShakeAmp(k).toFixed(4)).join('/'));
   ok('Drive64 tails still bounded (look<9.55 pull<2.3)',

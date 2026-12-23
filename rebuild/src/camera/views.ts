@@ -35,9 +35,11 @@ export interface ViewAnchor {
 }
 
 // seat (x,y,z) -> driver eye / hood eye. SEAT: cycle (0,.87,-.27)
-// scooter (0,.87,-.08) tractor (0,1.37,-.48) auto (0,.76,.28)
-// pickup (-.38,.64,.15) truck (-.45,1.12,1.54) sedan (-.39,.60,.02)
-// lorry (-.33,.70,.93) bike (0,.81,-.30). Nose (half+r): cycle .77
+// scooter (0,.87,-.08) tractor (0,1.37,-.48) auto (0,.766,.28)
+// pickup (-.38,.64,.15) truck (-.45,1.12,1.54) sedan (-.43,.585,-.04)
+// lorry (-.33,.712,.93) bike (0,.785,-.30). Drive71 lane11: sedan
+// eye x -.39->-.43 onto the Drive66 seat/wheel centre (was the
+// only eye off its seat x, 4cm toward the passenger). Nose (half+r): cycle .77
 // scooter .90 tractor 1.80 auto 1.35 pickup 2.35 truck 3.20
 // sedan 2.04 lorry 1.93 bike .96 — every hood eye sits behind it.
 const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
@@ -53,7 +55,7 @@ const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
              hood:   { eye: [0, 1.28, 2.05], lookDrop: 1.0 } },
   truck:   { driver: { eye: [-.45, 1.72, 1.64], lookDrop: .9 },
              hood:   { eye: [0, 2.02, 2.95], lookDrop: 1.1 } },
-  sedan:   { driver: { eye: [-.39, 1.18, .12], lookDrop: .8 },
+  sedan:   { driver: { eye: [-.43, 1.18, .12], lookDrop: .8 },
              hood:   { eye: [0, 1.12, 1.78], lookDrop: 1.0 } },
   lorry:   { driver: { eye: [-.33, 1.30, 1.03], lookDrop: .9 },
              hood:   { eye: [0, 1.72, 1.72], lookDrop: 1.1 } },
@@ -102,8 +104,11 @@ export function speedCue(kmh: number, reducedMotion = false):
   // honest smear not motion blur). Onset 50 so town (30) is clean:
   // .077 @80, .20 @120, .34 @160, cap .36 — steps the eye can rank
   // without the number. Reduced-motion kills it with the vignette.
+  // Drive72 lane09: /115 left 80kmh streak at .077 (barely there
+  // at the speed Ratin named). /95 pow1.1: 80:.100 120:.256,
+  // cap/onset/town-clean unchanged.
   const streak = Math.min(.36,
-    .36 * Math.pow(Math.max(0, (s - 50) / 115), 1.15));
+    .36 * Math.pow(Math.max(0, (s - 50) / 95), 1.1));
   return { vignette: .55 * Math.pow(k, 1.3), streak };
 }
 
@@ -122,7 +127,7 @@ export function rigidShake(kmh: number, reducedMotion = false,
   return {
     // Drive70 lane09: + effortShakeAmp (chase.ts) so hood/driver in
     // a tractor flat-out at 34 buzzes 1.45cm, not the old .25cm.
-    amp: Math.min(.045, .00028 * Math.max(0, s - 25)
+    amp: Math.min(.045, .00032 * Math.max(0, s - 25) // Drive72 lane09 rigid buzz slope up (80: 1.54->1.76cm, 160<180 still separates)
       + effortShakeAmp(s, topKmh)),
     hz: speedShakeHz(s),
   };
@@ -173,9 +178,12 @@ export function shiftKick(ageS: number, dir: number):
   if (!isFinite(ageS) || ageS < 0 || ageS > .32 || !dir)
     return { pitch: 0, dip: 0 };
   const env = Math.sin(Math.PI * ageS / .32);
+  // Drive72 lane09 gear surge: dip was -0.8deg/2cm — invisible
+  // against road pitch. Upshift -1.15deg/3cm, kickdown squat
+  // +.8deg; envelope/window unchanged, still cannot latch.
   return dir > 0
-    ? { pitch: -.014 * env, dip: -.02 * env }
-    : { pitch: .010 * env, dip: .008 * env };
+    ? { pitch: -.020 * env, dip: -.03 * env }
+    : { pitch: .014 * env, dip: .012 * env };
 }
 
 /** Drive68 lane12: view names a player can read. cycleCam used to

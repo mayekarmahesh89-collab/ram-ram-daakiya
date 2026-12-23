@@ -600,4 +600,24 @@ function bootErrSurface(bodyPresent = true) {
   ok(mainSrc.includes('lane15 body thud + pan'),
     'lane15 distant body crash pans by heading side');
 }
+// Drive71 lane03 residual (adapted to HEAD 4c17247 text): saddle
+// sync sites + post-step rendered-saddle correction.
+{
+  ok((mainSrc.match(/ridePose\.landFrac, ridePose\.bodyBob\)/g) ?? []).length === 2,
+    'Drive71 both riderBob sites pass saddle bodyBob');
+  ok(mainSrc.includes('bodyBob: rp.bodyBob')
+      && mainSrc.includes('gy + ridePose.y + y + ridePose.bodyBob'),
+    'Drive71 ridePose carries bodyBob, IK targets tack-fixed');
+  ok(mainSrc.includes('animals.rideBodyBobNow(riding)')
+      && mainSrc.includes('hero.group.position.y += dy'),
+    'Drive71 post-step rendered-saddle correction wired');
+}
+// Drive71 lane16: quest/NPC wiring guards (Amro home-return +
+// carrier talked persistence; behaviour in npcGait.test).
+{
+  ok(mainSrc.includes('homeDist > homeReturnThreshold(n.name)'),
+    'lane16 home-return uses per-person threshold (Amro not stranded)');
+  ok(mainSrc.includes('npcs.slice(0, 6 + carriers.length).map(n => n.talked)'),
+    'lane16 talked save covers cast + grass carriers');
+}
 console.log(`main-glue.test: ${n} checks ok`);
