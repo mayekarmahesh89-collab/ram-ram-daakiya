@@ -1,0 +1,154 @@
+# PROPOSED ONLY — unapplied, untested (execution-risk flag; see REPORT.md)
+# Base f62b966. Apply only after approval, then targeted tests + tsc.
+diff --git a/rebuild/src/world/heroGait.ts b/rebuild/src/world/heroGait.ts
+--- a/rebuild/src/world/heroGait.ts
++++ b/rebuild/src/world/heroGait.ts
+@@
+-export function heroAirPose(a: number, vy: number) {
+-  const rise = clamp(vy / 3.0, -1, 1);
+-  // FK-tuned: -.55/.75 left the lead ankle BELOW the trail
+-  // ankle (shin fold ate the thigh lift); -.78/.55 tucks up.
+-  return { thighL: -1.0 * a, shinL: .45 * a,
+-    thighR: .35 * a, shinR: .25 * a,
+-    armOut: .55 * a, armBack: .35 * a * rise,
+-    spine: -.10 * a * rise + .12 * a * Math.max(0, -rise) };
+-}
++export function heroAirPose(a: number, vy: number, speed = 0) {
++  // Drive78 lane07: speed-aware. Standing hop = symmetric tuck
++  // (was the moving scissor at every speed: left leg kicked
++  // -1.0 rad on a standing jump); moving blends to the scissor
++  // by the 2.35 run engage. rise normalised by the REAL takeoff
++  // v0 4.35 (heroActions JUMP), not this file's unused 3.0 law,
++  // so armBack/spine stop saturating through the rise. Elbow +
++  // foot added: straight arms / flat feet read as levitation.
++  const rise = clamp(vy / 4.35, -1, 1);
++  const k = clamp(Math.abs(speed) / 2.35, 0, 1);
++  const mix = (stand: number, move: number) =>
++    (stand + (move - stand) * k) * a;
++  return { thighL: mix(-.55, -1.0), shinL: mix(.75, .45),
++    thighR: mix(-.55, .35), shinR: mix(.75, .25),
++    armOut: mix(.55, .38), armBack: .35 * a * rise,
++    elbow: .35 * a,
++    foot: (.30 * Math.max(0, rise)
++      - .10 * Math.max(0, -rise)) * a,
++    spine: -.10 * a * rise + .12 * a * Math.max(0, -rise) };
++}
+@@
+ export function footAccelCap(speed: number, target: number,
+                              heavy: boolean): number {
+   const speeding = Math.abs(target) > Math.abs(speed) &&
+     Math.sign(target) === Math.sign(speed || target);
+   if (heavy) return speeding ? 3.2 : 5;
++  // Drive78 lane07: start 5.5 -> 3.4, stop 6 -> 4.2. At 5.5
++  // the body hit the 1.6 walk cap in .29s but one step at
++  // 112spm takes .54s — full speed before step one lands =
++  // first-step glide; stop froze mid-stride in .27s then the
++  // gather shuffled. 3.4 reaches cap in .47s (~one step),
++  // 4.2 stops in .38s/.30m (a final plant). Sprint launch
++  // above 1.6 stays 7; heavy unchanged.
+   // Drive58 w06 sprint burst: above the 1.6 walk cap the accel
+   // cap rises 5.5 -> 7 so Shift reads as a launch into a
+   // distinct gait (1.6 -> 5.0 m/s in ~0.49s, was 0.62s to the
+   // old 4.6 cap), not the same walk speeding up. Start from
+   // rest and heavy-parcel caps unchanged.
+-  if (speeding) return Math.abs(speed) > 1.6 ? 7 : 5.5;
+-  if (target === 0) return Math.abs(speed) <= 2 ? 6 : 7.5;
++  if (speeding) return Math.abs(speed) > 1.6 ? 7 : 3.4;
++  if (target === 0) return Math.abs(speed) <= 2 ? 4.2 : 7.5;
+   return 7;
+ }
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@
+-    heroGait = heroJump.air ? 'Idle_Loop' // Drive60 w08 no run-cycle in air
++    // Drive78 lane07: keep the takeoff gait clip in the air
++    // (rate damped below). Forcing Idle_Loop spent .30s of the
++    // .66s airtime blending into a static pose, then .15s back.
++    heroGait = heroJump.air ? heroGait
+       : gaitFor(heroGait, b5EffSpeed, b5Vmag, !!dlg?.stage); // w07
+@@
+-    jcAirW += ((heroJump.air ? 1 : 0) - jcAirW) * Math.min(1, dt * 10);
++    // Drive78 lane07: air pose in fast (dt*22, ~89% by .10s;
++    // dt*10 reached full only at apex), out at dt*10.
++    jcAirW += ((heroJump.air ? 1 : 0) - jcAirW)
++      * Math.min(1, dt * (heroJump.air ? 22 : 10));
+@@
+-    hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0, heroCrouch.amount,
++    hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0, heroCrouch.amount,
++      heroJump.squashEased, b5Vmag); // Drive78: air-pose speed
+-      heroJump.squashEased); // w01 pose; Drive72 eased landW (was one-frame dip)
+@@
+-  const b5Rate = gaitRate(heroGait, b5RateSpeed, !!dlg?.stage);
++  // Drive78 lane07: retained Walk/Run clip settles in air
++  // (x.35) instead of cycling at ground cadence.
++  const b5Rate = gaitRate(heroGait, b5RateSpeed, !!dlg?.stage)
++    * (heroJump.air && heroGait !== 'Idle_Loop' ? .35 : 1);
+diff --git a/rebuild/src/world/assets.ts b/rebuild/src/world/assets.ts
+--- a/rebuild/src/world/assets.ts
++++ b/rebuild/src/world/assets.ts
+@@
+-  setJumpCrouch: (airW: number, vy: number, crouchW: number,
+-    landW: number) => void;
++  setJumpCrouch: (airW: number, vy: number, crouchW: number,
++    landW: number, speed?: number) => void;
+@@
+-  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0; // Drive60 w01
++  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0, jcSpeed = 0;
+@@
+       if (jcAir > .01) {
+-        const ap = heroAirPose(jcAir * lifeAmp, jcVy);
++        const ap = heroAirPose(jcAir * lifeAmp, jcVy, jcSpeed);
+         boneRot(bones.LeftUpLeg, 1, 0, 0, ap.thighL);
+         boneRot(bones.LeftLeg, 1, 0, 0, ap.shinL);
+         boneRot(bones.RightUpLeg, 1, 0, 0, ap.thighR);
+         boneRot(bones.RightLeg, 1, 0, 0, ap.shinR);
++        boneRot(bones.LeftFoot, 1, 0, 0, ap.foot);
++        boneRot(bones.RightFoot, 1, 0, 0, ap.foot);
+         boneRot(bones.Spine, 1, 0, 0, ap.spine * .5);
+         boneRot(bones.Spine1, 1, 0, 0, ap.spine * .5);
+         // Arms out/up for balance: X+ abducts both sides,
+         // Y swings back on rise (L Y+ / R Y- = hand back).
+         boneRot(bones.LeftArm, 1, 0, 0, ap.armOut * (1 - carryWeight));
+         boneRot(bones.RightArm, 1, 0, 0, ap.armOut * (1 - carryWeight));
+         boneRot(bones.LeftArm, 0, 1, 0, ap.armBack * (1 - carryWeight));
+         boneRot(bones.RightArm, 0, 1, 0, -ap.armBack * (1 - carryWeight));
++        boneRot(bones.LeftForeArm, 0, 0, 1,
++          -ap.elbow * (1 - carryWeight));
++        boneRot(bones.RightForeArm, 0, 0, 1,
++          ap.elbow * (1 - carryWeight));
+       }
+@@
+-    setJumpCrouch: (airW: number, vy: number, crouchW: number,
+-      landW: number) => { jcAir = Math.min(1, Math.max(0, airW || 0));
++    setJumpCrouch: (airW: number, vy: number, crouchW: number,
++      landW: number, speed = 0) => {
++      jcAir = Math.min(1, Math.max(0, airW || 0)); jcSpeed = speed || 0;
+       // ... existing body unchanged ...
+diff --git a/rebuild/src/world/heroGait.test.ts b/rebuild/src/world/heroGait.test.ts
+--- a/rebuild/src/world/heroGait.test.ts
++++ b/rebuild/src/world/heroGait.test.ts
+@@
+   chk('crouch/air pose magnitudes bounded',
+     heroCrouchPose(1).hipsDrop === -.27 &&
+     heroCrouchPose(0).thigh === 0 &&
+-    Math.abs(heroAirPose(1, 3).thighL) > Math.abs(heroAirPose(1, 3).thighR));
++    // Drive78 lane07: standing = symmetric tuck, moving =
++    // scissor, elbow/foot signs, rise normalised by v0 4.35.
++    heroAirPose(1, 3, 0).thighL === heroAirPose(1, 3, 0).thighR &&
++    Math.abs(heroAirPose(1, 3, 4).thighL)
++      > Math.abs(heroAirPose(1, 3, 4).thighR) &&
++    heroAirPose(1, 4.35, 4).elbow > 0 &&
++    heroAirPose(1, 4.35, 4).foot > 0 &&
++    heroAirPose(1, -4.35, 4).foot < 0 &&
++    heroAirPose(1, 4.35, 4).armOut < heroAirPose(1, 4.35, 0).armOut);
+@@
+-chk('accel cap start', footAccelCap(0, 1.6, false) === 5.5);
++chk('accel cap start', footAccelCap(0, 1.6, false) === 3.4);
++chk('accel cap stop walk (Drive78 final plant)',
++  footAccelCap(1.6, 0, false) === 4.2 &&
++  footAccelCap(4.6, 0, false) === 7.5);
+@@
+-    footAccelCap(0, 5.0, false) === 5.5 &&
++    footAccelCap(0, 5.0, false) === 3.4 &&
+</content>

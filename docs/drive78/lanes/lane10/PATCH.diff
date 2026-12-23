@@ -1,0 +1,267 @@
+diff --git a/rebuild/src/sim/drive72Porch.test.ts b/rebuild/src/sim/drive72Porch.test.ts
+index 466dba7..f015ea6 100644
+--- a/rebuild/src/sim/drive72Porch.test.ts
++++ b/rebuild/src/sim/drive72Porch.test.ts
+@@ -29,18 +29,24 @@ const ALL = ['tractor', 'truck', 'pickup', 'auto', 'scooter', 'cycle',
+   'sedan', 'lorry', 'bike'] as const;
+ 
+ // --- Step caps are wheel-radius law, not a flat allowance ---
+-chk('tractor rear cap = abs .36 (0.60*.827 capped)',
++chk('tractor rear cap = abs .36 (0.85*.827 capped, Drive78)',
+   near(stepCapM('tractor', 'rear'), .36));
+-chk('tractor front cap = 0.55*.546',
+-  near(stepCapM('tractor', 'front'), .55 * .546, 1e-9),
++chk('tractor front cap = 0.65*.546 (Drive78 pushed-axle retune)',
++  near(stepCapM('tractor', 'front'), .65 * .546, 1e-9),
+   `cap=${stepCapM('tractor', 'front').toFixed(3)}`);
+ chk('pickup rear cap > front cap (driven axle)',
+   stepCapM('pickup', 'rear') > stepCapM('pickup', 'front'));
+ chk('sedan front cap > rear cap (FWD)',
+   stepCapM('sedan', 'front') > stepCapM('sedan', 'rear'));
+-chk('every non-tractor cap below veranda .286',
++// Drive78 lane10: pickup/truck DRIVEN rear cap clears the veranda
++// (rear tyres onto porch); every front cap and every other rear
++// cap still sits below .286 (forward kerb / light gaadi honest).
++chk('only pickup/truck rear caps clear veranda .286',
+   ALL.filter(id => id !== 'tractor').every(id =>
+-    stepCapM(id, 'front') < .286 && stepCapM(id, 'rear') < .286));
++    stepCapM(id, 'front') < .286
++    && (id === 'pickup' || id === 'truck'
++      ? stepCapM(id, 'rear') > .286 : stepCapM(id, 'rear') < .286)),
++  `pickupR=${stepCapM('pickup', 'rear').toFixed(3)} truckR=${stepCapM('truck', 'rear').toFixed(3)}`);
+ 
+ // --- Porch/platform climb: tractor mounts, others see a kerb ---
+ for (const axle of ['rear', 'front'] as const) {
+@@ -55,26 +61,35 @@ chk('tractor rear scrub < front scrub (bigger tyre, driven)',
+ chk('tractor rear mounts chabutra .32 + haveli plinth .34',
+   obstacleResponse('tractor', chabutra, undefined, 'rear').response === 'rollover'
+   && obstacleResponse('tractor', haveliPlinth, undefined, 'rear').response === 'rollover');
+-chk('tractor front blocks chabutra .32 (cap .300, reverse on)',
+-  obstacleResponse('tractor', chabutra, undefined, 'front').response === 'block');
++chk('tractor front mounts chabutra .32 + plinth .34 (Drive78 forward porch climb)',
++  obstacleResponse('tractor', chabutra, undefined, 'front').response === 'rollover'
++  && obstacleResponse('tractor', haveliPlinth, undefined, 'front').response === 'rollover');
+ for (const id of ALL) {
+   chk(`${id} peepal ring .39 blocks both axles`,
+     obstacleResponse(id, peepal, undefined, 'rear').response === 'block'
+     && obstacleResponse(id, peepal, undefined, 'front').response === 'block');
+-  if (id !== 'tractor')
++  if (id === 'pickup' || id === 'truck')
++    // Drive78: driven rear mounts, pushed front kerb-blocks.
++    chk(`${id} veranda .286 rear-first mounts, front-first blocks`,
++      obstacleResponse(id, veranda, undefined, 'rear').response === 'rollover'
++      && obstacleResponse(id, veranda, undefined, 'rear').scrub > 1
++      && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
++  else if (id !== 'tractor')
+     chk(`${id} veranda .286 blocks (visible kerb, small tyre)`,
+       obstacleResponse(id, veranda, undefined, 'rear').response === 'block'
+       && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
+ }
+-// Small step: driven-axle-first pickup/truck climb 21cm, front-first no.
++// Small step .21: pickup/truck climb either way (Drive78 pushed
++// cap .65R = .237/.234); sedan/scooter still block (climbM .18/.12
++// gate binds before the cap — low gaadi stay low).
+ for (const id of ['pickup', 'truck'] as const) {
+   chk(`${id} rear-first climbs small step .21 + scrub`,
+     obstacleResponse(id, smallStep, undefined, 'rear').response === 'rollover'
+     && obstacleResponse(id, smallStep, undefined, 'rear').scrub > 0);
+-  chk(`${id} front-first blocks small step .21`,
+-    obstacleResponse(id, smallStep, undefined, 'front').response === 'block');
++  chk(`${id} front-first climbs small step .21 (Drive78)`,
++    obstacleResponse(id, smallStep, undefined, 'front').response === 'rollover');
+ }
+-chk('sedan/scooter small step .21 blocks',
++chk('sedan/scooter small step .21 blocks (climbM gate)',
+   obstacleResponse('sedan', smallStep, undefined, 'front').response === 'block'
+   && obstacleResponse('scooter', smallStep, undefined, 'rear').response === 'block');
+ // Stacked floor (y0=.29) is not a ground platform: no climb verdict.
+@@ -115,9 +130,16 @@ let scrubs = 0;
+ chk('registry: tractor tail on veranda = scrub, no wall push',
+   registryContacts(2, -4.52, .95, undefined, 1.7,
+     vehOpts('tractor', 'rear', () => scrubs++)).length === 0 && scrubs === 1);
+-chk('registry: pickup tail on veranda = wall (kerb)',
++scrubs = 0;
++chk('registry: pickup tail on veranda = scrub, no wall push (Drive78)',
++  registryContacts(2, -4.52, .95, undefined, 1.7,
++    vehOpts('pickup', 'rear', () => scrubs++)).length === 0 && scrubs === 1);
++chk('registry: pickup nose on veranda = wall (kerb, forward)',
+   registryContacts(2, -4.52, .95, undefined, 1.7,
+-    vehOpts('pickup', 'rear')).length === 1);
++    vehOpts('pickup', 'front')).length === 1);
++chk('registry: sedan tail on veranda = wall (low car kerb)',
++  registryContacts(2, -4.52, .92, undefined, 1.7,
++    vehOpts('sedan', 'rear')).length === 1);
+ // Tail circle pushed to the wall behind the veranda: body stops there.
+ const wallHits = registryContacts(2, -3.2, .95, undefined, 1.7,
+   vehOpts('tractor', 'rear'));
+@@ -150,8 +172,10 @@ chk('rear lift monotonic over corner travel',
+ chk('front corner travel shorter/steeper than rear', aFront < aRear
+   && (liftAt('tractor', .546, .05) - liftAt('tractor', .546, .3))
+    > (liftAt('tractor', .827, .05) - liftAt('tractor', .827, .3)));
+-chk('blocked vehicle gets no lift (pickup on veranda)',
+-  platformLiftAt('pickup', [plat], 0, 0, .364) === 0);
++chk('pickup rear tyre lifts full .286 on veranda (Drive78)',
++  near(platformLiftAt('pickup', [plat], 0, 0, .364), .286));
++chk('blocked vehicle gets no lift (sedan on veranda)',
++  platformLiftAt('sedan', [plat], 0, 0, .31) === 0);
+ chk('peepal .39 gives tractor no lift',
+   platformLiftAt('tractor', [{ ...plat, y1: .39, material: 'brick' }],
+     0, 0, .827) === 0);
+@@ -263,5 +287,81 @@ const signPost = { cls: 'hard', y0: 0, y1: 1.25, footprintR: .06,
+ chk('breakaway sign still push-through for tractor',
+   obstacleResponse('tractor', signPost).response === 'push');
+ 
++// --- Drive78 lane10: full HOUSE_COLLIDERS approach, fwd AND rev.
++// One house at origin rot 0 registered exactly as testLoop does;
++// footprint circles (main FOOTPRINT) stepped +z toward the veranda
++// edge z=-4.52, deepest push per circle per pass (main resolve
++// contract). Before: pickup/truck centre stopped at leading edge
++// z=-4.52 both directions (veranda = wall). After: rear-first
++// they mount and stop only at the back wall; nose-first pickup
++// still kerb-stops at the edge; tractor mounts either way.
++{
++  const { HOUSE_COLLIDERS } = await import('../world/buildings.ts');
++  const { footprintOffsets } = await import('./collision.ts');
++  const FP: any = { tractor: { half: .85, r: .95 },
++    pickup: { half: 1.4, r: .95 }, truck: { half: 2.1, r: 1.1 },
++    sedan: { half: 1.12, r: .92 } };
++  const approach = (id: string, dir: 'fwd' | 'rev') => {
++    registry.clear();
++    for (const sp of HOUSE_COLLIDERS)
++      registry.register({ id: 'house:' + sp.name, x: sp.cx, z: sp.cz,
++        shape: sp.r !== undefined ? { kind: 'circle', r: sp.r }
++          : { kind: 'obb', hw: sp.hw, hd: sp.hd, rot: 0 },
++        y0: sp.y0, y1: sp.y1, cls: sp.cls, material: sp.material,
++        stepUp: sp.stepUp ?? 0, nonSolidReason: sp.nonSolidReason,
++        visual: { bounds: [sp.cx - 1, sp.cz - 1, sp.cx + 1, sp.cz + 1],
++          src: 'drive78 approach' } } as any);
++    const fp = FP[id], fz = dir === 'fwd' ? 1 : -1;
++    let cx = 2, cz = -9; const hits = new Set<string>();
++    for (let step = 0; step < 2000 && cz < -2; step++) {
++      cz += .02;
++      for (let pass = 0; pass < 12; pass++) {
++        let pushed = false;
++        for (const off of footprintOffsets(fp.half, fp.r)) {
++          const h = registryContacts(cx, cz + fz * off, fp.r,
++            undefined, 1.7, { stepOverM: VEHICLE_STEP_OVER_M,
++              vehicle: id,
++              vehicleAxle: dir === 'fwd' ? 'front' : 'rear',
++              vehicleSpeed: dir === 'fwd' ? 1 : -1,
++              onScrub: () => {} } as any);
++          if (h.length) { hits.add(h[0].id);
++            cx += h[0].nx * h[0].pen; cz += h[0].nz * h[0].pen;
++            pushed = true; }
++        }
++        if (!pushed) break;
++      }
++    }
++    registry.clear();
++    return { cz, edge: cz + fp.half + fp.r, hits: [...hits] };
++  };
++  for (const id of ['pickup', 'truck', 'tractor'] as const) {
++    const rev = approach(id, 'rev');
++    chk(`Drive78 ${id} reverse mounts veranda, stops at back wall`,
++      rev.edge > -3.4 && rev.hits.includes('house:wall-back-e')
++        && !rev.hits.includes('house:veranda'),
++      `centre=${rev.cz.toFixed(2)} edge=${rev.edge.toFixed(2)} hits=${rev.hits.join(',')}`);
++  }
++  const pf = approach('pickup', 'fwd');
++  chk('Drive78 pickup forward kerb-stops at veranda edge',
++    Math.abs(pf.edge - -4.52) < .05 && pf.hits.includes('house:veranda'),
++    `edge=${pf.edge.toFixed(2)} hits=${pf.hits.join(',')}`);
++  const tf = approach('tractor', 'fwd');
++  chk('Drive78 tractor forward mounts veranda to back wall',
++    tf.edge > -3.4 && !tf.hits.includes('house:veranda'),
++    `edge=${tf.edge.toFixed(2)} hits=${tf.hits.join(',')}`);
++  const sd = approach('sedan', 'rev');
++  chk('Drive78 sedan reverse still kerb-stops (low car)',
++    Math.abs(sd.edge - -4.52) < .05 && sd.hits.includes('house:veranda'),
++    `edge=${sd.edge.toFixed(2)} hits=${sd.hits.join(',')}`);
++  // Crawl+throttle pays the pickup scrub bill and gets through.
++  let v = .5, x = 0; const dt = 1 / 240;
++  for (let t = 0; t < 30 && x < 2.5; t += dt) {
++    const scrub = obstacleResponse('pickup', veranda, v, 'rear').scrub;
++    v += (.6 - (v > 0 ? scrub : 0)) * dt; if (v < 0) v = 0; x += v * dt;
++  }
++  chk('Drive78 pickup feather throttle reverses onto porch from crawl',
++    x >= 2.5 && v > .4, `exit=${v.toFixed(2)}`);
++}
++
+ console.log(fails ? `drive72Porch: ${fails} FAIL` : 'drive72Porch: ALL PASS');
+ if (fails) process.exit(1);
+diff --git a/rebuild/src/sim/obstacle.ts b/rebuild/src/sim/obstacle.ts
+index d02449f..4bec300 100644
+--- a/rebuild/src/sim/obstacle.ts
++++ b/rebuild/src/sim/obstacle.ts
+@@ -117,24 +117,38 @@ export const OBSTACLE_PROFILE: Record<VehicleId, ObstacleProfile> = {
+  *  handpump 1.43 / dung stack 1.2 stay walls (see header). */
+ export const PUSH_MAX_TOP_M = .95;
+ 
+-/** Drive72 lane05 square-riser step cap for one axle, m. Driven
+- *  axle torque about the riser corner (~W*sqrt(2Rh-h^2)) mounts
+- *  h <= .60R; a pushed (non-driven) axle, shoved by the driven
+- *  one, h <= .55R; absolute cap .36 so the peepal ring (.39) and
+- *  anything taller stays a wall for everyone. Tractor: rear .36
+- *  (abs cap), front .300 — mounts veranda .286 either way, mounts
+- *  chabutra .32 / haveli plinth .34 rear-first only. Pickup/truck
+- *  rear .218/.216: a small 21cm step rear-first, veranda kerb
+- *  blocks. Every other cap sits under the .20 slab bypass, so no
+- *  light gaadi behaviour moves. Axle absent = driven axle
++/** Drive72 lane05 square-riser step cap for one axle, m, retuned
++ *  Drive78 lane10. Drive72's .60R driven / .55R pushed caps left
++ *  the tractor as the ONLY gaadi that could mount any porch:
++ *  pickup/truck/lorry/sedan all wall-stopped at the .286 veranda
++ *  edge forward AND reverse (full HOUSE_COLLIDERS approach audit),
++ *  i.e. Ratin's "houses act as walls, rear tyres onto porch"
++ *  unchanged for the gaadi he actually parks there. A driven tyre
++ *  under torque + the scrub paid below mounts h <= .85R (the
++ *  corner-travel lift in rockBump already rides the tyre up the
++ *  riser arc; scrub (h/R)^2 is the torque bill, speed-aware so
++ *  crawl+throttle wins, coast pays bounded dv); a pushed axle,
++ *  shoved by the driven one, h <= .65R; absolute cap .36 so the
++ *  peepal ring (.39) and anything taller stays a wall for
++ *  everyone. Tractor: rear .36 (abs cap), front .355 — mounts
++ *  veranda .286, chabutra .32 and haveli plinth .34 either way
++ *  (forward porch climb was the gap). Pickup rear .309 / truck
++ *  rear .306 mount the veranda rear-first (loading position);
++ *  their pushed front caps .237/.234 still kerb-block forward,
++ *  and sedan (front .264), lorry (rear .228) and every light
++ *  gaadi still meet the veranda as a visible kerb — small tyre,
++ *  low car, honest. Axle absent = driven axle
+  *  (classification-only callers; main passes travel direction). */
+ export const STEP_ABS_CAP_M = .36;
++export const STEP_DRIVEN_K = .85;
++export const STEP_PUSHED_K = .65;
+ export type Axle = 'front' | 'rear';
+ export function stepCapM(id: VehicleId, axle?: Axle): number {
+   const p = OBSTACLE_PROFILE[id];
+   const a = axle ?? p.drivenAxle;
+   const R = a === 'front' ? p.wheelRF : p.wheelRR;
+-  return Math.min(STEP_ABS_CAP_M, (a === p.drivenAxle ? .60 : .55) * R);
++  return Math.min(STEP_ABS_CAP_M,
++    (a === p.drivenAxle ? STEP_DRIVEN_K : STEP_PUSHED_K) * R);
+ }
+ /** Largest step cap either axle (rockBump platform-lift gate: a
+  *  trailing tyre already committed by the leading axle still gets
+@@ -265,16 +279,17 @@ function obstacleResponseRaw(
+     // mud). Was: material gate blocked EVERY vehicle — a 28.6cm
+     // platform edge judged like the 2.84m wall behind it, tractor
+     // rear tyre R .827 reversing onto the porch included. Now the
+-    // leading axle's tyre radius decides (stepCapM): tractor
+-    // mounts, pickup/truck mount a small 21cm step rear-first,
+-    // light gaadi still meet a visible kerb. Gates keep it honest:
++    // leading axle's tyre radius decides (stepCapM, Drive78
++    // lane10 retune): tractor mounts either way, pickup/truck
++    // mount the veranda rear-first, light gaadi still meet a
++    // visible kerb. Gates keep it honest:
+     // steppable only (climbable furniture unchanged), built
+     // materials only, ground-based only (y0<=.02; stacked floors
+     // y0 .29/.34 excluded), h<=climbM as well as the step cap.
+     // Wall/posts/porch-mass behind the platform are hard colliders
+     // and still block the body — mount the porch, never the house.
+     // Scrub graded by (h/R)^2 and mass (torque pays): tractor rear
+-    // veranda .32, front .74, pickup rear 21cm step 1.00 m/s^2 raw,
++    // veranda .32, front .74, pickup rear veranda 1.85 m/s^2 raw,
+     // speed-aware upstream so crawl+throttle always wins.
+     // Per-tyre lift follows the same gate (rockBump platformLiftAt)
+     // so the tyre rides ON the platform, never sinks through it.

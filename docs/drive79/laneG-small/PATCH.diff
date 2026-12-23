@@ -1,0 +1,395 @@
+diff --git a/rebuild/src/world/npcGait.ts b/rebuild/src/world/npcGait.ts
+--- a/rebuild/src/world/npcGait.ts
++++ b/rebuild/src/world/npcGait.ts
+@@ -355,35 +355,62 @@ export function waveDelay(dist: number, phase: number): number {
+ export interface NpcVariant {
+   hueShift: number;   // deg, saturated cloth only
+   valMul: number; satMul: number;
+   bulkMul: number; armMul: number; counterMul: number;
+   leanMul: number; cadenceMul: number;
++  // Drive79 laneG: stature. Drive61 varied colour/bulk/cadence but
++  // every same-GLB villager stood the identical height (4 women
++  // 1.627m, 3 farmers 1.748m — elder Tau as tall as Balwan, both
++  // over the 1.72m hero). heightMul scales the whole group in
++  // personMesh (bundle + blob shadow are group children, so they
++  // scale together); main multiplies authoredWalk by it, because
++  // stride length scales with the body — cadence and foot-slide
++  // are unchanged. Bounded +-3%: proportions stay the GLB's own,
++  // nobody becomes a child or a giant. Sunita/Dadi = 1 exactly
++  // (Sunita is the personAnim FK probe subject; Dadi is seat-
++  // pinned, scaling her would sink her into the charpai).
++  heightMul: number;
+ }
+ const VARIANT_IDENTITY: NpcVariant = { hueShift: 0, valMul: 1,
+   satMul: 1, bulkMul: 1, armMul: 1, counterMul: 1, leanMul: 1,
+-  cadenceMul: 1 };
++  cadenceMul: 1, heightMul: 1 };
+ const VARIANTS: Record<string, Partial<NpcVariant>> = {
+   // npc-woman x4: teal/coral dyes rotate apart, builds differ
+   'Sunita':   {},
+   'Amro':     { hueShift: 14, valMul: .92, bulkMul: 1.35,
+                 armMul: .85, counterMul: .9, leanMul: 1.15,
+-                cadenceMul: .985 },
++                cadenceMul: .985, heightMul: .97 },
+   'Kamla':    { hueShift: -13, valMul: 1.06, satMul: 1.08,
+                 bulkMul: .8, armMul: 1.15, leanMul: .9,
+-                cadenceMul: 1.015 },
++                cadenceMul: 1.015, heightMul: 1.02 },
+   'Rajbala':  { hueShift: 24, valMul: .96, satMul: .9,
+                 bulkMul: 1.15, armMul: .95, counterMul: 1.15,
+-                cadenceMul: 1.008 },
++                cadenceMul: 1.008, heightMul: .985 },
+   // npc-farmer x3: saffron pagdi / olive kurta rotate apart
+   'Tau Ramphal': { hueShift: -6, valMul: .95, bulkMul: 1.2,
+-                armMul: .9, leanMul: 1.1, cadenceMul: .99 },
++                armMul: .9, leanMul: 1.1, cadenceMul: .99,
++                heightMul: .97 },
+   'Balwan':   { hueShift: 12, valMul: 1.05, bulkMul: 1.45,
+-                armMul: 1.12, counterMul: 1.1, cadenceMul: 1.012 },
++                armMul: 1.12, counterMul: 1.1, cadenceMul: 1.012,
++                heightMul: 1.02 },
+   'Driver':   { hueShift: -16, valMul: .9, satMul: .92,
+                 bulkMul: .85, armMul: 1.05, leanMul: .95,
+-                cadenceMul: 1.018 },
++                cadenceMul: 1.018, heightMul: .99 },
+   // single-GLB cast: mild individuality, identity stays close
+   'Ramesh':   { hueShift: 8, armMul: 1.1, cadenceMul: 1.01 },
+-  'Seth Banwari': { hueShift: -8, valMul: 1.04, armMul: .88,
+-                leanMul: 1.12, cadenceMul: .988 },
++  'Seth Banwari': { hueShift: -8, valMul: 1.04, armMul: .88,
++                leanMul: 1.12, cadenceMul: .988, heightMul: .99 },
+   'Dadi Phoolwati': { hueShift: 10, valMul: .96, armMul: .85,
+                 cadenceMul: .982 },
+ };
+ export function npcVariant(name: string): NpcVariant {
+   if (!name) return { ...VARIANT_IDENTITY };
+   const known = VARIANTS[name];
+   if (known) return { ...VARIANT_IDENTITY, ...known };
+   let h = 2166136261;
+   for (let i = 0; i < name.length; i++)
+     h = ((h ^ name.charCodeAt(i)) * 16777619) >>> 0;
+   const u = (shift: number) => ((h >> shift) & 255) / 255; // 0..1
+   return { hueShift: (u(0) - .5) * 28, valMul: .92 + u(8) * .14,
+     satMul: .92 + u(16) * .16, bulkMul: .85 + u(4) * .5,
+     armMul: .87 + u(12) * .26, counterMul: .9 + u(20) * .2,
+-    leanMul: .9 + u(6) * .25, cadenceMul: .984 + u(14) * .032 };
++    leanMul: .9 + u(6) * .25, cadenceMul: .984 + u(14) * .032,
++    heightMul: .97 + u(10) * .06 };
+ }
++
++// Drive79 laneG: measured bind-pose crown per cast GLB (POSITION
++// maxY parsed from the shipped files: dadi 1.552, woman 1.627,
++// shopkeeper 1.687, postman 1.711, farmer 1.748; hero 1.72).
++// Dialogue framing used a flat crown 1.72 / eye 1.58 for every
++// non-Dadi NPC, aiming the two-shot 9.3cm over Sunita's head and
++// under Balwan's. Crown/eye now follow the person (eye = crown
++// -.14, the old 1.72/1.58 offset). Dadi keeps her seated
++// constants in main (eye 1.28); npcCrownHeight('Dadi Phoolwati')
++// is her standing bind height, not the seated read.
++const CAST_CROWN_M: Record<string, number> = {
++  'Ramesh': 1.711, 'Sunita': 1.627, 'Amro': 1.627, 'Kamla': 1.627,
++  'Rajbala': 1.627, 'Tau Ramphal': 1.748, 'Balwan': 1.748,
++  'Driver': 1.748, 'Seth Banwari': 1.687, 'Dadi Phoolwati': 1.552,
++};
++export function npcCrownHeight(name: string): number {
++  return (CAST_CROWN_M[name] ?? 1.70) * npcVariant(name).heightMul;
++}
++export const npcEyeHeight = (name: string): number =>
++  npcCrownHeight(name) - .14;
+ 
+ /** Drive61 spine lean (rad, + = top forward; FK sign: spine_01
+  *  premultiply X+ moves Head +Z = facing, npc-woman/farmer).
+diff --git a/rebuild/src/world/assets.ts b/rebuild/src/world/assets.ts
+--- a/rebuild/src/world/assets.ts
++++ b/rebuild/src/world/assets.ts
+@@ -2305,10 +2305,16 @@ const CLOTH_BONES: [string, number, number, number, number][] = [
+ /** Animated cast member (hero/NPC). Idle/walk clips from the GLB when present.
+  *  Drive61 wA: optional cast name keys the deterministic per-NPC
+- *  variant (colour/bulk/arm/counter/lean, npcGait.npcVariant);
++ *  variant (colour/bulk/arm/counter/lean/height, npcGait);
+  *  omitted = identity (hero, tests). */
+ export function personMesh(url: string, name = ''): Person {
+   const variant = npcVariant(name);
+   const group = new THREE.Group();
++  // Drive79 laneG stature: same-GLB villagers were height clones.
++  // Uniform group scale keeps proportions, ground contact (sole
++  // at local y0) and the group-child bundle/blob in register;
++  // main scales authoredWalk by the same factor so stride-match
++  // is exact. Identity for hero (name '') and Sunita/Dadi.
++  group.scale.setScalar(variant.heightMul);
+   let mixer: THREE.AnimationMixer | null = null;
+   const actions = new Map<string, THREE.AnimationAction>();
+   const started = new Set<string>();
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -63,7 +63,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
+   NPC_DODGE_SPEED, NPC_LEANHOP_SPEED, NPC_STAGGER_CAP, NPC_HOME_SPEED,
+   strollWait, strollProfile, homeReturnThreshold, vehicleThreat, shouldDodge, dodgeVelocity,
+-  hornReaction, waveDelay, useCarryClip, npcVariant,
++  hornReaction, waveDelay, useCarryClip, npcVariant, npcCrownHeight, npcEyeHeight,
+   approachCorridor } from './world/npcGait'; // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
+ import { stationBeat, stationBeatYaw, attentiveLatch } from './world/stationIdle'; // Drive44 w14 station beats + Drive56 w09 turn blend
+ import { dadiPose, SeatRegistry, PlayerSit, SeatedNpc, PassengerRegistry,
+@@ -3268,7 +3268,9 @@
+     const frame = panelFraming({ viewportH: innerHeight, occupiedPx: dlgPanelPx,
+       fovDeg: dlgFov(), dist: dlgDist(sep), baseLookY: .82, // Drive35: never lower for seated NPC (cropped hero)
+-      heroHeadH: 1.72, npcHeadH: dadi ? 1.42 : 1.72 }); // seated crown = eye 1.28 + .14
++      // Drive79 laneG: per-person crown (was flat 1.72: 9.3cm over
++      // Sunita's head, under Balwan's). Dadi seated crown kept.
++      heroHeadH: 1.72, npcHeadH: dadi ? 1.42 : npcCrownHeight(n.name) });
+     dlgFrame = frame;
+     const effDist = dlgDist(sep) * frame.distScale; // panel-widened authored distance
+@@ -3280,7 +3282,7 @@
+       const cur = scoreDialoguePose(dlgPose.camX, dlgPose.camZ, dlgPose.camY - gy,
+-        v, n, occ, 1.58, dadi ? 1.28 : 1.58);
++        v, n, occ, 1.58, dadi ? 1.28 : npcEyeHeight(n.name));
+       // Drive36: also re-search a degraded gali pose (axial/pull-in)
+@@ -3292,7 +3294,7 @@
+         dlgPose = chooseDialoguePose({ hero: v, npc: n,
+           prefSide: dlgPose.side as 1 | -1, dist: effDist,
+           groundY: gy, groundAt: heightAt, occluders: occ,
+-          npcHeadH: dadi ? 1.28 : 1.58 });
++          npcHeadH: dadi ? 1.28 : npcEyeHeight(n.name) });
+         dlgCamSide = dlgPose.side; dlgPoseEffDist = effDist;
+       }
+     }
+@@ -3333,7 +3335,7 @@
+   const hg = heightAt(v.x, v.z), ng = heightAt(n.x, n.z);
+-  const nh = dadi ? 1.28 : 1.58;
++  const nh = dadi ? 1.28 : npcEyeHeight(n.name); // Drive79 laneG
+   const panelTop = Math.round(innerHeight - dlgPanelPx);
+   const heroHead = px(v.x, hg + 1.58, v.z), heroTorso = px(v.x, hg + 1.02, v.z),
+     heroFeet = px(v.x, hg, v.z), npcHead = px(n.x, ng + nh, n.z),
+@@ -3389,7 +3391,7 @@
+     const dadi = /Phoolwati/.test(n.name);
+     dlgPose = chooseDialoguePose({ hero: v, npc: n,
+       prefSide: dlgCamSide as 1 | -1, dist: dlgDist(sep),
+       groundY: heightAt(mx, mz), groundAt: heightAt,
+-      occluders: dlgOccluders(), npcHeadH: dadi ? 1.28 : 1.58 });
++      occluders: dlgOccluders(), npcHeadH: dadi ? 1.28 : npcEyeHeight(n.name) });
+     dlgCamSide = dlgPose.side; dlgCheckT = 0;
+     dlgPoseEffDist = dlgDist(sep); // panel scale applied at placement
+     dlgReposeT = dlgPose.clear ? 0 : 2; // blocked start: re-search at effDist ASAP
+@@ -7493,9 +7495,12 @@
+     const carryClip = useCarryClip(n.state, (n as any).carryLoaded,
+       n.person.has('Walk_Carry_Loop')); // w22: empty return = Walk_Loop arms
+     // Drive61 wA cadence variation: authored/cadenceMul bounds
+     // added slide to <=1.8% (npcVariant) while desyncing groups.
++    // Drive79 laneG: x heightMul — the group is scaled by it in
++    // personMesh, so the clip's ground speed at rate 1 scales by
++    // the same factor; without this a 1.02 villager slides -2%.
+     const walkRate = npcWalkRate(gsp,
+-      authoredWalk(n.name, carryClip) / npcVariant(n.name).cadenceMul); // Drive40
++      authoredWalk(n.name, carryClip) * npcVariant(n.name).heightMul
++        / npcVariant(n.name).cadenceMul); // Drive40
+     (n as any).gaitPhase = ((n as any).gaitPhase ?? n.phase)
+       + (walking ? dt * walkRate * Math.PI * (carryClip ? 1 : 1.5) : 0); // 2 steps/loop: carry 2s, Walk_Loop 1.333s
+diff --git a/rebuild/src/sim/roadProps.ts b/rebuild/src/sim/roadProps.ts
+--- a/rebuild/src/sim/roadProps.ts
++++ b/rebuild/src/sim/roadProps.ts
+@@ -108,12 +108,17 @@ export function knockProp(c: PropState, avx: number, avz: number,
+   const spd = Math.hypot(avx, avz);
+   if (spd < .2) return;
+   const p = PROFILES[c.kind];
+-  let dx = avx / spd, dz = avz / spd, cross = 0;
++  let dx = avx / spd, dz = avz / spd, cross = 0, crossKnown = false;
+   if (o.ax !== undefined && o.az !== undefined) {
+     const nx = c.x - o.ax, nz = c.z - o.az, nd = Math.hypot(nx, nz);
+     if (nd > .01) {
+       cross = (nx / nd) * dz - (nz / nd) * dx;
++      crossKnown = true;
+       dx = dx * .35 + nx / nd * .65; dz = dz * .35 + nz / nd * .65;
+       const bd = Math.hypot(dx, dz) || 1; dx /= bd; dz /= bd;
+     }
+   }
+@@ -144,10 +149,17 @@ export function knockProp(c: PropState, avx: number, avz: number,
+   }
+   if (spd >= p.tipMinSpd) { c.tipDirX = dx; c.tipDirZ = dz; }
+-  c.spin = p.spin * (spd > 3 ? 1 : .32)
+-    * (cross !== 0 ? Math.sign(cross)
+-      : (c.id.charCodeAt(c.id.length - 1) % 2 ? 1 : -1));
++  // Drive79 laneG: spin magnitude follows hit offset. A dead-centre
++  // hit spun a cone/crate exactly as hard as a bumper clip (cross
++  // only chose the sign) — the prop pirouetted while surfing the
++  // bumper. Centre hit now keeps a .15 wobble, full clip (|cross|
++  // ~1) keeps the profile spin. Legacy callers with no actor
++  // centre keep the exact old numbers.
++  c.spin = p.spin * (spd > 3 ? 1 : .32)
++    * (crossKnown ? .15 + .85 * Math.min(1, Math.abs(cross)) : 1)
++    * (cross !== 0 ? Math.sign(cross)
++      : (c.id.charCodeAt(c.id.length - 1) % 2 ? 1 : -1));
+   c.restT = 0;
+ }
+ export const knockCone = (c: PropState, avx: number, avz: number): void =>
+@@ -205,21 +217,38 @@ export function stepProp(c: PropState, dt: number,
+     // Slide friction on the post-hit velocity (legacy-identical
+     // when no wall was touched: cur === spd).
+     const cur = Math.hypot(c.vx, c.vz);
+     if (cur > 0) {
+-      const k = Math.max(0, cur - p.friction * dt) / cur;
++      // Drive79 laneG tumble dissipation: friction ignored tip, so
++      // a cone on its side slid 20.7m from cap like a puck and a
++      // tumbling crate 5.7m. A tipped body digs in: friction
++      // scales x(1+.6*tip) — cone 13.5m, crate 4.1m, parcels
++      // 1.65m (all inside the roadProps.test travel pins; upright
++      // bulldoze/shove at tip 0 is bit-identical).
++      const k = Math.max(0, cur - p.friction * (1 + .6 * c.tip) * dt) / cur;
+       c.vx *= k; c.vz *= k;
+     }
+     c.yaw += c.spin * dt * Math.min(1, spd / 3);
+     dirty = true;
+   }
+   // Tip starts only at speed, but past the balance point gravity
+   // finishes the flip even as the slide dies.
+   if (((spd >= p.tipMinSpd && spd > 0) || c.tip > .25) && c.tip < p.maxTip) {
+     c.tip = Math.min(p.maxTip, c.tip + dt * p.tipRate);
+     dirty = true;
++  } else if (p.maxTip >= 1 && c.tip > 0 && c.tip <= .25) {
++    // Drive79 laneG: below the balance point gravity rights the
++    // prop. Was: a crate clipped at 2.3m/s (tip .087) or charpai
++    // at 2.0 (tip .147) froze leaning 7-12deg in mid-air until
++    // the 25s reset, collider top shrunk the whole time. Rock
++    // back at 1.2/s. Slump kinds (sacks/mailbags, maxTip<1) keep
++    // their settled slump — bags do not spring upright.
++    c.tip = Math.max(0, c.tip - dt * 1.2);
++    dirty = true;
+   }
+   // Vertical: knocked off a stack/chabutra edge = fall; sliding onto
+   // higher support (shoved up the chabutra) steps up with it.
+diff --git a/rebuild/src/world/testLoop.ts b/rebuild/src/world/testLoop.ts
+--- a/rebuild/src/world/testLoop.ts
++++ b/rebuild/src/world/testLoop.ts
+@@ -4701,11 +4701,38 @@
+       propStates.push(makeProp('cone', `${cs.id}:cone`, cs.x, cs.z,
+         { idx: i }));
+     });
+-    coneMesh = new THREE.InstancedMesh(
+-      new THREE.ConeGeometry(.32, .75, 12),
+-      new THREE.MeshStandardMaterial({ color: 0xb84a12, roughness: .7 }), 8);
++    // Drive79 laneG: a traffic cone, not a party hat. Was one
++    // ConeGeometry(.32,.75) in solid glossy orange — no base
++    // flange, no reflective band, 8 identical instances, glossier
++    // (rough .7) than every rusty prop around it. Same total
++    // .75m height / centred origin / collider / syncProp law;
++    // truncated body + square base + faded cream band (rusty
++    // palette, not fresh white), vertex colours, dusty rough
++    // .82, env .25 (props family), per-instance warm tint like
++    // the other knockable kinds. Still 1 draw + 1 shadow.
++    const conePart = (geo: THREE.BufferGeometry,
++        c: [number, number, number], y: number) => {
++      const g = geo.index ? geo.toNonIndexed() : geo;
++      g.translate(0, y, 0);
++      const n = g.getAttribute('position').count;
++      const col = new Float32Array(n * 3);
++      for (let i = 0; i < n; i++) col.set(c, i * 3);
++      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
++      return g;
++    };
++    const coneGeo = mergeGeometries([
++      conePart(new THREE.BoxGeometry(.40, .045, .40),
++        [.42, .15, .05], -.3525),               // base flange
++      conePart(new THREE.CylinderGeometry(.065, .235, .70, 14),
++        [.55, .20, .06], -.005),                // truncated body
++      conePart(new THREE.CylinderGeometry(.132, .171, .16, 14, 1, true),
++        [.72, .66, .52], .02),                  // faded band, 7mm proud
++    ])!;
++    coneMesh = new THREE.InstancedMesh(coneGeo,
++      new THREE.MeshStandardMaterial({ vertexColors: true,
++        roughness: .82, envMapIntensity: .25 }), 8);
+     coneMesh.castShadow = true; coneMesh.name = 'knockable-cones';
++    { const tint = new THREE.Color();
++      coneSpots(LOOP.b).forEach((cs, i) => {
++        const h = hash2(cs.x * 3.1, cs.z * 2.7);
++        tint.setRGB(.88 + .2 * h, .86 + .18 * h, .84 + .16 * h);
++        coneMesh!.setColorAt(i, tint);
++      });
++      if (coneMesh.instanceColor) coneMesh.instanceColor.needsUpdate = true;
++    }
+     scene.add(coneMesh); updateRoadProps(0);
+     // Integrator: w12 merged B11 backing plane DELETED — w08 enterable
+     // Dakghar removed it because it blocked the doorway.
+diff --git a/rebuild/src/world/npcGait.test.ts b/rebuild/src/world/npcGait.test.ts
+--- a/rebuild/src/world/npcGait.test.ts
++++ b/rebuild/src/world/npcGait.test.ts
+@@ -9,7 +9,7 @@
+   hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR,
+-  npcVariant, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
++  npcVariant, npcCrownHeight, npcEyeHeight, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
+   npcKneeDrive, approachCorridor, HORSE_CORRIDOR, strollProfile,
+@@ -333,6 +333,32 @@
+   chk('wA arm/counter ampMul scales, default unchanged',
+     Math.abs(npcArmSwing(ARM_SWING_PHASE_L, .9, 1.15).l /
+       npcArmSwing(ARM_SWING_PHASE_L, .9).l - 1.15) < 1e-9 &&
+     npcCounterPose(.55, .9, .85).yaw3 <
+       npcCounterPose(.55, .9).yaw3);
+ }
++// Drive79 laneG stature: same-GLB villagers differ in height,
++// bounded +-3%, Sunita/Dadi/hero identity, crown/eye follow the
++// measured GLB heights (woman 1.627, farmer 1.748, hero 1.72).
++{
++  const women = ['Sunita', 'Amro', 'Kamla', 'Rajbala'];
++  const farmers = ['Tau Ramphal', 'Balwan', 'Driver'];
++  const distinctH = (ns: string[]) =>
++    new Set(ns.map(n => npcCrownHeight(n).toFixed(3))).size;
++  chk('laneG women/farmers all distinct heights',
++    distinctH(women) === 4 && distinctH(farmers) === 3,
++    women.map(n => npcCrownHeight(n).toFixed(3)).join('/') + ' ' +
++    farmers.map(n => npcCrownHeight(n).toFixed(3)).join('/'));
++  chk('laneG heightMul bounded, identity anchors exact',
++    [...women, ...farmers, 'Ramesh', 'Seth Banwari',
++      'Dadi Phoolwati', 'Stranger X', ''].every(n => {
++        const m = npcVariant(n).heightMul;
++        return m >= .97 && m <= 1.03; })
++    && npcVariant('Sunita').heightMul === 1
++    && npcVariant('Dadi Phoolwati').heightMul === 1
++    && npcVariant('').heightMul === 1);
++  chk('laneG crown/eye measured, not flat 1.72/1.58',
++    Math.abs(npcCrownHeight('Sunita') - 1.627) < 1e-9
++    && Math.abs(npcEyeHeight('Sunita') - 1.487) < 1e-9
++    && npcCrownHeight('Balwan') > 1.72
++    && npcCrownHeight('Tau Ramphal') < npcCrownHeight('Balwan')
++    && Math.abs(npcEyeHeight('Kamla')
++      - (npcCrownHeight('Kamla') - .14)) < 1e-9,
++    `Sunita eye ${npcEyeHeight('Sunita').toFixed(3)} Balwan crown ${npcCrownHeight('Balwan').toFixed(3)}`);
++}
++// (laneG block above sits with the Drive61 variant checks)
+ // Drive61 wA lean/bank laws: spine lean small on top of main's
+ // group pitch, carry reduced, pace-gated; bank into the turn
+diff --git a/rebuild/src/sim/roadProps.test.ts b/rebuild/src/sim/roadProps.test.ts
+--- a/rebuild/src/sim/roadProps.test.ts
++++ b/rebuild/src/sim/roadProps.test.ts
+@@ -78,4 +78,34 @@ chk('mailbags slump-roll <1.5m', mb.tip <= .35 && mb.x > .4 && mb.x < 1.5);
+ const mbShove = makeProp('mailbags', 'dakghar-forecourt:mail-bags', 0, 0);
+ for (let i = 0; i < 120; i++) { knockProp(mbShove, 1.4, 0, { shove: true }); stepProp(mbShove, 1 / 60, 0); }
+ chk('hero shove carries mailbags', mbShove.x > 2.2 && mbShove.x < 3.2);
++// Drive79 laneG: partial tip rights itself (was frozen lean till
++// reset), centre hit barely spins vs bumper clip, tipped cone
++// digs in instead of puck-sliding 20m. Slump kinds keep slump.
++{
++  const lean = makeProp('crate', 'crate@9,0:crate', 0, 0);
++  knockProp(lean, 2.3, 0);
++  for (let i = 0; i < 300; i++) stepProp(lean, 1 / 60, 0);
++  chk('laneG clipped crate rights itself, no frozen lean',
++    lean.tip === 0 && lean.x > .3 && lean.x < 1);
++  const leanCh = makeProp('charpai', 'charpai@9,0:bed', 0, 0);
++  knockProp(leanCh, 2.0, 0);
++  for (let i = 0; i < 300; i++) stepProp(leanCh, 1 / 60, 0);
++  chk('laneG clipped charpai rights itself', leanCh.tip === 0);
++  const centre = makeProp('crate', 'crate@8,0:crate', 0, 0);
++  knockProp(centre, 10, 0, { ax: -2, az: 0 });
++  const clip = makeProp('crate', 'crate@7,0:crate', 0, 0);
++  knockProp(clip, 10, 0, { ax: -2, az: .8 });
++  chk('laneG centre hit spins << bumper clip',
++    Math.abs(centre.spin) < Math.abs(clip.spin) * .4
++    && Math.abs(clip.spin) > .6);
++  const puck = makeCone('cone-9:cone', 0, 0); knockCone(puck, 0, 15);
++  for (let i = 0; i < 600; i++) stepCone(puck, 1 / 60);
++  chk('laneG tipped cone digs in (8m pin kept, <16m)',
++    puck.z > 8 && puck.z < 16 && puck.tip === 1);
++  const slump = makeProp('sacks', 'sacks@9,0:sacks', 0, 0);
++  knockProp(slump, 0, 15);
++  for (let i = 0; i < 300; i++) stepProp(slump, 1 / 60, 0);
++  chk('laneG sacks keep settled slump', slump.tip > .02 && slump.tip <= .12);
++}
+ if (fail) throw new Error('roadProps FAIL'); console.log('roadProps ALL PASS');

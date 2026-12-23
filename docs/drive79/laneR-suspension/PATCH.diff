@@ -1,0 +1,582 @@
+diff --git a/rebuild/src/sim/suspension.ts b/rebuild/src/sim/suspension.ts
+index 7075315..3233186 100644
+--- a/rebuild/src/sim/suspension.ts
++++ b/rebuild/src/sim/suspension.ts
+@@ -105,6 +105,112 @@ export const cornerSpeed = (fwd: number, yawRate: number, track: number,
+   corner: number, centre: boolean) =>
+   fwd - (centre ? 0 : yawRate * (corner % 2 === 0 ? track / 2 : -track / 2));
+ 
++// Drive79 laneR: per-vehicle suspension character. Until now only
++// hz/travel/wheelHz differed — damper zeta, dive/roll gains, slope
++// compliance, bump-stop onset, ground-velocity shove and load-
++// transfer trim were one-size formulas, so scooter and bike dived
++// identically (2.36deg @-6), sedan matched pickup, lorry rolled
++// 7.8deg/g and every vehicle settled on a porch at heave 143mm.
++// Each profile is the vehicle's spring/damper/attitude identity:
++// zetaC/R/F = wheel damper compression/rebound/falling-edge,
++// bodyZ/attZ = heave and pitch/roll damping, pitchK/rollK = rad
++// per m/s2 / per g of load transfer (caps alongside), comp =
++// fraction of ground slope the body takes, bumpOn = bump-stop
++// onset as a fraction of travel, gvK = ground-velocity shove
++// scale (mass), loadLong/loadLat = per-wheel load trim gains
++// (~cgH/wheelbase, cgH/track), bodyHzK = body rate vs spec hz,
++// travF/travR = front/rear travel split vs spec suspTravel.
++// Pickup values reproduce the Drive75 baseline exactly.
++export interface SuspProfile {
++  zetaC: number; zetaR: number; zetaF: number;
++  bodyZ: number; attZ: number;
++  pitchK: number; pitchCap: number; rollK: number; rollCap: number;
++  comp: number; bumpOn: number; gvK: number;
++  loadLong: number; loadLat: number; bodyHzK: number;
++  travF: number; travR: number;
++}
++export const SUSP_PROFILES: Record<string, SuspProfile> = {
++  // Tacoma: baseline, soft long-travel, rolls ~5.9deg/g.
++  pickup: { zetaC: .55, zetaR: .65, zetaF: .45, bodyZ: .50, attZ: .65,
++    pitchK: .0084, pitchCap: .068, rollK: .103, rollCap: .140,
++    comp: .85, bumpOn: .80, gvK: 1.00, loadLong: .025, loadLat: .120,
++    bodyHzK: .90, travF: 1.00, travR: 1.00 },
++  // Cycle: tyre flex only, underdamped buzz, rider mass high
++  // (big load transfer, little body pitch), short front travel.
++  cycle: { zetaC: .38, zetaR: .48, zetaF: .35, bodyZ: .45, attZ: .55,
++    pitchK: .0050, pitchCap: .045, rollK: 0, rollCap: 0,
++    comp: .85, bumpOn: .75, gvK: .90, loadLong: .040, loadLat: 0,
++    bodyHzK: .95, travF: 1.00, travR: 1.00 },
++  // Tractor: rigid front pivot, rear tyre is the spring — dead
++  // damping, almost no dive/roll, long rear travel, mass shrugs
++  // off ground shove.
++  tractor: { zetaC: .70, zetaR: .80, zetaF: .45, bodyZ: .65, attZ: .80,
++    pitchK: .0036, pitchCap: .035, rollK: .044, rollCap: .070,
++    comp: .97, bumpOn: .90, gvK: .80, loadLong: .034, loadLat: .130,
++    bodyHzK: 1.25, travF: .70, travR: 1.15 },
++  // Scooter: twitchy — short wheelbase fork dive, underdamped
++  // patter, bottoms early, quick body rate.
++  scooter: { zetaC: .42, zetaR: .55, zetaF: .38, bodyZ: .45, attZ: .55,
++    pitchK: .0095, pitchCap: .075, rollK: 0, rollCap: 0,
++    comp: .88, bumpOn: .70, gvK: .95, loadLong: .034, loadLat: 0,
++    bodyHzK: 1.00, travF: .95, travR: 1.10 },
++  // Auto: narrow 3-wheeler, tippy roll, rear pair carries the
++  // load split, soft wallow.
++  auto: { zetaC: .50, zetaR: .60, zetaF: .42, bodyZ: .45, attZ: .58,
++    pitchK: .0085, pitchCap: .070, rollK: .135, rollCap: .170,
++    comp: .86, bumpOn: .75, gvK: .90, loadLong: .030, loadLat: .170,
++    bodyHzK: .92, travF: .90, travR: 1.05 },
++  // Truck: laden leaf springs — slow wallow, strong dive under
++  // its own brake, tall-body roll (Drive59 >=3deg @.5g pin),
++  // late bump stop, long rear travel.
++  truck: { zetaC: .50, zetaR: .70, zetaF: .45, bodyZ: .42, attZ: .70,
++    pitchK: .0095, pitchCap: .075, rollK: .105, rollCap: .130,
++    comp: .88, bumpOn: .85, gvK: .70, loadLong: .032, loadLat: .140,
++    bodyHzK: .85, travF: .95, travR: 1.10 },
++  // Sedan: firmest car — least dive/roll, best damped, settles
++  // in one bounce, early progressive bump stop.
++  sedan: { zetaC: .60, zetaR: .75, zetaF: .50, bodyZ: .62, attZ: .75,
++    pitchK: .0068, pitchCap: .055, rollK: .072, rollCap: .100,
++    comp: .82, bumpOn: .70, gvK: .85, loadLong: .020, loadLat: .095,
++    bodyHzK: .95, travF: 1.05, travR: .95 },
++  // Lorry: mini-truck, tall and narrow — rolls more than the
++  // truck, strong load transfer, soft leaf settle.
++  lorry: { zetaC: .48, zetaR: .68, zetaF: .42, bodyZ: .45, attZ: .62,
++    pitchK: .0090, pitchCap: .072, rollK: .110, rollCap: .145,
++    comp: .87, bumpOn: .82, gvK: .80, loadLong: .036, loadLat: .160,
++    bodyHzK: .87, travF: .95, travR: 1.08 },
++  // Bike: longer travel and real damping vs the scooter at the
++  // same hz — controlled dive, settles, front travel longest.
++  bike: { zetaC: .55, zetaR: .70, zetaF: .48, bodyZ: .55, attZ: .65,
++    pitchK: .0080, pitchCap: .065, rollK: 0, rollCap: 0,
++    comp: .86, bumpOn: .75, gvK: 1.05, loadLong: .030, loadLat: 0,
++    bodyHzK: .95, travF: 1.10, travR: 1.00 },
++};
++// Signature fallback so existing main.ts construction (hz/travel/
++// track/rigid/centreFront, no id) resolves the right profile;
++// drive79Suspension.test pins every SPECS signature to its id, so
++// a spec retune fails loudly instead of silently going generic.
++const SUSP_SIGNATURES: [string, number, number, number, boolean, boolean][] = [
++  // id, hz, travel, track, rigid, centreFront (SPECS f62b966)
++  ['pickup', 1.5, .13, 1.46, false, false],
++  ['cycle', 2.2, .05, 0, false, false],
++  ['tractor', 1.1, .16, 1.5, true, false],
++  ['scooter', 2.0, .07, 0, false, false],
++  ['auto', 1.7, .10, 1.15, false, true],
++  ['truck', 1.2, .16, 1.69, false, false],
++  ['sedan', 1.6, .11, 1.53, false, false],
++  ['lorry', 1.3, .13, 1.22, false, false],
++  ['bike', 2.0, .09, 0, false, false],
++];
++export const suspProfileFor = (hz: number, travel: number, track: number,
++    rigid: boolean, centreFront: boolean, id?: string): SuspProfile => {
++  if (id && SUSP_PROFILES[id]) return SUSP_PROFILES[id];
++  const hit = SUSP_SIGNATURES.find(([, h, t, tr, r, c]) =>
++    Math.abs(h - hz) < .01 && Math.abs(t - travel) < .001
++    && Math.abs(tr - track) < .01 && r === rigid && c === centreFront);
++  return SUSP_PROFILES[hit ? hit[0] : 'pickup'];
++};
++
+ export class Suspension {
+   wheels: WheelState[] = [0, 1, 2, 3].map(() =>
+     ({ travel: 0, vel: 0, ground: 0, contact: true, load: 1 }));
+@@ -124,15 +230,13 @@ export class Suspension {
+   private loadSag: [number, number] = [0, 0];
+   private airborne = false; // drive15 ballistic heave (jump/crest/gap)
+   private hz: number; private maxTravel: number;
++  private prof: SuspProfile = SUSP_PROFILES.pickup; // Drive79 laneR
++  private tm = (i: number) => this.maxTravel * (i < 2 ? this.prof.travF : this.prof.travR);
+   private rigid = false; // v04b tractor rigid axle
+   private centreFront = false; // X06 auto: front tyre is on the centreline
+   private wheelbase: number; private track: number;
+-  // Drive32 v05: roll stiffness ~track^2, so a narrow auto
+-  // (1.15m) rolls ~30% more per g than the 1.5m reference and
+-  // its inside rear visibly lightens; wide truck rolls less.
+-  private get rollTrackK() {
+-    return this.track > .2 ? Math.min(1.45, Math.max(.9, 1.5 / this.track)) : 1;
+-  }
++  // Drive79 laneR: roll gain is per-vehicle (prof.rollK); the
++  // Drive32 track^2 formula is superseded by the profile table.
+   private axleF: number; private axleR: number;
+   // Drive8: wheel (unsprung) spring Hz per vehicle — cycle 14, pickup
+   // 11, tractor 8 (spec.wheelHz). Optional param; when omitted it is
+@@ -145,8 +249,9 @@ export class Suspension {
+   }
+   constructor(hz: number, maxTravel: number, wheelbase: number, track: number,
+               axleF = wheelbase / 2, axleR = -wheelbase / 2, wheelHz?: number,
+-              rigid = false, centreFront = false) {
++              rigid = false, centreFront = false, id?: string) {
+     this.hz = hz; this.maxTravel = maxTravel; this.rigid = rigid;
++    this.prof = suspProfileFor(hz, maxTravel, track, rigid, centreFront, id);
+     this.centreFront = centreFront;
+     this.wheelbase = wheelbase; this.track = track;
+     this.axleF = axleF; this.axleR = axleR;
+@@ -154,8 +259,9 @@ export class Suspension {
+   }
+   reset(hz: number, maxTravel: number, wheelbase: number, track: number,
+         axleF = wheelbase / 2, axleR = -wheelbase / 2, wheelHz?: number,
+-        rigid = false, centreFront = false) {
++        rigid = false, centreFront = false, id?: string) {
+     this.hz = hz; this.maxTravel = maxTravel; this.rigid = rigid;
++    this.prof = suspProfileFor(hz, maxTravel, track, rigid, centreFront, id);
+     this.centreFront = centreFront;
+     this.wheelbase = wheelbase; this.track = track;
+     this.axleF = axleF; this.axleR = axleR;
+@@ -239,7 +345,7 @@ export class Suspension {
+     if (!this.primed) {
+       this.primed = true;
+       this.heave = (grounds[0] + grounds[1] + grounds[2] + grounds[3]) / 4;
+-      const comp0 = this.rigid ? .97 : .85; // Drive32 v04
++      const comp0 = this.prof.comp; // Drive79 laneR (tractor .97 rigid)
+       this.pitch = -comp0 * Math.atan2(
+         (grounds[0] + grounds[1] - grounds[2] - grounds[3]) / 2, this.wheelbase);
+       this.roll = this.track > .2 ? comp0 * Math.atan2(
+@@ -250,7 +356,7 @@ export class Suspension {
+         const [ox, oz] = offs[i];
+         const raw = grounds[i] - (this.heave - this.pitch * oz + this.roll * ox);
+         this.wheels[i].travel =
+-          Math.max(-this.maxTravel, Math.min(this.maxTravel, raw));
++          Math.max(-this.tm(i), Math.min(this.tm(i), raw));
+         this.wheels[i].vel = 0;
+       }
+     }
+@@ -295,8 +401,8 @@ export class Suspension {
+       // every patch stays on its ground.
+       const axleH = this.heave - this.pitch * oz + this.roll * ox;
+       const raw = g - axleH; raws[i] = raw;
+-      if (raw > -this.maxTravel) support++;
+-      let target = Math.max(-this.maxTravel, Math.min(this.maxTravel, raw));
++      if (raw > -this.tm(i)) support++;
++      let target = Math.max(-this.tm(i), Math.min(this.tm(i), raw));
+       // Drive25 target lead (drive24/w07 §2.2): anticipate falling
+       // ground so the tyre droops with the falling edge instead of
+       // floating off it. Rising/step faces get 0 (min(0,...));
+@@ -313,7 +419,7 @@ export class Suspension {
+       // on falling ground and floated the patch instead).
+       const sub = dt / 4;
+       for (let k = 0; k < 4; k++) {
+-        const zeta = w.vel > 0 ? .55 : (raw < w.travel - .02 ? .45 : .65); // Drive21 falling-edge float
++        const zeta = w.vel > 0 ? this.prof.zetaC : (raw < w.travel - .02 ? this.prof.zetaF : this.prof.zetaR); // Drive79 laneR per-vehicle damper (Drive21 falling-edge)
+         const a = omega * omega * (target - w.travel) - 2 * zeta * omega * w.vel;
+         w.vel += a * sub;
+         w.travel += w.vel * sub;
+@@ -323,8 +429,8 @@ export class Suspension {
+       // arch, and droop -149mm hung below the droop limit). Kill the
+       // outward velocity at the stop; the bump-stop feed below shoves
+       // the body instead, which is what a real stop does.
+-      if (w.travel > this.maxTravel) { w.travel = this.maxTravel; if (w.vel > 0) w.vel = 0; }
+-      if (w.travel < -this.maxTravel) { w.travel = -this.maxTravel; if (w.vel < 0) w.vel = 0; }
++      if (w.travel > this.tm(i)) { w.travel = this.tm(i); if (w.vel > 0) w.vel = 0; }
++      if (w.travel < -this.tm(i)) { w.travel = -this.tm(i); if (w.vel < 0) w.vel = 0; }
+       // Drive18 tyre contact constraint: the patch cannot penetrate
+       // the ground. Travel is a spring state, so on touchdown (wheel
+       // at full droop, body falling) and at a step face the spring
+@@ -337,11 +443,11 @@ export class Suspension {
+       // which the spring above still owns. Float (travel above
+       // raw) is NOT clamped: droop lag off a crest/breaker is a
+       // genuinely airborne tyre.
+-      if (raw <= this.maxTravel && w.travel < raw - .005) {
++      if (raw <= this.tm(i) && w.travel < raw - .005) {
+         w.travel = raw - .005;
+         if (w.vel < 0) w.vel = 0;
+       }
+-      w.contact = w.travel > -this.maxTravel * .92 && raw > -this.maxTravel;
++      w.contact = w.travel > -this.tm(i) * .92 && raw > -this.tm(i);
+       sum += w.travel;
+       // Drive15 pose ground: only supported tyres pose the body. Raw
+       // avg made the body sink 556mm into a 500mm gap and pitch
+@@ -352,8 +458,8 @@ export class Suspension {
+       // Supported ground is still capped at axle-plane+maxTravel so a
+       // step wall cannot teleport heaveT (cap vs heave alone clipped
+       // the front axle on a 10% slope: heave bias -2.7cm).
+-      const pg = Math.min(axleH + this.maxTravel, g); pgs[i] = pg;
+-      const sup = raw > -this.maxTravel;
++      const pg = Math.min(axleH + this.tm(i), g); pgs[i] = pg;
++      const sup = raw > -this.tm(i);
+       if (sup) {
+         if (oz > 0) { frontG += pg; frontN++; } else { rearG += pg; rearN++; }
+         // X06: centre corners (ox=0) carry no roll information; the
+@@ -385,13 +491,13 @@ export class Suspension {
+     // heave/pitch/roll with a quadratic excess, so a wheel slamming
+     // its stop shoves the body instead of the travel just clamping
+     // silently. Zero in normal travel — statics patch error stays ~0.
+-    const bump = this.wheels.map(w => {
+-      const ex = Math.abs(w.travel) - .8 * this.maxTravel;
++    const bump = this.wheels.map((w, i) => {
++      const ex = Math.abs(w.travel) - this.prof.bumpOn * this.tm(i);
+       // Drive15 denominator .2->.1 maxTravel: travel now hard-stops at
+       // spec, so the old gain lost the overshoot travel it fed on
+       // (150mm slam gave 81mm feed; capped 130mm gave 26mm). The stop
+       // must shove the body up on landing, not swallow the hit.
+-      return ex > 0 ? Math.sign(w.travel) * ex * ex / (.1 * this.maxTravel) : 0;
++      return ex > 0 ? Math.sign(w.travel) * ex * ex / (.1 * this.tm(i)) : 0;
+     });
+     const bumpHeave = (bump[0] + bump[1] + bump[2] + bump[3]) / 4;
+     const bumpPitch = -Math.atan2(((bump[0] + bump[1]) - (bump[2] + bump[3])) / 2,
+@@ -409,7 +515,7 @@ export class Suspension {
+     // patch -61mm pickup / -102 cycle / -89 scooter / -73 auto,
+     // ramp-drop landing -86..-162mm). Zero whenever every tyre is
+     // within its travel, so normal driving is untouched.
+-    const pen = raws.map(r => Math.max(0, r - this.maxTravel));
++    const pen = raws.map((r, i) => Math.max(0, r - this.tm(i)));
+     const penHeave = (pen[0] + pen[1] + pen[2] + pen[3]) / 4;
+     const penPitch = -Math.atan2(((pen[0] + pen[1]) - (pen[2] + pen[3])) / 2,
+       this.wheelbase);
+@@ -427,8 +533,9 @@ export class Suspension {
+     // travel absorbs the rest (canal bank was a rigid 15.3deg tilt).
+     // Load-transfer gains scale with softness: tall/soft tractor/truck
+     // read stiffest with one-size gains (tractor dive was 1.49deg).
+-    const soft = Math.pow(1.5 / this.hz, .7) * (this.rigid ? .35 : 1);
+-    const comp = this.rigid ? .97 : .85;
++    // Drive79 laneR: gains/caps/compliance are the profile's, not
++    // a softness formula (pickup reproduces Drive75 numbers).
++    const comp = this.prof.comp;
+     // DRIVE5: compliance .7->.85, roll 3.55->~5.4deg/g (real Tacoma
+     // 5-7), pitch gain up — body motion was too small/fast to read.
+     // Drive59 w02: pitch .0075->.0084 (cap .06->.068 soft-scaled),
+@@ -447,7 +554,7 @@ export class Suspension {
+     let pitchT = (frontN && rearN
+         ? -comp * Math.atan2(frontG / frontN - rearG / rearN, this.wheelbase) : 0)
+       + bumpPitch + penPitch
+-      + Math.max(-.068 * soft, Math.min(.068 * soft, -accel * .0084 * soft))
++      + Math.max(-this.prof.pitchCap, Math.min(this.prof.pitchCap, -accel * this.prof.pitchK))
+       // Drive16: gv differential only when both axles are supported —
+       // an unsupported axle reads gv=0 against the supported axle's
+       // climb rate, a phantom nose-down torque at a crest exit.
+@@ -456,7 +563,7 @@ export class Suspension {
+       ? comp * Math.atan2(this.rigid && rearN === 2 ? pgs[2] - pgs[3] : leftG / leftN - rightG / rightN, this.track) : 0)
+       + (bumpRoll + penRoll) * (this.rigid ? .5 : 1)
+       + (this.track > .2
+-        ? Math.max(-.14 * soft, Math.min(.14 * soft, latG * .100 * soft * this.rollTrackK)) : 0); // Drive32 v05 narrow-track roll (auto)
++        ? Math.max(-this.prof.rollCap, Math.min(this.prof.rollCap, latG * this.prof.rollK)) : 0); // Drive79 laneR (was Drive32 track formula)
+     // Drive28 B32 load sag: smooth toward target, then drop heave
+     // and pitch nose-up by the rear-front differential (pitch
+     // rotation.x negative = nose up). Travel targets above were
+@@ -521,11 +628,11 @@ export class Suspension {
+       const heaveG = (hg[0] + hg[1] + hg[2] + hg[3]) / 4 + bumpHeave + penHeave;
+       const pitchG = -comp * Math.atan2((hg[0] + hg[1] - hg[2] - hg[3]) / 2,
+         this.wheelbase)
+-        + Math.max(-.068 * soft, Math.min(.068 * soft, -accel * .0084 * soft));
++        + Math.max(-this.prof.pitchCap, Math.min(this.prof.pitchCap, -accel * this.prof.pitchK));
+       const rollG = (this.track > .2
+         ? comp * Math.atan2(this.rigid || this.centreFront ? hg[2] - hg[3] : (hg[0] + hg[2] - hg[1] - hg[3]) / 2, this.track) : 0)
+         + (this.track > .2
+-          ? Math.max(-.14 * soft, Math.min(.14 * soft, latG * .100 * soft * this.rollTrackK)) : 0);
++          ? Math.max(-this.prof.rollCap, Math.min(this.prof.rollCap, latG * this.prof.rollK)) : 0);
+       heaveT += this.sag * cap(heaveG - heaveT, .40);
+       pitchT += this.sag * cap(pitchG - pitchT, .32);
+       rollT += this.sag * cap(rollG - rollT, .36);
+@@ -574,7 +681,7 @@ export class Suspension {
+       // Drive25 (drive24/w07 §2.2): heave gv gain 2.2->1.0 — body
+       // launch, not pitch/roll, was floating tyres off the breaker
+       // falling edge.
+-      this.heaveVel += avgGV * dt * 1.0 * vScale;
++      this.heaveVel += avgGV * dt * 1.0 * vScale * this.prof.gvK; // Drive79 laneR mass
+       // Drive16: pitch/roll gv forcing gated on both axles/sides
+       // supported (see pitchT): a tyre in the air exerts no torque.
+       // Ungated, crest exit fed pitchVel to its 1 rad/s cap every
+@@ -590,10 +697,10 @@ export class Suspension {
+       // 40km/h (11m/s), mirrors the Drive21 village roll term
+       // below; @20/@60 nearly untouched. Closes the @40 pitch dip
+       // (pickup 1.52->1.96deg probed) without a vScale exponent cut.
+-      if (frontN && rearN) this.pitchVel -= (fGV - rGV) * dt * 1.5 * vScale
++      if (frontN && rearN) this.pitchVel -= (fGV - rGV) * dt * 1.5 * vScale * this.prof.gvK
+         * (1 + .6 * Math.exp(-(((spd - 11) / 4.5) ** 2)));
+       if (this.track > .2 && leftN && rightN)
+-        this.rollVel += (lGV - rgtGV) * dt * 2.6 * vScale
++        this.rollVel += (lGV - rgtGV) * dt * 2.6 * vScale * this.prof.gvK
+           * (this.rigid ? .5 : 1) // Drive32 v04 front pivot
+           * (1 + .6 * Math.max(0, 1 - spd / 16)); // Drive21 village roll answer
+       // Drive15 velocity caps: sustained steep climb fed the forcing
+@@ -625,16 +732,16 @@ export class Suspension {
+       // rises with penetration depth (x3 at 40mm) and damping with
+       // it; zero penetration = normal rate, untouched.
+       const maxPen = Math.max(pen[0], pen[1], pen[2], pen[3]);
+-      const bodyHz = this.hz * (this.rigid ? 1.25 : .9) // Drive32 v04
++      const bodyHz = this.hz * this.prof.bodyHzK // Drive79 laneR (tractor 1.25 rigid)
+         * (1 + Math.min(2, maxPen / .04));
+       const heaveZeta = landing || this.heaveVel < -1 ? .95
+-        : maxPen > 0 ? .8 : this.rigid ? .65 : .5;
++        : maxPen > 0 ? .8 : this.prof.bodyZ; // Drive79 laneR
+       [this.heave, this.heaveVel] = body(this.heave, this.heaveVel, heaveT, bodyHz, heaveZeta);
+       // Drive9: pitch/roll springs hz x0.9 (was x0.65, peak ~0.55s late
+       // over a breaker) with zeta .65 so the faster response settles
+       // without ringing.
+       const attZeta = landing ? .85 : maxPen > 0 ? .8
+-        : this.rigid ? .8 : .65; // Drive32 v04 no spring ring
++        : this.prof.attZ; // Drive79 laneR (tractor .8 no spring ring)
+       [this.pitch, this.pitchVel] = body(this.pitch, this.pitchVel, pitchT, bodyHz, attZeta);
+       [this.roll, this.rollVel] = body(this.roll, this.rollVel, rollT, bodyHz, attZeta);
+     }
+@@ -648,8 +755,8 @@ export class Suspension {
+     for (let i = 0; i < 4; i++) {
+       const [ox, oz] = offs[i], w = this.wheels[i];
+       const raw = w.ground - (this.heave - this.pitch * oz + this.roll * ox);
+-      if (raw <= this.maxTravel && w.travel < raw - .005) {
+-        w.travel = Math.min(this.maxTravel, raw - .005);
++      if (raw <= this.tm(i) && w.travel < raw - .005) {
++        w.travel = Math.min(this.tm(i), raw - .005);
+         if (w.vel < 0) w.vel = 0;
+       }
+       // Drive50 w16: contact was decided in the wheel loop against
+@@ -657,8 +764,8 @@ export class Suspension {
+       // pen/bump shove) a tyre past full droop still reported
+       // contact + load .65, feeding grip/skid slip for a tyre in
+       // the air. Re-decide against the final plane, same rule.
+-      w.contact = w.travel > -this.maxTravel * .92
+-        && raw > -this.maxTravel;
++      w.contact = w.travel > -this.tm(i) * .92
++        && raw > -this.tm(i);
+     }
+     // Per-wheel load (drive8 feedback): compression + load transfer.
+     // Braking (accel<0) loads the front, cornering loads the outside.
+@@ -673,10 +780,10 @@ export class Suspension {
+     // it again before setWheelLoads).
+     const loads = this.wheels.map((w, i) => {
+       const front = i < 2, left = i % 2 === 0;
+-      const transfer = (front ? -accel : accel) * .025
+-        + (this.track > .2 ? (left ? -latG : latG) * .12 : 0);
++      const transfer = (front ? -accel : accel) * this.prof.loadLong
++        + (this.track > .2 ? (left ? -latG : latG) * this.prof.loadLat : 0);
+       w.load = w.contact
+-        ? Math.max(.05, Math.min(2, 1 + w.travel / (this.maxTravel * 2.6) + transfer))
++        ? Math.max(.05, Math.min(2, 1 + w.travel / (this.tm(i) * 2.6) + transfer))
+         : 0;
+       return w.load;
+     });
+diff --git a/rebuild/src/sim/props71.test.ts b/rebuild/src/sim/props71.test.ts
+index 9ea0818..a35d678 100644
+--- a/rebuild/src/sim/props71.test.ts
++++ b/rebuild/src/sim/props71.test.ts
+@@ -6,7 +6,7 @@
+ declare const process: any;
+ import { obstacleResponse, knockScrub } from './obstacle.ts';
+ import { wheelRockBumps } from './rockBump.ts';
+-import { Suspension } from './suspension.ts';
++import { Suspension, SUSP_PROFILES } from './suspension.ts';
+ import { SPECS, type VehicleId } from './vehicles.ts';
+ let fails = 0;
+ const chk = (n: string, ok: boolean, e = '') => {
+@@ -92,7 +92,9 @@ for (const [id, h] of [['cycle', .20], ['lorry', .29], ['sedan', .20]] as const)
+     }
+   }
+   console.log(`  susp ${id} rock h${h} @5 travel=${(maxTr*1000).toFixed(0)}mm loss=${loss}`);
+-  chk(`${id} rock h${h} travel within spec`, maxTr <= sp.suspTravel + 1e-9);
++  // Drive79 laneR: travel spec is per-axle (travF/travR split).
++  chk(`${id} rock h${h} travel within spec`,
++    maxTr <= sp.suspTravel * Math.max(SUSP_PROFILES[id].travF, SUSP_PROFILES[id].travR) + 1e-9);
+ }
+ console.log(fails ? `${fails} FAIL` : 'ALL PASS');
+ process.exit(fails ? 1 : 0);
+diff --git a/rebuild/package.json b/rebuild/package.json
+index b3391d0..e579969 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/sim/drive79Suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/sim/drive79Suspension.test.ts b/rebuild/src/sim/drive79Suspension.test.ts
+new file mode 100644
+index 0000000..0997b15
+--- /dev/null
++++ b/rebuild/src/sim/drive79Suspension.test.ts
+@@ -0,0 +1,158 @@
++// Drive79 laneR: per-vehicle suspension character. Every vehicle
++// must resolve its own profile from the main.ts construction
++// signature (no id), and dive/squat/roll/damper/travel must differ
++// in the direction its real counterpart does — tractor heavy and
++// rigid, sedan firm, scooter twitchy vs bike controlled, auto
++// tippy, lorry rolls more than truck, pickup = Drive75 baseline.
++// Run: node --experimental-strip-types src/sim/drive79Suspension.test.ts
++import { Suspension, SUSP_PROFILES, suspProfileFor } from './suspension.ts';
++import { SPECS, type VehicleId } from './vehicles.ts';
++
++declare const process: any;
++let fail = 0;
++const chk = (n: string, ok: boolean, d = '') => {
++  console.log(ok ? 'PASS' : 'FAIL', n, d); if (!ok) fail++;
++};
++const DT = 1 / 60, DEG = 180 / Math.PI;
++const IDS = Object.keys(SPECS) as VehicleId[];
++const mk = (id: VehicleId, withId = false) => {
++  const s = SPECS[id];
++  return new Suspension(s.suspHz, s.suspTravel, s.wheelbase, s.track,
++    s.axleF, s.axleR, s.wheelHz, id === 'tractor', id === 'auto',
++    withId ? id : undefined);
++};
++function settle(id: VehicleId, accel: number, latG: number) {
++  const s = mk(id); let p: any;
++  for (let t = 0; t < 3; t += DT) p = s.step(DT, 0, 0, 0, () => 0, accel, latG);
++  return p;
++}
++function breaker(id: VehicleId) {
++  const s = mk(id); let pkH = 0, pkP = 0;
++  for (let t = 0; t < 5; t += DT) {
++    const p = s.step(DT, 0, 8.33 * t, 0,
++      (_x: number, z: number) => (z > 20 && z < 20.5) ? .085 : 0, 0, 0);
++    if (t > .5) { pkH = Math.max(pkH, Math.abs(p.heave)); pkP = Math.max(pkP, Math.abs(p.pitch)); }
++  }
++  return { pkH, pkP };
++}
++
++// Signature resolution: main.ts passes no id, so every SPECS
++// signature must land on its own profile (a spec retune that
++// breaks this fails here, not silently in game).
++for (const id of IDS) {
++  const s = SPECS[id];
++  chk(`${id} signature -> own profile`,
++    suspProfileFor(s.suspHz, s.suspTravel, s.wheelbase === 0 ? 0 : s.track,
++      id === 'tractor', id === 'auto') === SUSP_PROFILES[id]);
++}
++chk('explicit id wins', suspProfileFor(1.5, .13, 1.46, false, false, 'sedan')
++  === SUSP_PROFILES.sedan);
++chk('unknown signature -> pickup baseline',
++  suspProfileFor(9, .5, 3, false, false) === SUSP_PROFILES.pickup);
++// No two vehicles share a full profile.
++chk('all 9 profiles distinct',
++  new Set(IDS.map(id => JSON.stringify(SUSP_PROFILES[id]))).size === 9);
++
++// Dive @-6 m/s2: tractor least, scooter fork-dive most of the
++// light gaadi, sedan firmer than pickup, truck/lorry dive hard.
++const dive = Object.fromEntries(IDS.map(id => [id, settle(id, -6, 0)]));
++const dDeg = (id: VehicleId) => dive[id].pitch * DEG;
++chk('dive ordering tractor<sedan<pickup<truck, scooter>bike',
++  dDeg('tractor') < 1.5 && dDeg('sedan') < dDeg('pickup')
++  && dDeg('pickup') < dDeg('truck') && dDeg('scooter') > dDeg('bike') + .3
++  && dDeg('cycle') < dDeg('bike'),
++  IDS.map(id => `${id} ${dDeg(id).toFixed(2)}`).join(' '));
++chk('pickup dive = Drive75 baseline 2.89deg',
++  Math.abs(dDeg('pickup') - 2.89) < .05, dDeg('pickup').toFixed(2));
++// Load transfer follows cgH/wheelbase: cycle/scooter/lorry move
++// the most load, sedan the least of the cars.
++chk('dive load transfer per vehicle',
++  dive.cycle.loads[0] > 1.35 && dive.sedan.loads[0] < dive.pickup.loads[0]
++  && dive.tractor.loads[2] > .7 && dive.scooter.loads[2] < .65,
++  IDS.map(id => `${id} ${dive[id].loads[0].toFixed(2)}/${dive[id].loads[2].toFixed(2)}`).join(' '));
++// Squat @+3 mirrors dive ordering.
++const squat = Object.fromEntries(IDS.map(id => [id, settle(id, 3, 0).pitch * DEG]));
++chk('squat ordering', squat.tractor > -0.8 && squat.sedan > squat.pickup
++  && squat.truck < squat.pickup && squat.scooter < squat.bike,
++  IDS.map(id => `${id} ${squat[id].toFixed(2)}`).join(' '));
++// Roll @.5g: auto tippiest, lorry > pickup > truck > sedan >
++// tractor; auto rear load split is the real signal (centre front).
++const roll = Object.fromEntries(IDS.map(id => [id, settle(id, 0, .5)]));
++const rDeg = (id: VehicleId) => roll[id].roll * DEG;
++chk('roll ordering auto>lorry>truck>pickup>sedan>tractor',
++  rDeg('auto') > rDeg('lorry') && rDeg('lorry') > rDeg('truck')
++  && rDeg('truck') > rDeg('pickup') && rDeg('pickup') > rDeg('sedan')
++  && rDeg('sedan') > rDeg('tractor') && rDeg('tractor') < 1.5,
++  IDS.map(id => `${id} ${rDeg(id).toFixed(2)}`).join(' '));
++chk('auto rear load split under roll',
++  roll.auto.loads[3] > 1.22 && roll.auto.loads[2] < .78 // was ~1.19/.81
++  && Math.abs(roll.auto.wheels[0].travel - roll.auto.wheels[1].travel) < .002,
++  `rear ${roll.auto.loads[2].toFixed(2)}/${roll.auto.loads[3].toFixed(2)}`);
++chk('lorry roll capped below old 7.8deg/g', rDeg('lorry') / .5 < 6.8,
++  (rDeg('lorry') / .5).toFixed(2) + 'deg/g');
++// Breaker @30: heavy gaadi shrug, light gaadi pitch — but nobody
++// launches (cycle was 198mm heave in an early laneR tune).
++const brk = Object.fromEntries(IDS.map(id => [id, breaker(id)]));
++chk('breaker heave bounded + graded',
++  IDS.every(id => brk[id].pkH < .09)
++  && brk.truck.pkH < brk.sedan.pkH && brk.sedan.pkH < brk.bike.pkH
++  && brk.bike.pkH < brk.scooter.pkH && brk.pickup.pkH < .02,
++  IDS.map(id => `${id} ${(brk[id].pkH * 1000).toFixed(0)}mm/${(brk[id].pkP * DEG).toFixed(2)}deg`).join(' '));
++// Per-tyre over a rock (bumpIn FL .09 @5m/s, laneN stone band):
++// that corner travels most, opposite stays calm, tractor front
++// pivot keeps body roll ~0, sedan answers less than pickup.
++function rock(id: VehicleId) {
++  const s = mk(id); let pk = [0, 0, 0, 0], pkRoll = 0;
++  for (let t = 0; t < 3; t += DT) {
++    s.setBumpInput(t > 1 && t < 1.12 ? [.09, 0, 0, 0] : null);
++    const p = s.step(DT, 0, 5 * t, 0, () => 0, 0, 0);
++    if (t > .5) {
++      p.wheels.forEach((w: any, i: number) => { pk[i] = Math.max(pk[i], w.travel); });
++      pkRoll = Math.max(pkRoll, Math.abs(p.roll));
++    }
++  }
++  return { pk, pkRoll };
++}
++for (const id of ['pickup', 'truck', 'sedan', 'lorry', 'auto'] as VehicleId[]) {
++  const r = rock(id);
++  chk(`${id} rock per-tyre independence`,
++    r.pk[0] > .07 && r.pk[1] < .02 && r.pk[2] < .02,
++    `pk=${r.pk.map(v => (v * 1000).toFixed(0)).join('/')}mm roll=${(r.pkRoll * DEG).toFixed(2)}deg`);
++}
++{
++  const r = rock('tractor');
++  chk('tractor rock front pivot, body roll ~0',
++    r.pk[0] > .07 && r.pkRoll * DEG < .2,
++    `pkFL=${(r.pk[0] * 1000).toFixed(0)}mm roll=${(r.pkRoll * DEG).toFixed(2)}deg`);
++}
++// Porch (laneK veranda .286, rear tyres up, settled): every
++// vehicle keeps contact, pitch follows wheelbase/profile, rear
++// travel stays inside its per-axle travel.
++for (const id of IDS) {
++  const s = mk(id); let p: any;
++  for (let t = 0; t < 3; t += DT) {
++    s.setBumpInput(t > 1 ? [0, 0, .286, .286] : null);
++    p = s.step(DT, 0, 0, 0, () => 0, 0, 0);
++  }
++  const travR = SPECS[id].suspTravel * SUSP_PROFILES[id].travR;
++  chk(`${id} porch rear contact + travel in spec`,
++    p.contacts.every(Boolean) && Math.abs(p.wheels[2].travel) <= travR + 1e-9
++    && p.heave > .1,
++    `pitch=${(p.pitch * DEG).toFixed(2)}deg heave=${(p.heave * 1000).toFixed(0)}mm travR=${(p.wheels[2].travel * 1000).toFixed(0)}/${(travR * 1000).toFixed(0)}mm`);
++}
++// Bridge ramp (laneF deck .045 over 4m @30): body follows deck,
++// no launch, pitch peak graded by profile.
++for (const id of IDS) {
++  const s = mk(id); let pkH = 0, pkP = 0;
++  const g = (_x: number, z: number) =>
++    Math.max(0, Math.min(1, (z - 18) / 4)) * .045
++    - Math.max(0, Math.min(1, (z - 30) / 4)) * .045;
++  for (let t = 0; t < 5; t += DT) {
++    const p = s.step(DT, 0, 8.33 * t, 0, g, 0, 0);
++    if (t > .5) { pkH = Math.max(pkH, p.heave); pkP = Math.max(pkP, Math.abs(p.pitch)); }
++  }
++  chk(`${id} bridge ramp follows deck`, pkH > .035 && pkH < .065 && pkP * DEG < 1.2,
++    `pkHeave=${(pkH * 1000).toFixed(0)}mm pkPitch=${(pkP * DEG).toFixed(2)}deg`);
++}
++console.log(fail ? `\n${fail} FAIL` : '\nALL PASS');
++process.exit(fail ? 1 : 0);

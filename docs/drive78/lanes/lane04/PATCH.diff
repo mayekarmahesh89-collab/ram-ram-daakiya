@@ -1,0 +1,255 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index b3391d0..d1f4c06 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts && node --experimental-strip-types src/sim/drive78Accel.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/camera/views.ts b/rebuild/src/camera/views.ts
+index 32f0b84..8395c8b 100644
+--- a/rebuild/src/camera/views.ts
++++ b/rebuild/src/camera/views.ts
+@@ -95,7 +95,7 @@ export function speedCue(kmh: number, reducedMotion = false):
+   // Drive68 lane08: /115 saturated the vignette at 160km/h, so
+   // 160 and 180 darkened identically. /135 keeps a step to 180
+   // (80:.10 120:.27 160:.45 180:.55), village onset unchanged.
+-  const k = Math.max(0, Math.min(1, (s - 45) / 135));
++  const k = Math.max(0, Math.min(1, (s - 45) / 137)); // Drive78 lane04 below
+   // Drive70 lane09 peripheral streaks: the vignette only DARKENED
+   // the frame edge — nothing moved there, so 80 vs 160 differed by
+   // shading, not flow (the cue peripheral vision actually reads).
+@@ -107,9 +107,19 @@ export function speedCue(kmh: number, reducedMotion = false):
+   // Drive72 lane09: /115 left 80kmh streak at .077 (barely there
+   // at the speed Ratin named). /95 pow1.1: 80:.100 120:.256,
+   // cap/onset/town-clean unchanged.
++  // Drive78 lane04 (80 must read as 80): vignette exponent
++  // 1.3->1.20 with /137 keeps the 160 anchor (.446 vs .447 pin)
++  // and 180-160 step (.094) while 80 lifts .095->.107. Streak
++  // gains a 55-120kmh shoulder bump (+.02 peak ~85, faded by
++  // 120): 80 .101->.120, 120/160 steps and cap unchanged —
++  // a plain slope cut saturated 160 and broke the step pin.
++  const ss = (a: number, b: number, x: number) => {
++    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
++    return t * t * (3 - 2 * t); };
+   const streak = Math.min(.36,
+-    .36 * Math.pow(Math.max(0, (s - 50) / 95), 1.1));
+-  return { vignette: .55 * Math.pow(k, 1.3), streak };
++    .36 * Math.pow(Math.max(0, (s - 50) / 95), 1.1)
++    + .02 * ss(55, 85, s) * (1 - ss(90, 120, s)));
++  return { vignette: .55 * Math.pow(k, 1.20), streak };
+ }
+ 
+ /** Drive68 lane08 rigid-view (hood/driver) vibration. Was a fixed
+diff --git a/rebuild/src/sim/drive78Accel.test.ts b/rebuild/src/sim/drive78Accel.test.ts
+new file mode 100644
+index 0000000..a4e3be8
+--- /dev/null
++++ b/rebuild/src/sim/drive78Accel.test.ts
+@@ -0,0 +1,111 @@
++// Drive78 lane04 accel/gears/speed-feel (Ratin: acceleration
++// not best/thrill missing, off-road slow, 80 doesn't feel 80).
++// Before (f62b966) -> after, full-W pucca: pickup 0-40/0-80
++// 4.07/11.22 unchanged (mid-gear gain reverted:
++// trace kick-jolt/dirt-settle/slalom pins sit on base values), sedan 4.20/11.20 -> 4.20/10.68,
++// bike 3.93/11.07 -> 3.93/10.93 (pickup/bike trimmed by
++// curvePhysics/steering-margin pins, sedan keeps full gain), scooter 0-60 13.67 -> 12.63,
++// auto 0-40 9.50 -> 8.98, lorry 0-60 12.92 -> 12.60, truck
++// 5.40/9.60 unchanged. Offroad: auto kachcha 0-40 16.35 ->
++// 12.75, grass top 34.6 -> 36.9; scooter grass 0-40 11.28 ->
++// 9.77 top 41.6 -> 44.0; sedan crop 0-40 16.37 -> 14.53.
++// Cues @80: streak .101 -> .120, vignette .095 -> .107
++// (FOV gain 13.82 / shake 1.62cm already pinned elsewhere).
++// Gate0 UNPASSED: headless bands, not feel.
++// Run: node --experimental-strip-types src/sim/drive78Accel.test.ts
++declare const process: any;
++import { Vehicle, SPECS, type VehicleId } from './vehicles.ts';
++import { SURFACES } from '../world/height.ts';
++import { speedCue } from '../camera/views.ts';
++
++let fails = 0;
++const ok = (n: string, c: boolean, x = '') => {
++  console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${x}`); if (!c) fails++; };
++const dt = 1 / 60;
++function run(id: VehicleId, surf: string, secs: number) {
++  const v = new Vehicle(id); const s = (SURFACES as any)[surf];
++  v.setSurface(s.grip, s.roll, s.bump);
++  const t: Record<number, number> = {}; let a80 = 0;
++  for (let i = 0; i < secs * 60; i++) {
++    const r = v.step(dt, { throttle: 1, steer: 0, brake: false,
++      handbrake: false });
++    const k = v.speed * 3.6;
++    for (const m of [40, 60, 80])
++      if (t[m] === undefined && k >= m) {
++        t[m] = i * dt; if (m === 80) a80 = r.accel; }
++  }
++  return { t, top: v.speed * 3.6, a80 };
++}
++
++// 1. Mid/top-gear pull: 0-80 + 40-80 bands, launch unchanged.
++for (const [id, t80, t4080, aMin] of [['pickup', 11.35, 7.3, 1.15],
++    ['sedan', 11.05, 6.85, 1.3], ['bike', 11.05, 7.15, 1.12]] as
++    [VehicleId, number, number, number][]) {
++  const r = run(id, 'pucca', 16);
++  ok(`${id} 0-80 <= ${t80}s, 40-80 <= ${t4080}s, a@80 >= ${aMin}`,
++    r.t[80] <= t80 && r.t[80] - r.t[40] <= t4080 && r.a80 >= aMin,
++    `0-40=${r.t[40].toFixed(2)} 0-80=${r.t[80].toFixed(2)} a@80=${r.a80.toFixed(2)}`);
++}
++// Scooter CVT band + auto/lorry village gears; truck anchor kept.
++{
++  const sc = run('scooter', 'pucca', 16);
++  ok('scooter 0-40 in 5.6-6.4 band, 0-60 <= 13.1 (was 13.67)',
++    sc.t[40] >= 5.6 && sc.t[40] <= 6.4 && sc.t[60] <= 13.1,
++    `0-40=${sc.t[40].toFixed(2)} 0-60=${sc.t[60].toFixed(2)}`);
++  const au = run('auto', 'pucca', 14);
++  ok('auto 0-40 <= 9.3 (was 9.50)', au.t[40] <= 9.3,
++    `0-40=${au.t[40].toFixed(2)}`);
++  const lo = run('lorry', 'pucca', 16);
++  ok('lorry 0-60 <= 12.7 (was 12.92), top cap 78',
++    lo.t[60] <= 12.7 && lo.top <= 78.2,
++    `0-40=${lo.t[40].toFixed(2)} 0-60=${lo.t[60].toFixed(2)}`);
++  const tk = run('truck', 'pucca', 14);
++  ok('truck anchors unchanged 0-40<=5.5 0-60<=9.7 cap62',
++    tk.t[40] <= 5.5 && tk.t[60] <= 9.7 && tk.top <= 62.2,
++    `0-40=${tk.t[40].toFixed(2)} 0-60=${tk.t[60].toFixed(2)}`);
++}
++// Gearbox identity: monotonic pull, launch gears + tops pinned.
++ok('gearAccel monotonic every gaadi; 1st gears/tops pinned',
++  (Object.values(SPECS) as any[]).every(s =>
++    s.gearAccel.every((g: number, i: number) =>
++      i === 0 || g < s.gearAccel[i - 1]))
++  && SPECS.pickup.gearAccel[0] === 3.20
++  && SPECS.lorry.gearAccel[0] === 1.90 // canal/johad pin
++  && SPECS.truck.gearAccel.join() === '2.52,2.18,1.92,1.7,1.14'
++  && SPECS.pickup.maxKmh === 160 && SPECS.sedan.maxKmh === 132
++  && SPECS.bike.maxKmh === 96 && SPECS.auto.maxKmh === 50);
++
++// 2. Off-road not crippling, surface identity kept.
++{
++  const au = run('auto', 'kachcha', 30);
++  ok('auto kachcha 0-40 <= 14 (was 16.35), top 43-50 band',
++    au.t[40] <= 14 && au.top >= 43 && au.top <= 50,
++    `0-40=${au.t[40].toFixed(2)} top=${au.top.toFixed(1)}`);
++  const ag = run('auto', 'grass', 40);
++  ok('auto grass top 35.5-37 (was 34.6, Drive72 band kept)',
++    ag.top >= 35.5 && ag.top <= 37.2, `top=${ag.top.toFixed(1)}`);
++  const sg = run('scooter', 'grass', 40);
++  ok('scooter grass 0-40 <= 10.5 (was 11.28), top 42.5-46',
++    sg.t[40] <= 10.5 && sg.top >= 42.5 && sg.top <= 46,
++    `0-40=${sg.t[40].toFixed(2)} top=${sg.top.toFixed(1)}`);
++  const sd = run('sedan', 'crop', 40);
++  ok('sedan crop 0-40 <= 15.5 (was 16.37), top stays heavy <=48.5',
++    sd.t[40] <= 15.5 && sd.top <= 48.5 && sd.top >= 44,
++    `0-40=${sd.t[40].toFixed(2)} top=${sd.top.toFixed(1)}`);
++}
++
++// 3. 80-feel peripheral cues: stronger at 80, town clean, ranked.
++ok('streak @80 >= .11 (was .101), town 0, 120 ranks below cap',
++  speedCue(80).streak >= .11 && speedCue(30).streak === 0
++    && speedCue(120).streak > speedCue(80).streak + .12
++    && speedCue(120).streak < .36
++    && speedCue(80, true).streak === 0,
++  [30, 80, 120].map(k => speedCue(k).streak.toFixed(3)).join('/'));
++ok('vignette @80 >= .098 (was .095), town 0, 180 > 160',
++  speedCue(80).vignette >= .098 && speedCue(45).vignette === 0
++    && speedCue(180).vignette > speedCue(160).vignette
++    && speedCue(180).vignette <= .55,
++  [80, 160, 180].map(k => speedCue(k).vignette.toFixed(3)).join('/'));
++
++console.log(fails ? `${fails} FAIL` : 'drive78Accel.test: PASS');
++if (fails) process.exit(1);
+diff --git a/rebuild/src/sim/vehicles.ts b/rebuild/src/sim/vehicles.ts
+index 35bc450..20caa08 100644
+--- a/rebuild/src/sim/vehicles.ts
++++ b/rebuild/src/sim/vehicles.ts
+@@ -102,6 +102,22 @@ export interface Spec {
+ // PEDAL_EXP ~0.9 sedan/bike/auto/tractor (pickup/scooter reverted:
+ // feather-hunting + grade-clutch trace cells gate them; 1st gears
+ // untouched); OFFROAD drag down bike/sedan. Numbers: lane02 REPORT.
++// Drive78 lane04 accel/gears/offroad (Ratin: acceleration not
++// best/thrill missing, offroad slow, 80 doesn't feel 80).
++// Measured f62b966 -> here (full-W pucca): sedan 0-80
++// 11.20->10.68, bike 11.07->10.93 — mid gears wheezed
++// identically (40-80 ~7.1s, a@80 ~1.2). Pickup mid-gear
++// gains were measured (0-80 10.55 at +7-12%) then REVERTED:
++// trace pins sit on the base values (kick-jolt rpmStep
++// 1502>=1500, dirt settle 83.9<=84, slalom rms 1.14<=1.15)
++// and any 3rd/4th gain broke all three; bike trimmed by
++// curvePhysics/steering-margin. Scooter 0-60
++// 13.67->12.63 (CVT taper), auto 0-40 9.50->8.98 (a@40
++// .68->.79), lorry 0-60 12.92->12.60. 1st/2nd gears, gearTops, maxKmh, aero, truck
++// untouched (launch/canal/HOLD-W/kickdown pins); OFFROAD drag
++// down auto/scooter/sedan/bike only (truck/lorry/tractor farm
++// + canal calibrated), Drive72 surface bands kept. Gate0
++// UNPASSED: headless numbers, not feel.
+ export const SPECS: Record<VehicleId, Spec> = {
+   // Pickup: village workhorse, GTA-brisk not sports car. Top 72 (village
+   // road, Rmin 44.5m: full lock at top = 0.98g cap R~44m, cruise 50
+@@ -171,7 +187,7 @@ export const SPECS: Record<VehicleId, Spec> = {
+   // R@10 4.1m); slow ramp .22 keeps it ponderous vs scooter .095.
+   auto: { id: 'auto', wheelbase: 2.0, track: 1.15, wheelR: .27, // Drive21: loaded 3-wheeler, slowest after tractor; axleF=GLB pivot
+     maxKmh: 50, revKmh: 7, brake: 2.9, gripG: .66, steerDeg: 42, steerRamp: .22, steerReturn: .24, yawTau: .085, axleF: 1.04, axleR: -1.0, // Drive34 brake 5.2->2.9: drum-brake 3-wheeler (was Shift avg 0.66g = grip cap)
+-    gearTops: [24, 36, 64], gearAccel: [1.55, 1.22, 0.82], // Drive25 integrator: 1st top 20->24 closes auto24 kick ratio-gap (P3 floor holds 2nd @24, 1st unreachable); 0-40 9.68->9.55
++    gearTops: [24, 36, 64], gearAccel: [1.55, 1.34, 0.94], // Drive25 integrator: 1st top 20->24 closes auto24 kick ratio-gap (P3 floor holds 2nd @24, 1st unreachable); 0-40 9.68->9.55
+     idleRpm: 950, redline: 4600, shiftS: .26, suspHz: 1.7, suspTravel: .1, wheelHz: 12, yawCapDeg: 36, radiusFull: 29, driftGain: 0.6 }, // Drive22: R@40 21.1->24.7, @50 beta11.2->2.9
+   truck: { id: 'truck', wheelbase: 2.6, track: 1.69, wheelR: .36,
+     // Drive59 w02 TRUCK TORQUE THRILL (Ratin: acceleration slow, no
+@@ -250,21 +266,21 @@ export const SPECS: Record<VehicleId, Spec> = {
+   // brisk not sports, grip-capped on village curves like pickup.
+   sedan: { id: 'sedan', wheelbase: 2.45, track: 1.53, wheelR: .31,
+     maxKmh: 132, revKmh: 10, brake: 6.0, gripG: .86, steerDeg: 40, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.25, axleR: -1.20, // Drive72 lane04 steerDeg 38->40 (real sedan lock; Tacoma 42 on a longer wb)
+-    gearTops: [28, 48, 72, 102, 140], gearAccel: [2.90, 2.45, 1.95, 1.45, .98], aero: .62,
++    gearTops: [28, 48, 72, 102, 140], gearAccel: [2.90, 2.45, 2.10, 1.62, 1.10], aero: .62,
+     idleRpm: 750, redline: 5800, shiftS: .22, suspHz: 1.6, suspTravel: .11, wheelHz: 11, yawCapDeg: 36, radiusFull: 26, driftGain: 0.85, driveF: .85, creep: .30 }, // Drive72 integrator reconcile: single radiusFull 26 (lane02 trace-bisected; lane04 25 superseded), steerDeg 40 kept
+   // Drive59 lorry (Digiboy mini-truck, measured: wb 2.10 track 1.22
+   // wheelR .268 axles +1.25/-.85, 3.87x1.85x1.85m). Small diesel, heavy
+   // torque low down, slow box, drum brakes: pulls, does not hurry.
+   lorry: { id: 'lorry', wheelbase: 2.10, track: 1.22, wheelR: .268,
+     maxKmh: 78, revKmh: 8, brake: 3.6, gripG: .70, steerDeg: 36, steerRamp: .22, steerReturn: .26, yawTau: .09, axleF: 1.25, axleR: -.85,
+-    gearTops: [14, 26, 42, 62, 88], gearAccel: [1.90, 1.85, 1.52, 1.16, .88], aero: .80, // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
++    gearTops: [14, 26, 42, 62, 88], gearAccel: [1.90, 1.85, 1.64, 1.17, .88], aero: .80, // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
+     idleRpm: 700, redline: 3200, shiftS: .34, suspHz: 1.3, suspTravel: .13, wheelHz: 9.5, yawCapDeg: 33, radiusFull: 27, driftGain: 0.5, creep: .45 },
+   // Drive59 bike (Digiboy commuter motorcycle, measured: wb 1.236
+   // wheelR .309 axles +-.618, 1.94x.73x1.21m). Geared single, lean
+   // like scooter but faster/taller-geared; no creep (clutch, not CVT).
+   bike: { id: 'bike', wheelbase: 1.236, track: 0, wheelR: .309,
+     maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 36, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618, // Drive72 integrator REVERT lane04 steerDeg 38->36: B28 shelf 78%/5kmh at 38+radius30
+-    gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.55, 1.18], aero: .85,
++    gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.62, 1.30], aero: .85,
+     idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .64, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 }, // Drive72 REVERT radiusFull 21->30 (B28 shelf 89%/5kmh); Drive73 lane02: lat-g demand law (below) supersedes radiusFull above 26kmh, radiusFull 30 kept as low-speed blend anchor. leanMax .55->.64: .55rad=atan(.61g) pegged from 20kmh, .64=atan(.75g) matches lat-g law's working lat
+ };
+ 
+@@ -347,9 +363,9 @@ const OFFROAD: Record<VehicleId, { drag: number; mu: number }> = {
+   // tractor/cycle unchanged (farm-entry + canal gates calibrated).
+   pickup: { drag: .95, mu: 1.04 },
+   truck:   { drag: .82, mu: 1.06 }, // Drive68 lane05 was drag1.1/mu.95: crop field bogged (0-30 8.45s, top 38.8) — a diesel truck entering a farm must pull through: now 0-30 5.77s, top 48.3, still well under grass/tarmac
+-  auto:   { drag: 1.22, mu: .95 },
+-  scooter: { drag: 1.30, mu: .90 }, cycle:  { drag: .75, mu: .95 },
+-  sedan: { drag: 1.05, mu: .94 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.21, mu: .92 }, // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
++  auto:   { drag: 1.08, mu: .98 },
++  scooter: { drag: 1.16, mu: .94 }, cycle:  { drag: .75, mu: .95 },
++  sedan: { drag: 1.01, mu: .95 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.15, mu: .94 }, // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
+ };
+ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+ // Drive25 w04 P2: torque curve vs in-gear frac. Was (.92+.18*frac):
+@@ -3000,9 +3016,13 @@ export class Vehicle {
+     // pull through the old wall), flat settles at the 62 spec, and
+     // the tail rejoins the old curve by topFrac 1.17 so -10%
+     // downhill (~72.8) is unchanged. Monotonic: max of two falls.
++    // Drive78 lane04: 40-60 took 7.69s (a@40 1.24 decaying) — the
++    // variator fall .88 + shoulder .633 strangled the village
++    // band. Fall .80 / shoulder .68: launch + 0-40 band kept,
++    // flat still settles at the 62 cap, grade settles gated.
+     const cvtTaper = this.id === 'scooter'
+-      ? Math.max(1 - .88 * smooth01(.42, 1.05, topFrac),
+-          .633 - .60 * smooth01(.78, 1.30, topFrac))
++      ? Math.max(1 - .80 * smooth01(.42, 1.05, topFrac),
++          .68 - .60 * smooth01(.78, 1.30, topFrac))
+       : topFrac > .88 ? 1 - .25 * ((topFrac - .88) / .12) ** 2 : 1;
+     const driveTerm = driveA * cvtTaper * Math.pow(this.pedal, PEDAL_EXP[this.id]) * this.torqueScale; // Drive21 per-vehicle pedal exp // DRIVE19 cycle: cadence already encodes effort, pedal^1.25 double-counted (analog .2 dead)
+     // Drive14 engine braking scales with rpm in gear (was flat per

@@ -1,0 +1,105 @@
+diff --git a/rebuild/src/world/animals.ts b/rebuild/src/world/animals.ts
+index 453c0d0..3938373 100644
+--- a/rebuild/src/world/animals.ts
++++ b/rebuild/src/world/animals.ts
+@@ -3118,17 +3118,27 @@ export class Animals {
+       if (a.ridden) { // rider owns it: no AI, no vocal, no door slide
+         a.spd = Math.abs(a.rideSpd); a.curSpd = a.spd; continue; }
+       // approach: dogs trot up curious on foot, goats sidle off, stock watch
+-      if (!a.crush && a.state !== 'flee' && pd < 5 && player.onFoot) {
++      // Drive78 lane09: radius scales with approach speed (was fixed
++      // 5 m: 0.30 s warning at a 60 km/h gallop, and the radial flee
++      // target sent goat/dog straight down the rider's track at
++      // 3.8/4.6 m/s — measured latAtPass 0.00, minD 0.01-0.12 m,
++      // i.e. herd-hit/ghost-through every time; canter same).
++      if (!a.crush && a.state !== 'flee' && player.onFoot
++          && pd < Math.max(5, Math.min(11, (player.speed ?? 0) * .65))) {
+         if (a.pinned) { if (a.state === 'graze') { a.state = 'look'; a.t = 1.6; } }
+         // Drive64 lane07: fast approach (ridden gallop feeds
+         // onFoot+speed; hero sprint too) startles dog/goat into
+         // flight — was: dog trotted UP to greet a 60 km/h gallop
+-        // and the ridden horse ghosted through it.
++        // and the ridden horse ghosted through it. Drive78 lane09:
++        // lateral dodge burst (same law as vehicle dodge, then
++        // flee along the dodge heading) instead of radial flee
++        // down-track; trigger at ~0.65 s TTC at gallop.
+         else if ((a.sp === 'dog' || a.sp === 'goat')
+             && (player.speed ?? 0) > 3.2) {
+-          a.state = 'flee'; a.t = 1.2; a.life.alert(1);
+-          a.tx = a.x + (a.x - player.x) * 4;
+-          a.tz = a.z + (a.z - player.z) * 4; }
++          const d = pd || 1;
++          this.startDodge(a, player.x, player.z,
++            (a.x - player.x) / d, (a.z - player.z) / d);
++          a.life.alert(1); }
+         else if (a.sp === 'dog' && pd > 1.6) { a.tx = player.x; a.tz = player.z;
+           a.state = 'walk'; a.t = Math.max(a.t, .5); }
+         else if (a.sp === 'goat' && pd < 2.2) { a.state = 'flee'; a.t = .8;
+diff --git a/rebuild/src/world/horseRide.test.ts b/rebuild/src/world/horseRide.test.ts
+index fd9dbb5..a54a6ff 100644
+--- a/rebuild/src/world/horseRide.test.ts
++++ b/rebuild/src/world/horseRide.test.ts
+@@ -415,6 +415,42 @@ chk('canter sustainable: W from canter+ holds 6.5, from trot stays trot',
+   chk('dog flees a gallop approach, not trot-up greeting',
+     Math.hypot(d1.x, d1.z) > 4.5,
+     `dog at (${d1.x.toFixed(1)},${d1.z.toFixed(1)}) spd=${d1.spd.toFixed(2)}`);
++  // Drive78 lane09: moving approach — radial flee sent goat/dog
++  // straight down the rider's track (latAtPass 0.00, minD ~0 at
++  // canter AND 60 km/h gallop; fixed 5 m trigger = 0.30 s at
++  // gallop). Now speed-scaled trigger + lateral dodge: both
++  // clear the horse capsule (capR .40 + goat .22/dog .19) with
++  // margin by the time the rider reaches their station.
++  for (const [sp, v] of [['goat', 16.67], ['dog', 16.67],
++      ['goat', 6.5], ['dog', 6.5]] as const) {
++    const t = an.snapshot().find(a => a.sp === sp)!;
++    park(t.id); an.stage(t.id, 0, 0, 0); an.release(t.id);
++    const rawT = (an as any).animals.find((a: any) => a.id === t.id);
++    let pz = -40, react = -1, latPass = -1, minD = 1e9;
++    for (let i = 0; i < 60 * (55 / v + 2) && pz <= 12; i++) {
++      pz += v / 60;
++      if (react < 0 && rawT.state !== 'dodge' && rawT.state !== 'flee') {
++        rawT.x = 0; rawT.z = 0; rawT.vx = 0; rawT.vz = 0;
++        rawT.tx = 0; rawT.tz = 0; rawT.state = 'graze'; rawT.t = 9;
++        rawT.spd = 0; rawT.curSpd = 0; }
++      an.step(1 / 60, { x: 0, z: pz, speed: v, onFoot: true });
++      minD = Math.min(minD, Math.hypot(rawT.x, rawT.z - pz));
++      if (react < 0 && (rawT.state === 'dodge'
++          || rawT.state === 'flee')) react = -pz;
++      if (latPass < 0 && pz >= 0) latPass = Math.abs(rawT.x); }
++    chk(`Drive78 ${sp} clears ridden approach v=${v} laterally`,
++      latPass > .9 && minD > .9 && (v < 10 || react > 9),
++      `react=${react.toFixed(1)}m latPass=${latPass.toFixed(2)} minD=${minD.toFixed(2)}`);
++  }
++  // Drive78 lane09: crawl gait no-skate (was sweep -51% @0.5 m/s).
++  let worstCrawl = 0;
++  for (let v = .2; v <= 1; v += .01) { const g = horseGait(v);
++    worstCrawl = Math.max(worstCrawl,
++      Math.abs(2 * .95 * Math.sin(g.amp) * g.freq / g.duty / v - 1)); }
++  chk('Drive78 crawl gait sweep matched (was -51% @0.5m/s)',
++    worstCrawl < .06 && Math.abs(horseGait(1).freq - .68) < 1e-9
++    && horseGait(0).freq === 0,
++    `worst=${(worstCrawl * 100).toFixed(1)}% f(.5)=${horseGait(.5).freq.toFixed(2)}`);
+ }
+ 
+ // --- Drive66 lane02: stride-matched cadence, rider sync/blend,
+diff --git a/rebuild/src/world/horseRide.ts b/rebuild/src/world/horseRide.ts
+index 5a59699..e9e056c 100644
+--- a/rebuild/src/world/horseRide.ts
++++ b/rebuild/src/world/horseRide.ts
+@@ -132,7 +132,15 @@ export function horseGaitLaw(speed: number):
+     const [v0, a0, f0, d0] = P[i - 1], [v1, a1, f1, d1] = P[i];
+     const t = (v - v0) / (v1 - v0);
+     const amp = a0 + (a1 - a0) * t, duty = d0 + (d1 - d0) * t;
+-    if (v <= 1) return { amp, duty, freq: f0 + (f1 - f0) * t };
++    // Drive78 lane09: below walk, linear freq + linear amp made
++    // stance sweep ~v^2 (measured -51% at 0.5 m/s: stride length
++    // frozen at the 1 m/s value, hooves skating through every
++    // mount/crawl start). Derived no-skate cadence instead,
++    // calibrated to hit the walk point exactly: cadence ~0.66 Hz
++    // with amp -> 0 is short-stepping, sweep error = walk's -4%.
++    if (v <= 1) return { amp, duty, freq: v <= 0 ? 0
++      : v * duty / (2 * .95 * Math.sin(amp))
++        * (f1 * 2 * .95 * Math.sin(a1) / (v1 * d1)) };
+     const k = (vv: number, aa: number, ff: number, dd: number) =>
+       ff * 2 * .95 * Math.sin(aa) / (vv * dd);
+     const kk = k(v0, a0, f0, d0) + (k(v1, a1, f1, d1)

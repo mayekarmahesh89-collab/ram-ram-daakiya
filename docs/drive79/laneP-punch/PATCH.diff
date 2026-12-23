@@ -1,0 +1,971 @@
+diff --git a/rebuild/src/world/punch.ts b/rebuild/src/world/punch.ts
+new file mode 100644
+--- /dev/null
++++ b/rebuild/src/world/punch.ts
+@@ -0,0 +1,468 @@
++// punch.ts — Drive79 laneP: on-foot punches with human flow.
++// Pure logic, no THREE/DOM (heroActions.ts pattern): main.ts owns
++// input/targets/root motion, assets.ts owns bones; this file owns
++// the combo state machine, pose curves, stamina and NPC reaction
++// numbers so they are unit-tested headless.
++//
++// Why procedural: hero.glb carries only Idle/Walk/Run clips (no
++// punch clip exists in the shipped cast), NPC GLBs likewise. A
++// punch is therefore a bone-offset layer over Idle_Loop, same
++// discipline as heroLife talk/crouch (boneRot + undoOffsets in
++// assets.ts, clock-spin invariant). HONEST CEILING: this can read
++// as a believable village brawl — weight transfer, hip-before-
++// shoulder sequencing, guard, planted feet — it cannot read as
++// mocap. No finger bones (fist is palm placement), no facial
++// reaction, no cloth-muscle secondary beyond the existing cloth
++// springs, feet are planted by root-motion design not foot IK
++// targets. A Mixamo/CMU punch clip retarget would beat this and
++// should replace the pose layer if one is ever licensed in; the
++// FSM/stamina/reaction numbers below would carry over unchanged.
++//
++// Human-flow rules encoded here (the anti-robot list):
++//  1. Kinetic chain: pelvis yaws first, shoulders lag ~35ms,
++//     arm extends last; head counter-yaws so eyes stay on target.
++//  2. Anticipation is small and opposite (counter-rotate + dip),
++//     strike is explosive ease-out, retract is slower than strike
++//     and returns to GUARD, never to a hanging arm.
++//  3. Weight transfers rear->lead foot through the strike
++//     (pelvisShift), knees soften, pelvis drops; the non-punching
++//     hand stays glued to the chin, elbow down.
++//  4. Footwork: a short step-in during windup/strike (root
++//     velocity profile integrating to stepM), then PLANTED in
++//     recovery — no sliding while the arm retracts. A whiff
++//     overextends: longer recovery + a small stumble-step back.
++//     A landed punch cancels into the next combo hit sooner.
++//  5. Combo is jab -> cross -> hook -> body, each with its own
++//     timing/power/reach; inputs buffer 0.22s and only cancel
++//     after the cancel point, so mashing cannot machine-gun and
++//     a late press still flows. Combo window 0.55s after a hit
++//     ends; letting it lapse resets to jab (guard bounce between).
++//  6. Stamina: every punch costs, regen only after a delay, low
++//     stamina = slower, weaker, guard droops. Exhausted presses
++//     are refused with an event (caller teaches, no silent eat).
++
++export type PunchKind = 'jab' | 'cross' | 'hook' | 'body';
++export const COMBO: readonly PunchKind[] =
++  ['jab', 'cross', 'hook', 'body'] as const;
++
++export interface PunchSpec {
++  kind: PunchKind;
++  side: 'L' | 'R';        // punching hand (orthodox: lead = left)
++  durS: number;           // full cycle at fresh stamina
++  contactS: number;       // fist reaches full extension / hit test
++  cancelS: number;        // buffered next punch may start here
++  stamina: number;        // cost 0..100 pool
++  reachM: number;         // fist reach from hero centre (+target r)
++  arcCos: number;         // min facing dot to connect
++  power: number;          // 1 = solid cross
++  stepM: number;          // step-in distance over windup+strike
++  hipYaw: number;         // rad at contact; hero +Z fwd, +X left:
++                          // left-side-forward = negative Y yaw
++  shoulderYaw: number;    // rad at contact (lags hip, larger)
++  lean: number;           // spine pitch rad at contact (+ fwd)
++  dropM: number;          // pelvis drop at contact
++  shiftM: number;         // pelvis lateral shift at contact
++                          // (+ toward lead/left foot)
++  guardDrop: number;      // how far the OTHER hand may sag (0=chin)
++}
++export const PUNCHES: Record<PunchKind, PunchSpec> = {
++  // Jab: fast, short, mostly arm+shoulder, small step, sets range.
++  jab: { kind: 'jab', side: 'L', durS: .36, contactS: .13,
++    cancelS: .20, stamina: 7, reachM: 1.55, arcCos: .55,
++    power: .55, stepM: .16, hipYaw: -.16, shoulderYaw: -.30,
++    lean: .06, dropM: .015, shiftM: .030, guardDrop: 0 },
++  // Cross: rear hand, full hip rotation, weight onto lead foot,
++  // rear heel pivots (knee/heel channels in pose).
++  cross: { kind: 'cross', side: 'R', durS: .44, contactS: .17,
++    cancelS: .26, stamina: 10, reachM: 1.60, arcCos: .60,
++    power: .85, stepM: .24, hipYaw: .34, shoulderYaw: .52,
++    lean: .10, dropM: .025, shiftM: .055, guardDrop: .05 },
++  // Hook: lead hand arcs in, elbow bent at contact, torso unwinds
++  // the other way, lateral weight shift, shorter reach, wider arc.
++  hook: { kind: 'hook', side: 'L', durS: .48, contactS: .20,
++    cancelS: .30, stamina: 12, reachM: 1.35, arcCos: .35,
++    power: 1.0, stepM: .12, hipYaw: -.42, shoulderYaw: -.62,
++    lean: .08, dropM: .035, shiftM: .045, guardDrop: .08 },
++  // Body: rear hand digs low, deep dip + lean, finisher; longest
++  // recovery, the one you feel in your legs afterwards.
++  body: { kind: 'body', side: 'R', durS: .54, contactS: .22,
++    cancelS: .38, stamina: 14, reachM: 1.45, arcCos: .50,
++    power: 1.15, stepM: .20, hipYaw: .40, shoulderYaw: .58,
++    lean: .24, dropM: .075, shiftM: .060, guardDrop: .10 },
++};
++
++export const STAMINA = {
++  max: 100,
++  regenPerS: 15,          // after regenDelayS with no punch
++  regenDelayS: .75,
++  exhaustedBelow: 14,     // press refused under this (event fired)
++  tiredBelow: 35,         // slow/weak/droopy under this
++  tiredSpeed: .80,        // punch clock scale when tired
++  tiredPower: .72,
++  bufferS: .22,           // input buffer
++  comboWindowS: .55,      // after a punch ends, next keeps combo
++  whiffRecover: 1.22,     // recovery stretch on a miss
++  hitRecover: .84,        // recovery shrink on a connect
++  guardHoldS: 1.1,        // guard stays up this long after combo
++} as const;
++
++export interface PunchState {
++  active: PunchKind | null;
++  idx: number;            // combo index of active / next punch
++  t: number;              // seconds into active punch (scaled clock)
++  buffer: number;         // buffered press seconds left
++  comboWindow: number;    // seconds left to continue the combo
++  guardT: number;         // seconds guard remains up (idle)
++  stamina: number;
++  sincePunch: number;     // for regen delay
++  contactFired: boolean;
++  contactHit: boolean | null; // caller sets via registerContact
++  speed: number;          // clock scale locked at punch start
++  powerScale: number;     // locked at punch start
++  exhaustedFlash: number; // HUD/teach timer after a refused press
++}
++export const createPunch = (): PunchState => ({
++  active: null, idx: 0, t: 0, buffer: 0, comboWindow: 0, guardT: 0,
++  stamina: STAMINA.max, sincePunch: 99, contactFired: false,
++  contactHit: null, speed: 1, powerScale: 1, exhaustedFlash: 0,
++});
++export const punchBusy = (s: PunchState): boolean => s.active !== null;
++export const punchTired = (s: PunchState): boolean =>
++  s.stamina < STAMINA.tiredBelow;
++
++/** Punch button pressed (edge). Buffers during a punch; starts
++ *  immediately when idle and legal. Returns what happened so the
++ *  caller can teach/refuse honestly instead of eating the press. */
++export function pressPunch(s: PunchState, canPunch: boolean):
++  'started' | 'buffered' | 'exhausted' | 'refused' {
++  if (!canPunch) return 'refused';
++  if (s.active) { s.buffer = STAMINA.bufferS; return 'buffered'; }
++  if (s.stamina < STAMINA.exhaustedBelow) {
++    s.exhaustedFlash = .9; return 'exhausted';
++  }
++  startPunch(s);
++  return 'started';
++}
++function startPunch(s: PunchState, keepCombo = false): void {
++  if (!keepCombo && s.comboWindow <= 0) s.idx = 0;      // lapsed: back to jab
++  const spec = PUNCHES[COMBO[s.idx]];
++  s.active = spec.kind; s.t = 0;
++  s.contactFired = false; s.contactHit = null;
++  s.buffer = 0; s.comboWindow = 0; s.sincePunch = 0;
++  const tired = punchTired(s);
++  s.speed = tired ? STAMINA.tiredSpeed : 1;
++  s.powerScale = tired ? STAMINA.tiredPower : 1;
++  s.stamina = Math.max(0, s.stamina - spec.stamina);
++  s.guardT = STAMINA.guardHoldS;
++}
++/** Caller hit-test result at the contact event. A connect lets
++ *  the combo flow (shorter recovery); a whiff overextends. */
++export function registerContact(s: PunchState, hit: boolean): void {
++  if (s.active && s.contactHit === null) s.contactHit = hit;
++}
++export interface PunchEvent {
++  started: PunchKind | null;   // combo cancel started this step
++  contact: PunchKind | null;   // hit-test moment (once per punch)
++  ended: PunchKind | null;
++  whiffed: boolean;            // ended with no connect
++}
++/** Advance. dt real seconds; the punch clock scales by stamina
++ *  speed locked at start (no mid-punch tempo jump). */
++export function stepPunch(s: PunchState, dt: number): PunchEvent {
++  const ev: PunchEvent = { started: null, contact: null,
++    ended: null, whiffed: false };
++  if (!(dt > 0)) return ev;
++  s.sincePunch += dt;
++  s.exhaustedFlash = Math.max(0, s.exhaustedFlash - dt);
++  if (!s.active) {
++    s.comboWindow = Math.max(0, s.comboWindow - dt);
++    if (s.comboWindow === 0) s.idx = 0;
++    s.guardT = Math.max(0, s.guardT - dt);
++    if (s.sincePunch > STAMINA.regenDelayS)
++      s.stamina = Math.min(STAMINA.max,
++        s.stamina + STAMINA.regenPerS * dt);
++    return ev;
++  }
++  const spec = PUNCHES[s.active];
++  const prev = s.t;
++  s.t += dt * s.speed;
++  s.buffer = Math.max(0, s.buffer - dt * s.speed);
++  if (!s.contactFired && prev < spec.contactS
++      && s.t >= spec.contactS) {
++    s.contactFired = true; ev.contact = spec.kind;
++  }
++  // Recovery length depends on connect/whiff once known; before
++  // the caller answers (same frame) assume neutral.
++  const recover = s.contactHit === true ? STAMINA.hitRecover
++    : s.contactHit === false ? STAMINA.whiffRecover : 1;
++  const dur = spec.contactS
++    + (spec.durS - spec.contactS) * recover;
++  const cancelAt = spec.contactS
++    + (spec.cancelS - spec.contactS) * recover;
++  // Buffered combo cancel: only after cancel point, only if the
++  // next punch is affordable (else the press dies honestly and
++  // the guard stays up — no free exhausted combo).
++  if (s.buffer > 0 && s.t >= cancelAt && s.idx < COMBO.length - 1) {
++    const next = PUNCHES[COMBO[s.idx + 1]];
++    if (s.stamina >= STAMINA.exhaustedBelow
++        || s.stamina >= next.stamina) {
++      s.idx++; startPunch(s, true); ev.started = s.active;
++      return ev;
++    }
++    s.buffer = 0; s.exhaustedFlash = .9;
++  }
++  if (s.t >= dur) {
++    ev.ended = spec.kind;
++    ev.whiffed = s.contactHit !== true;
++    s.active = null; s.t = 0;
++    s.idx = s.idx >= COMBO.length - 1 ? 0 : s.idx + 1;
++    s.comboWindow = STAMINA.comboWindowS;
++    s.guardT = STAMINA.guardHoldS;
++    // A press buffered late in recovery still flows if legal.
++    if (s.buffer > 0 && s.stamina >= STAMINA.exhaustedBelow) {
++      startPunch(s, true); ev.started = s.active;
++    } else s.buffer = 0;
++  }
++  return ev;
++}
++/** Drain stamina from outside (sprint sharing the pool, if the
++ *  caller ever wires it). Clamped, never negative. */
++export function drainStamina(s: PunchState, amount: number): void {
++  s.stamina = Math.max(0, Math.min(STAMINA.max,
++    s.stamina - Math.max(0, amount || 0)));
++  if (amount > 0) s.sincePunch = Math.min(s.sincePunch, .2);
++}
++
++// ---- Pose ------------------------------------------------------------
++// Channels assets.ts maps onto Mixamo bones. Arm lift = upperarm
++// forward swing rad (0 hanging, ~1.5 horizontal forward), flex =
++// elbow bend rad (0 straight, ~2.05 fist at chin in guard),
++// pronate = forearm twist rad, abduct = arm out from ribs rad.
++export interface ArmPose { lift: number; flex: number;
++  pronate: number; abduct: number }
++export interface PunchPose {
++  weight: number;         // 0..1 layer weight (guard in/out)
++  guardW: number;         // 0..1 hands-up amount
++  armL: ArmPose; armR: ArmPose;
++  hipYaw: number; shoulderYaw: number; headYaw: number;
++  spinePitch: number; spineRoll: number;
++  pelvisDropM: number; pelvisShiftM: number;
++  kneeLead: number; kneeRear: number;  // extra bend rad
++  heelRear: number;       // 0..1 rear heel pivot lift (cross/body)
++  stepVelMps: number;     // root forward velocity (footwork)
++  latVelMps: number;      // root lateral velocity (+ = lead side)
++  bounce: number;         // guard bounce phase amount 0..1
++}
++const GUARD: ArmPose = { lift: .72, flex: 2.02, pronate: .25,
++  abduct: .16 };
++const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
++const easeOut = (x: number) => 1 - Math.pow(1 - clamp01(x), 3);
++const easeInOut = (x: number) => {
++  const t = clamp01(x); return t * t * (3 - 2 * t);
++};
++const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
++const lerpArm = (a: ArmPose, b: ArmPose, t: number): ArmPose => ({
++  lift: lerp(a.lift, b.lift, t), flex: lerp(a.flex, b.flex, t),
++  pronate: lerp(a.pronate, b.pronate, t),
++  abduct: lerp(a.abduct, b.abduct, t),
++});
++/** Strike extension 0..1 for a punch at time t: small negative
++ *  anticipation, explosive rise to contact, brief settle with a
++ *  touch of overshoot decay, slower retract to guard. Exported
++ *  for tests (monotone rise, retract slower than strike). */
++export function extensionAt(spec: PunchSpec, t: number,
++  recover = 1): number {
++  const windup = spec.contactS * .45;
++  if (t < windup) // anticipation: pull back ~8% + dip (pose adds)
++    return -.08 * Math.sin(Math.PI * t / windup);
++  if (t < spec.contactS)
++    return easeOut((t - windup) / (spec.contactS - windup));
++  const dur = spec.contactS + (spec.durS - spec.contactS) * recover;
++  const x = clamp01((t - spec.contactS) / Math.max(.01, dur - spec.contactS));
++  // Hold/settle first 18% of recovery (fist stays out, body
++  // absorbs), then ease back. Retract >> strike duration.
++  if (x < .18) return 1 - .04 * (x / .18);
++  return .96 * (1 - easeInOut((x - .18) / .82));
++}
++/** Full pose for the current state. timeS = wall clock for the
++ *  guard bounce (caller passes simT). Idle with guard down =
++ *  weight 0 (layer off, idle life owns the arms). */
++export function punchPose(s: PunchState, timeS: number): PunchPose {
++  const tired = punchTired(s);
++  const guardCap = tired ? .55 : 1;   // tired guard droops
++  const bounce = Math.abs(Math.sin(timeS * 5.2)) ;
++  if (!s.active) {
++    const gw = clamp01(s.guardT / .35) * guardCap
++      * (s.guardT > 0 ? 1 : 0);
++    const drop = (1 - gw) * .5 + (tired ? .18 : 0);
++    const arm = (side: 'L' | 'R'): ArmPose => ({
++      lift: GUARD.lift * gw + .06 * bounce * gw
++        + (side === 'L' ? .05 : 0),
++      flex: GUARD.flex * gw + .35 * (1 - gw),
++      pronate: GUARD.pronate * gw,
++      abduct: GUARD.abduct + .05 * (1 - gw),
++    });
++    return { weight: gw, guardW: gw, armL: arm('L'), armR: arm('R'),
++      hipYaw: -.10 * gw, shoulderYaw: -.16 * gw,
++      headYaw: .10 * gw, spinePitch: .07 * gw + drop * .06,
++      spineRoll: .02 * gw, pelvisDropM: .030 * gw,
++      pelvisShiftM: .012 * gw,
++      kneeLead: .16 * gw, kneeRear: .13 * gw, heelRear: .25 * gw,
++      stepVelMps: 0, latVelMps: 0, bounce: bounce * gw };
++  }
++  const spec = PUNCHES[s.active];
++  const recover = s.contactHit === true ? STAMINA.hitRecover
++    : s.contactHit === false ? STAMINA.whiffRecover : 1;
++  const ext = extensionAt(spec, s.t, recover);
++  const extHip = extensionAt(spec, s.t + .035, recover); // hip leads
++  const extSh = extensionAt(spec, s.t - .0, recover);
++  const extArm = extensionAt(spec, Math.max(0, s.t - .015), recover);
++  const windup = spec.contactS * .45;
++  const anticip = s.t < windup
++    ? Math.sin(Math.PI * s.t / windup) : 0;
++  // Punching arm target at full extension per kind. Hook stays
++  // bent and swings across (abduct up, pronate down); body digs
++  // low (lift smaller, lean/drop carry it).
++  const strike: ArmPose = spec.kind === 'hook'
++    ? { lift: 1.28, flex: 1.05, pronate: -.15, abduct: .62 }
++    : spec.kind === 'body'
++      ? { lift: 1.02, flex: .28, pronate: .85, abduct: .20 }
++      : { lift: 1.50, flex: .10, pronate: .95, abduct: .07 };
++  const punchArm = lerpArm(GUARD, strike, clamp01(extArm));
++  if (extArm < 0) { // anticipation pull-back
++    punchArm.lift += extArm * .5; punchArm.flex -= extArm * .6;
++  }
++  // Guard hand: glued to chin, tiny counter-pump opposite the
++  // strike, sags only as spec/tiredness allow.
++  const guardArm: ArmPose = {
++    lift: GUARD.lift - spec.guardDrop * clamp01(ext)
++      - (tired ? .14 : 0) + .03 * bounce,
++    flex: GUARD.flex - spec.guardDrop * .8 * clamp01(ext)
++      - (tired ? .25 : 0),
++    pronate: GUARD.pronate, abduct: GUARD.abduct + .04 * clamp01(ext),
++  };
++  const lead = spec.side === 'L';
++  // Footwork velocity: bell over windup+strike integrating to
++  // ~stepM, zero in recovery (planted). Whiff: small backward
++  // stumble step late in recovery. Hook steps slightly lateral.
++  let stepVel = 0, latVel = 0;
++  if (s.t < spec.contactS) {
++    const x = clamp01(s.t / spec.contactS);
++    stepVel = spec.stepM / spec.contactS * 1.5
++      * Math.sin(Math.PI * Math.min(1, x * 1.15)) * s.speed;
++    if (spec.kind === 'hook') latVel = stepVel * .45;
++  } else if (s.contactHit === false) {
++    const dur = spec.contactS
++      + (spec.durS - spec.contactS) * recover;
++    const x = clamp01((s.t - spec.contactS)
++      / Math.max(.01, dur - spec.contactS));
++    stepVel = -.35 * Math.sin(Math.PI * x) * s.speed; // stumble back
++  }
++  const hipYaw = lerp(-.10, spec.hipYaw, clamp01(extHip))
++    - anticip * .05 * Math.sign(spec.hipYaw || 1);
++  const shoulderYaw = lerp(-.16, spec.shoulderYaw, clamp01(extSh))
++    - anticip * .07 * Math.sign(spec.shoulderYaw || 1);
++  return {
++    weight: 1, guardW: 1,
++    armL: lead ? punchArm : guardArm,
++    armR: lead ? guardArm : punchArm,
++    hipYaw, shoulderYaw,
++    headYaw: -shoulderYaw * .55,       // eyes stay on target
++    spinePitch: lerp(.07, spec.lean, clamp01(ext))
++      + anticip * .03,
++    spineRoll: (lead ? -.05 : .05) * clamp01(ext),
++    pelvisDropM: lerp(.030, .030 + spec.dropM, clamp01(extHip))
++      + anticip * .012,
++    pelvisShiftM: lerp(.012, spec.shiftM, clamp01(extHip))
++      - anticip * .014,                 // load rear, transfer lead
++    kneeLead: .16 + .22 * clamp01(extHip),
++    kneeRear: .13 + (lead ? .05 : .18) * clamp01(extHip),
++    heelRear: lead ? .25 : .25 + .75 * clamp01(extHip),
++    stepVelMps: stepVel, latVelMps: latVel,
++    bounce: bounce * (1 - clamp01(ext)),
++  };
++}
++
++// ---- Target + NPC reaction ------------------------------------------
++export interface PunchCandidate {
++  id: string; distM: number; facingDot: number; losClear: boolean;
++}
++/** Nearest connectable target for this punch, or null (whiff).
++ *  Reach includes target body radius via caller distM = centre
++ *  distance; arc widens for the hook, tightens for the cross. */
++export function pickPunchTarget(spec: PunchSpec,
++  cands: readonly PunchCandidate[]): PunchCandidate | null {
++  let best: PunchCandidate | null = null;
++  for (const c of cands) {
++    if (!c.losClear || c.distM > spec.reachM) continue;
++    if (c.facingDot < spec.arcCos && c.distM > .75) continue;
++    if (!best || c.distM < best.distM) best = c;
++  }
++  return best;
++}
++export interface HitReaction {
++  impulseMps: number;     // knockback speed along punch dir
++  staggerS: number;
++  headSnap: number;       // rad, peak
++  torsoPitch: number;     // rad backward peak
++  armFlail: number;       // 0..1
++  composureLoss: number;
++  composureAfter: number;
++  down: boolean;          // composure spent: sits/falls, gets up
++  flee: boolean;          // hurt enough to run/scold from range
++  hitStopS: number;       // brief freeze for weight (caller scales)
++}
++/** Reaction numbers. composure 0..100 per NPC (caller stores);
++ *  facingDot = punch dir . NPC facing (1 = hit square in front,
++ *  -1 = sucker punch from behind: worse). Elder/seated callers
++ *  pass scale < 1 — laneP never knocks Dadi off her charpai. */
++export function hitReaction(spec: PunchSpec, powerScale: number,
++  composure: number, facingDot: number, scale = 1): HitReaction {
++  const power = spec.power * Math.max(.3, Math.min(1.2, powerScale));
++  const sucker = facingDot < -.2 ? 1.3 : facingDot > .6 ? .9 : 1;
++  const loss = (spec.kind === 'jab' ? 11 : spec.kind === 'cross'
++    ? 19 : spec.kind === 'hook' ? 25 : 29) * power * sucker * scale;
++  const after = Math.max(0, composure - loss);
++  const down = after <= 0 && scale >= 1;
++  return {
++    impulseMps: (1.1 + 1.9 * power) * sucker * Math.pow(scale, 1.4),
++    staggerS: Math.min(2.2, .55 + .75 * power * sucker) * scale,
++    headSnap: Math.min(.62, .30 * power * sucker) * scale,
++    torsoPitch: Math.min(.38, .20 * power * sucker) * scale,
++    armFlail: Math.min(1, .45 + .5 * power) * scale,
++    composureLoss: loss, composureAfter: after,
++    down, flee: !down && after < 38 && scale >= 1,
++    hitStopS: .028 + .035 * power,
++  };
++}
++export interface HitReactPose {
++  weight: number; headPitch: number; headYaw: number;
++  spinePitch: number; spineRoll: number;
++  armLift: number; armFlex: number; // both arms flail/guard
++  pelvisDropM: number;
++}
++/** Reaction pose at t seconds after contact, magnitude 0..~1.3,
++ *  side = direction head snaps (+1/-1). Spring decay: snap back,
++ *  overshoot forward, settle into a guarded hunch — not a sine
++ *  wobble and not a statue lean. Duration ~0.9s. */
++export function hitReactPose(t: number, mag: number,
++  side: number): HitReactPose {
++  const m = Math.max(0, Math.min(1.3, mag));
++  if (!(t >= 0) || t > .95 || m === 0)
++    return { weight: 0, headPitch: 0, headYaw: 0, spinePitch: 0,
++      spineRoll: 0, armLift: 0, armFlex: 0, pelvisDropM: 0 };
++  const snap = Math.exp(-t * 5.5) * Math.cos(t * 11);
++  const rise = clamp01(t / .07);            // 70ms to full snap
++  const guard = easeInOut(clamp01((t - .25) / .45)); // hands come up
++  const fade = 1 - easeInOut(clamp01((t - .75) / .2));
++  return {
++    weight: fade,
++    headPitch: -.55 * m * snap * rise + .16 * m * guard,
++    headYaw: .45 * m * side * snap * rise,
++    spinePitch: -.30 * m * snap * rise + .20 * m * guard,
++    spineRoll: .14 * m * side * snap * rise,
++    armLift: (.85 * rise * (1 - guard * .35)) * m,
++    armFlex: (0.5 * rise + 1.15 * guard) * m,
++    pelvisDropM: .045 * m * guard + .02 * m * rise,
++  };
++}
+diff --git a/rebuild/src/world/punch.test.ts b/rebuild/src/world/punch.test.ts
+new file mode 100644
+--- /dev/null
++++ b/rebuild/src/world/punch.test.ts
+@@ -0,0 +1,215 @@
++// punch.test.ts — Drive79 laneP punch FSM/pose/stamina/reaction.
++// Run: node --experimental-strip-types src/world/punch.test.ts
++declare const process: any;
++import {
++  COMBO, PUNCHES, STAMINA, createPunch, pressPunch, stepPunch,
++  registerContact, punchPose, extensionAt, pickPunchTarget,
++  hitReaction, hitReactPose, drainStamina, punchBusy,
++} from './punch.ts';
++
++let fail = 0;
++const chk = (n: string, ok: boolean, d = '') => {
++  console.log(ok ? 'PASS' : 'FAIL', n, d); if (!ok) fail++;
++};
++const DT = 1 / 60;
++const run = (s: any, secs: number, hit: boolean | null = true) => {
++  const evs: any[] = [];
++  for (let t = 0; t < secs; t += DT) {
++    const ev = stepPunch(s, DT); evs.push(ev);
++    if (ev.contact && hit !== null) registerContact(s, hit);
++  }
++  return evs;
++};
++
++// --- combo order + contact once + cancel flow ---
++{
++  const s = createPunch();
++  chk('press starts jab', pressPunch(s, true) === 'started'
++    && s.active === 'jab');
++  // mash during windup: buffers, does not restart/skip
++  chk('early mash buffers only', pressPunch(s, true) === 'buffered'
++    && s.active === 'jab');
++  const evs = run(s, .5, true);
++  chk('contact fired once for jab',
++    evs.filter(e => e.contact === 'jab').length === 1);
++  chk('buffered press cancels into cross', s.active === 'cross'
++    || evs.some(e => e.started === 'cross'), String(s.active));
++  run(s, .6, true);
++  chk('cross ends, combo window open', !punchBusy(s)
++    && s.comboWindow > 0);
++  chk('press in window continues combo (hook)',
++    pressPunch(s, true) === 'started' && s.active === 'hook');
++  run(s, .8, true);
++  pressPunch(s, true);
++  chk('fourth is body finisher', s.active === 'body');
++  run(s, .9, true);
++  // after finisher, window press restarts at jab (idx clamped ->
++  // startPunch via window keeps idx=3? no: idx stays 3, so the
++  // next press must be a jab again)
++  pressPunch(s, true);
++  chk('combo wraps to jab after body', s.active === 'jab',
++    String(s.active));
++}
++// --- combo lapse resets; refused gates ---
++{
++  const s = createPunch();
++  pressPunch(s, true); run(s, .6, true);
++  run(s, STAMINA.comboWindowS + .2, true);
++  pressPunch(s, true);
++  chk('lapsed window resets to jab', s.active === 'jab');
++  const g = createPunch();
++  chk('canPunch=false refuses, no state change',
++    pressPunch(g, false) === 'refused' && !g.active
++    && g.stamina === 100);
++}
++// --- whiff overextends, hit cancels sooner ---
++{
++  const timeToEnd = (hit: boolean) => {
++    const s = createPunch(); pressPunch(s, true);
++    let t = 0;
++    while (s.active && t < 2) {
++      const ev = stepPunch(s, DT); t += DT;
++      if (ev.contact) registerContact(s, hit);
++    }
++    return t;
++  };
++  const hitT = timeToEnd(true), whiffT = timeToEnd(false);
++  chk('whiff recovery longer than hit recovery',
++    whiffT > hitT + .04, `${hitT.toFixed(2)} vs ${whiffT.toFixed(2)}`);
++  chk('jab total under .55s even whiffed', whiffT < .55);
++}
++// --- stamina: cost, regen delay, exhaustion, tired slow/weak ---
++{
++  const s = createPunch();
++  pressPunch(s, true);
++  chk('jab costs stamina', s.stamina === 100 - PUNCHES.jab.stamina);
++  run(s, .6, true);
++  const before = s.stamina;
++  run(s, .4, true); // inside regen delay tail + start of regen
++  chk('regen resumes after delay', s.stamina > before,
++    `${before} -> ${s.stamina.toFixed(1)}`);
++  drainStamina(s, 95);
++  chk('exhausted press refused with flash',
++    pressPunch(s, true) === 'exhausted' && !s.active
++    && s.exhaustedFlash > 0);
++  run(s, 2, true);
++  chk('stamina regen caps at max', s.stamina <= 100);
++  const tired = createPunch(); tired.stamina = 30;
++  pressPunch(tired, true);
++  chk('tired punch slower + weaker',
++    tired.speed === STAMINA.tiredSpeed
++    && tired.powerScale === STAMINA.tiredPower);
++  const p = punchPose(tired, 0);
++  chk('tired guard hand sags', p.armR.lift < .72);
++}
++// --- pose: kinetic chain, guard, weight transfer, footwork ---
++{
++  const s = createPunch(); pressPunch(s, true); // jab
++  run(s, PUNCHES.jab.contactS - DT, null);
++  const atContact = punchPose(s, 1);
++  chk('jab arm extended at contact', atContact.armL.flex < .35
++    && atContact.armL.lift > 1.3,
++    `flex ${atContact.armL.flex.toFixed(2)} lift ${atContact.armL.lift.toFixed(2)}`);
++  chk('guard hand stays at chin during jab',
++    atContact.armR.flex > 1.8 && atContact.armR.lift > .55);
++  chk('head counter-yaws (eyes on target)',
++    Math.sign(atContact.headYaw) !== Math.sign(atContact.shoulderYaw));
++  chk('weight shifted to lead foot at contact',
++    atContact.pelvisShiftM > .02 && atContact.kneeLead > .25);
++  // hip leads shoulder: early in strike hip extension > shoulder
++  const s2 = createPunch(); s2.idx = 1; s2.comboWindow = 1;
++  pressPunch(s2, true); run(s2, .09, null); // cross mid-strike
++  const mid = punchPose(s2, 1);
++  chk('cross hip yaw leads shoulder yaw mid-strike',
++    Math.abs(mid.hipYaw) / PUNCHES.cross.hipYaw
++      > Math.abs(mid.shoulderYaw) / PUNCHES.cross.shoulderYaw - .35);
++  chk('cross rear heel pivots', mid.heelRear > .5);
++  // footwork: step velocity forward in strike, planted in recovery
++  const s3 = createPunch(); pressPunch(s3, true);
++  let stepDist = 0, recoveryVel = 0;
++  for (let t = 0; t < .6; t += DT) {
++    const ev = stepPunch(s3, DT);
++    if (ev.contact) registerContact(s3, true);
++    const pose = punchPose(s3, t);
++    stepDist += pose.stepVelMps * DT;
++    if (s3.active && s3.t > PUNCHES.jab.contactS + .05)
++      recoveryVel = Math.max(recoveryVel, Math.abs(pose.stepVelMps));
++  }
++  chk('step-in integrates near stepM', stepDist > .08
++    && stepDist < .30, stepDist.toFixed(3));
++  chk('planted in recovery after a hit', recoveryVel < .02,
++    recoveryVel.toFixed(3));
++  // idle guard up then down
++  const s4 = createPunch(); pressPunch(s4, true); run(s4, .6, true);
++  chk('guard stays up after combo', punchPose(s4, 1).weight > .5);
++  run(s4, 2, true);
++  chk('guard lowers when idle', punchPose(s4, 1).weight === 0);
++}
++// --- extension curve shape ---
++for (const kind of COMBO) {
++  const spec = PUNCHES[kind];
++  chk(`${kind} anticipation dips negative`,
++    extensionAt(spec, spec.contactS * .22) < 0);
++  chk(`${kind} full extension at contact`,
++    Math.abs(extensionAt(spec, spec.contactS) - 1) < .05);
++  const strikeT = spec.contactS * .55;
++  const retractT = spec.durS - spec.contactS;
++  chk(`${kind} retract slower than strike`, retractT > strikeT);
++  chk(`${kind} back at guard by end`,
++    Math.abs(extensionAt(spec, spec.durS)) < .05);
++}
++// --- target pick ---
++{
++  const cands = [
++    { id: 'far', distM: 2.2, facingDot: 1, losClear: true },
++    { id: 'side', distM: 1.2, facingDot: .45, losClear: true },
++    { id: 'front', distM: 1.4, facingDot: .9, losClear: true },
++    { id: 'walled', distM: 1.0, facingDot: 1, losClear: false },
++  ];
++  chk('jab picks front, ignores far/side/walled',
++    pickPunchTarget(PUNCHES.jab, cands)?.id === 'front');
++  chk('hook wider arc catches side target',
++    pickPunchTarget(PUNCHES.hook,
++      cands.filter(c => c.id !== 'front'))?.id === 'side');
++  chk('out of reach = whiff', pickPunchTarget(PUNCHES.jab,
++    [{ id: 'x', distM: 3, facingDot: 1, losClear: true }]) === null);
++}
++// --- NPC reaction scaling ---
++{
++  const jab = hitReaction(PUNCHES.jab, 1, 100, 1);
++  const body = hitReaction(PUNCHES.body, 1, 100, 1);
++  chk('body hits harder than jab', body.impulseMps > jab.impulseMps
++    && body.composureLoss > jab.composureLoss
++    && body.staggerS > jab.staggerS);
++  const sucker = hitReaction(PUNCHES.cross, 1, 100, -1);
++  const square = hitReaction(PUNCHES.cross, 1, 100, 1);
++  chk('sucker punch worse than square', sucker.composureLoss
++    > square.composureLoss);
++  const elder = hitReaction(PUNCHES.body, 1, 100, 1, .35);
++  chk('scaled (elder/seated) never downs, small impulse',
++    !elder.down && elder.impulseMps < .9);
++  let comp = 100, downAt = -1;
++  for (let i = 0; i < 8; i++) {
++    const r = hitReaction(PUNCHES[COMBO[i % 4]], 1, comp, .8);
++    comp = r.composureAfter;
++    if (r.down) { downAt = i; break; }
++  }
++  chk('full combo + repeat downs a villager (not one jab)',
++    downAt >= 3 && downAt <= 7, `downAt ${downAt}`);
++  const hurt = hitReaction(PUNCHES.hook, 1, 55, .8);
++  chk('hurt villager flees before down', hurt.flee && !hurt.down);
++  chk('hit-stop present but brief', jab.hitStopS > .02
++    && body.hitStopS < .09);
++}
++// --- reaction pose spring ---
++{
++  const p0 = hitReactPose(0, 1, 1), p1 = hitReactPose(.09, 1, 1);
++  const p2 = hitReactPose(.5, 1, 1), p3 = hitReactPose(1.2, 1, 1);
++  chk('snap develops, not instant statue', Math.abs(p1.headPitch)
++    > Math.abs(p0.headPitch));
++  chk('hands come up to guard after snap', p2.armFlex > .6);
++  chk('reaction ends clean', p3.weight === 0);
++  chk('zero magnitude = no pose', hitReactPose(.1, 0, 1).weight === 0);
++}
++console.log(fail ? `${fail} FAILURES` : 'ALL PASS');
++process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/world/assets.ts b/rebuild/src/world/assets.ts
+--- a/rebuild/src/world/assets.ts
++++ b/rebuild/src/world/assets.ts
+@@ -11,1 +11,2 @@
+ import { carryBlend, type CarryPose } from './carryPose.ts'; // Drive38 P02 setCarry
++import type { PunchPose, HitReactPose } from './punch.ts'; // Drive79 laneP punches
+@@ -2207,7 +2207,14 @@
+   /** Drive60 w01 jump/crouch pose weights (main.ts owns the
+   *  JumpCrouch state + group Y lift; pose offsets compose in
+   *  heroLife via boneRot, ground IK releases as soleDist
+   *  grows with the lift). airW eases 0..1 while airborne,
+   *  vy m/s signs the air pose, landW 0..1 landing dip. */
+   setJumpCrouch: (airW: number, vy: number, crouchW: number,
+     landW: number) => void;
++  /** Drive79 laneP: punch pose (punch.ts) or null. Hero Mixamo
++   *  rig only; stored, applied in heroLife via boneRot so the
++   *  clock-spin undo contract holds. Weight 0 = layer off. */
++  setPunch: (pose: PunchPose | null) => void;
++  /** Drive79 laneP: NPC hit-reaction pose or null. Quaternius
++   *  rig; applied in update() after the idle/walk layers. */
++  setHitReact: (pose: HitReactPose | null) => void;
+@@ -3265,1 +3265,73 @@
+   let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0; // Drive60 w01
++  let punchPoseStored: PunchPose | null = null; // Drive79 laneP
++  let hitPoseStored: HitReactPose | null = null;
++  // Drive79 laneP hero punch layer. Axes are the FK-probed
++  // heroLife signs: arm lift L Y- / R Y+, elbow flex L Z- /
++  // R Z+, abduct X+ both, forearm twist Y mirrored. Trunk yaw
++  // splits hip/spine so the pelvis leads and shoulders follow
++  // (punch.ts already lags the channels; splitting here keeps
++  // any single bone from doing the whole rotation = robot).
++  function applyPunchPose() {
++    const p = punchPoseStored;
++    if (!p || p.weight < .01 || seated) return;
++    const w = p.weight;
++    boneRot(bones.Hips, 0, 1, 0, p.hipYaw * w);
++    boneRot(bones.Spine, 0, 1, 0, (p.shoulderYaw - p.hipYaw) * .35 * w);
++    boneRot(bones.Spine1, 0, 1, 0, (p.shoulderYaw - p.hipYaw) * .35 * w);
++    boneRot(bones.Spine2, 0, 1, 0, (p.shoulderYaw - p.hipYaw) * .30 * w);
++    boneRot(bones.Spine, 1, 0, 0, p.spinePitch * .4 * w);
++    boneRot(bones.Spine1, 1, 0, 0, p.spinePitch * .35 * w);
++    boneRot(bones.Spine2, 1, 0, 0, p.spinePitch * .25 * w);
++    boneRot(bones.Spine1, 0, 0, 1, p.spineRoll * w);
++    boneRot(bones.Neck, 0, 1, 0, p.headYaw * .5 * w);
++    boneRot(bones.Head, 0, 1, 0, p.headYaw * .5 * w);
++    boneRot(bones.Head, 1, 0, 0, .10 * p.guardW * w); // chin tuck
++    if (bones.Hips) {
++      heroPelvisDelta = [(heroPelvisDelta?.[0] ?? 0)
++        + p.pelvisShiftM * w,
++        (heroPelvisDelta?.[1] ?? 0) - p.pelvisDropM * w];
++      bones.Hips.position.x += p.pelvisShiftM * w;
++      bones.Hips.position.y -= p.pelvisDropM * w;
++    }
++    // Knees soften under the weight transfer; ground foot IK
++    // (runs after heroLife) re-plants the soles.
++    boneRot(bones.LeftUpLeg, 1, 0, 0, -p.kneeLead * .55 * w);
++    boneRot(bones.LeftLeg, 1, 0, 0, p.kneeLead * .8 * w);
++    boneRot(bones.RightUpLeg, 1, 0, 0, -p.kneeRear * .55 * w);
++    boneRot(bones.RightLeg, 1, 0, 0, p.kneeRear * .8 * w);
++    const arm = (pre: string, a: PunchPose['armL'], sgn: number) => {
++      boneRot(bones[pre + 'Arm'], 0, 1, 0, sgn * a.lift * w);
++      boneRot(bones[pre + 'Arm'], 1, 0, 0, a.abduct * w);
++      boneRot(bones[pre + 'ForeArm'], 0, 0, 1, -sgn * a.flex * w);
++      boneRot(bones[pre + 'ForeArm'], 0, 1, 0, -sgn * a.pronate * w);
++      // Clavicle protraction toward the punch (shoulder reach).
++      boneRot(bones[pre + 'Shoulder'], 0, 1, 0,
++        sgn * Math.max(0, a.lift - .7) * .18 * w);
++    };
++    arm('Left', p.armL, -1); arm('Right', p.armR, 1);
++  }
++  // Drive79 laneP NPC hit reaction. Quaternius axes from the
++  // idle layer: upperarm/lowerarm +X forward/flex (post-multiply
++  // false), spine/head premultiply parent-space.
++  function applyHitReact() {
++    const p = hitPoseStored;
++    if (!p || p.weight < .01) return;
++    const w = p.weight;
++    boneRot(bones.spine_01, 1, 0, 0, p.spinePitch * .4 * w);
++    boneRot(bones.spine_02, 1, 0, 0, p.spinePitch * .35 * w);
++    boneRot(bones.spine_03, 1, 0, 0, p.spinePitch * .25 * w);
++    boneRot(bones.spine_02, 0, 0, 1, p.spineRoll * w);
++    boneRot(bones.neck_01, 1, 0, 0, p.headPitch * .45 * w);
++    boneRot(bones.Head, 1, 0, 0, p.headPitch * .55 * w);
++    boneRot(bones.neck_01, 0, 1, 0, p.headYaw * .5 * w);
++    boneRot(bones.Head, 0, 1, 0, p.headYaw * .5 * w);
++    for (const s of ['l', 'r']) {
++      boneRot(bones['upperarm_' + s], 1, 0, 0, p.armLift * w, false);
++      boneRot(bones['lowerarm_' + s], 1, 0, 0, p.armFlex * w, false);
++    }
++    if (bones.pelvis && p.pelvisDropM) {
++      pelvisDelta = [pelvisDelta?.[0] ?? 0,
++        (pelvisDelta?.[1] ?? 0) - p.pelvisDropM * w];
++      bones.pelvis.position.z -= p.pelvisDropM * w; // root Z = up
++    }
++  }
+@@ -3289,1 +3289,4 @@
+-    const amp = idleW * lifeAmp;
++    // Drive79 laneP: punch layer owns arms/trunk; idle sway,
++    // strap dwell and talk gesture fade under it (breath stays).
++    const amp = idleW * lifeAmp
++      * (1 - .85 * (punchPoseStored?.weight ?? 0));
+@@ -3617,1 +3617,4 @@
+-    if (idleW < .01 || lifeAmp < .01) return;
++    applyPunchPose(); // Drive79 laneP: before idle early-out,
++    // a punch thrown from a walk still poses (main forces Idle
++    // gait while punching, idleW is still ramping).
++    if (idleW < .01 || lifeAmp < .01) return;
+@@ -3997,1 +3997,1 @@
+-    if (idleW < .01) { applyCarry(); return; } // Drive38 P02: walking carriers never reach the idle layer — carry IK must run before this early-out
++    if (idleW < .01) { applyHitReact(); applyCarry(); return; } // Drive38 P02 + laneP hit react on walkers
+@@ -4102,1 +4102,3 @@
++    applyHitReact(); // Drive79 laneP: before applyCarry so its
++    // snapshot includes the reaction (restore+undo stays exact)
+     applyCarry(); // Drive38 P02: snapshot = clip+life state, restored next frame before undoOffsets
+@@ -4104,1 +4104,4 @@
+   return { group, setAnim, setRate, setTalk, setSeated, setCarry,
++    setPunch: (pose: PunchPose | null) => { punchPoseStored = pose; },
++    setHitReact: (pose: HitReactPose | null) => {
++      hitPoseStored = pose; },
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -36,1 +36,4 @@
+   pickDoor, doorPrompt, type DoorState, type DoorCandidate } from './world/heroActions'; // Drive60 w08 jump/crouch/doors
++import { PUNCHES, createPunch, pressPunch, stepPunch,
++  registerContact, punchPose, punchBusy, pickPunchTarget,
++  hitReaction, hitReactPose } from './world/punch'; // Drive79 laneP
+@@ -1483,1 +1483,2 @@
+     else if (code === 'KeyQ') tryShove(); else if (code === 'KeyV') cycleVehicle();
++    else if (code === 'KeyX') tryPunch(); // Drive79 laneP (touch: Q shove unchanged)
+@@ -1633,1 +1633,2 @@
+   if (code === 'KeyQ') tryShove();
++  if (code === 'KeyX') tryPunch(); // Drive79 laneP punch combo
+@@ -1679,1 +1679,8 @@
+-addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return; if (dragId < 0) { drag = true; dragId = e.pointerId; } });
++addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return;
++  // Drive79 laneP: LMB on foot near a villager (or mid-combo)
++  // punches GTA-style; elsewhere LMB stays camera drag. X
++  // punches anywhere (whiff practice / no target).
++  if (e.pointerType === 'mouse' && onFoot && !dlg && !riding
++      && (punchBusy(heroPunch) || npcs.some(n =>
++        Math.hypot(n.x - v.x, n.z - v.z) < 3.2))) { tryPunch(); return; }
++  if (dragId < 0) { drag = true; dragId = e.pointerId; } });
+@@ -2804,1 +2804,5 @@
+ const heroJump = createJump(0);
++// Drive79 laneP punch state (punch.ts owns combo/stamina/pose).
++const heroPunch = createPunch();
++let punchHitStopT = 0, punchRepDone = false;
++let punchTarget: Npc | null = null;
+@@ -3822,1 +3822,95 @@
+ let shoveCd = 0;
++/** Drive79 laneP: punch press (X / LMB near villager). Gates
++ *  mirror tryShove; carrying = hands full, no punch. Aim assist
++ *  is a heading ease during windup (stepPunchMain), never a snap. */
++function tryPunch() {
++  const legal = onFoot && !dlg && !riding && !entry && !sit.seat
++    && !climb.active && !pickupBusy() && !heroJump.air;
++  if (!legal) return;
++  if (carrying) { say('Parcel haath mein hai — pehle rakho, phir mukka'); return; }
++  const r = pressPunch(heroPunch, true);
++  if (r === 'exhausted') say('Thak gaye — saans lo, phir mukka');
++  else if (r === 'started') {
++    punchRepDone = false;
++    let bd = 3.2; punchTarget = null;
++    for (const n of npcs) {
++      const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz);
++      const facing = d < .01 || (dx * Math.sin(v.heading)
++        + dz * Math.cos(v.heading)) / d > .15;
++      if (d < bd && facing && !losBlocked(v.x, v.z, n.x, n.z))
++        { bd = d; punchTarget = n; }
++    }
++  }
++}
++/** Per-substep punch: FSM, contact hit-test, NPC reaction,
++ *  footwork root velocity, pose to assets. Called after
++ *  stepFoot/stepHeroActions, before resolveWorld so walls and
++ *  bodies still have the final word on the step-in. */
++function stepPunchMain(dt: number) {
++  if (!onFoot || riding || entry) { hero.setPunch(null); return; }
++  // Hit-stop: brief punch-clock freeze on connect for weight.
++  let pdt = dt;
++  if (punchHitStopT > 0) { punchHitStopT -= dt; pdt = dt * .18; }
++  const ev = stepPunch(heroPunch, pdt);
++  if (ev.contact) {
++    const spec = PUNCHES[ev.contact];
++    const cands = npcs.map(n => {
++      const dx = n.x - v.x, dz = n.z - v.z;
++      const d = Math.hypot(dx, dz) || 1;
++      return { id: n.name, distM: d,
++        facingDot: (dx * Math.sin(v.heading)
++          + dz * Math.cos(v.heading)) / d,
++        losClear: !losBlocked(v.x, v.z, n.x, n.z), npc: n };
++    });
++    const pick = pickPunchTarget(spec, cands);
++    const hitNpc = pick ? cands.find(c => c.id === pick.id)?.npc
++      : undefined;
++    registerContact(heroPunch, !!hitNpc);
++    if (hitNpc) {
++      const n = hitNpc;
++      const isDadi = /Phoolwati/.test(n.name);
++      const comp = (n as any).composure ?? 100;
++      const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz) || 1;
++      const npcFacing = (dx / d) * Math.sin(n.yaw)
++        + (dz / d) * Math.cos(n.yaw); // 1 = punched from front
++      const react = hitReaction(spec, heroPunch.powerScale, comp,
++        npcFacing, isDadi ? .3 : 1);
++      (n as any).composure = react.down ? 45 : react.composureAfter;
++      (n as any).hitT = 0;
++      (n as any).hitMag = Math.min(1.2, .45 + spec.power);
++      (n as any).hitSide = spec.side === 'L' ? 1 : -1;
++      if (!isDadi) { // seated Dadi: flinch only, never launched
++        n.vx += dx / d * react.impulseMps;
++        n.vz += dz / d * react.impulseMps;
++        n.state = react.flee ? 'flee' : 'stagger';
++        n.t = Math.max(n.t, react.staggerS);
++      }
++      punchHitStopT = react.hitStopS;
++      audio.shove();
++      if (!punchRepDone) { // once per combo, no Shor farming
++        punchRepDone = true;
++        shor = Math.min(100, shor + 8);
++        izzat = Math.max(0, izzat - 3);
++        rep.note(n.name + ' ko mukka maara', simT, 8);
++      }
++      if (react.down) say(n.name + ' gir gaya — bas, bahut hua!');
++      else if (react.flee) say(n.name + ' bhaag raha hai — Shor +8');
++    }
++  }
++  if (ev.ended && !punchBusy(heroPunch)) punchTarget = null;
++  // Aim ease + footwork from the pose channels.
++  const pose = punchPose(heroPunch, simT);
++  if (punchBusy(heroPunch) && punchTarget) {
++    const want = Math.atan2(punchTarget.x - v.x,
++      punchTarget.z - v.z);
++    let dy = Math.atan2(Math.sin(want - v.heading),
++      Math.cos(want - v.heading));
++    v.heading += Math.max(-5.5 * dt, Math.min(5.5 * dt, dy));
++  }
++  if (pose.stepVelMps || pose.latVelMps) {
++    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
++    v.x += (fx * pose.stepVelMps + fz * pose.latVelMps) * dt;
++    v.z += (fz * pose.stepVelMps - fx * pose.latVelMps) * dt;
++  }
++  hero.setPunch(pose.weight > 0 ? pose : null);
++}
+@@ -5445,2 +5445,5 @@
+-  const cap = heroJump.air ? Math.max(cap1, Math.abs(v.speed))
+-    : crouchSpeedCap(cap1, heroCrouch.amount);
++  // Drive79 laneP: punching plants the feet — locomotion cap 0,
++  // root motion comes only from the punch step-in profile.
++  const cap = punchBusy(heroPunch) ? 0
++    : heroJump.air ? Math.max(cap1, Math.abs(v.speed))
++    : crouchSpeedCap(cap1, heroCrouch.amount);
+@@ -5458,1 +5458,1 @@
+-  const yawWant = pickupBusy() ? 0
++  const yawWant = pickupBusy() || punchBusy(heroPunch) ? 0
+@@ -6616,2 +6616,2 @@
+   else if (onFoot) { stepFoot(1 / 60, input); updateHeroFoot(1 / 60);
+-    stepHeroActions(1 / 60); } // w05 footY; Drive60 w08 jump/crouch
++    stepHeroActions(1 / 60); stepPunchMain(1 / 60); } // + laneP punch
+@@ -6732,1 +6732,1 @@
+-    heroGait = heroJump.air ? 'Idle_Loop' // Drive60 w08 no run-cycle in air
++    heroGait = heroJump.air || punchBusy(heroPunch) ? 'Idle_Loop' // laneP: planted stance, punch layer poses arms
+@@ -7610,1 +7610,8 @@
+     n.person.update(dt, dt); // w55 timeScale stride-match
++    // Drive79 laneP hit-reaction pose clock (assets layer).
++    if ((n as any).hitT !== undefined && (n as any).hitT < 1) {
++      (n as any).hitT += dt;
++      const hp = hitReactPose((n as any).hitT,
++        (n as any).hitMag ?? .7, (n as any).hitSide ?? 1);
++      n.person.setHitReact(hp.weight > 0 ? hp : null);
++    }
+@@ -8594,1 +8594,1 @@
+-        : onFoot ? `${bindingLabel(settings,'forward')}${bindingLabel(settings,'left')}${bindingLabel(settings,'back')}${bindingLabel(settings,'right')} chalo · ${bindingLabel(settings,'strongBrake')} daud · ${bindingLabel(settings,'talk')} baat · ${bindingLabel(settings,'enter')} parcel/gaadi · Q shove · ${bindingLabel(settings,'handbrake')} koodo · C jhuko · V camera · B darwaza · ${bindingLabel(settings,'horn')} hat (janwar hatao) · 1-9 gaadi · J diary`
++        : onFoot ? `${bindingLabel(settings,'forward')}${bindingLabel(settings,'left')}${bindingLabel(settings,'back')}${bindingLabel(settings,'right')} chalo · ${bindingLabel(settings,'strongBrake')} daud · ${bindingLabel(settings,'talk')} baat · ${bindingLabel(settings,'enter')} parcel/gaadi · Q shove · X mukka · ${bindingLabel(settings,'handbrake')} koodo · C jhuko · V camera · B darwaza · ${bindingLabel(settings,'horn')} hat (janwar hatao) · 1-9 gaadi · J diary`
+@@ -8431,1 +8431,2 @@
+     jumpMode: jump.mode, crouchW: +heroCrouch.amount.toFixed(2), // Drive67: live crouch (jump.crouchW was always 0)
++    punch: heroPunch.active, punchStamina: Math.round(heroPunch.stamina), // Drive79 laneP probe

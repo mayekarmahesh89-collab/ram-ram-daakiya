@@ -1,0 +1,256 @@
+diff --git a/rebuild/src/ui/gtaControls.ts b/rebuild/src/ui/gtaControls.ts
+new file mode 100644
+--- /dev/null
++++ b/rebuild/src/ui/gtaControls.ts
+@@ -0,0 +1,73 @@
++// Drive79 laneO: GTA-exact vehicle controls, one pure mapping.
++//
++// Ratin (2026-12-23 20:47): "space brake while turning (W+A+Space)
++// not drifting — controls exactly GTA-like." Audit of f62b966:
++// the multi-key Set itself was fine (W, A and Space can all be held
++// and input.handbrake = keys.has('Space')), but the w23 focus guard
++// returned early for Space/arrows whenever the keydown target sat
++// inside a native control (button/summary/input/select/textarea).
++// W and A are NOT in that guard list, so after any mouse click that
++// left focus on a button / the credits summary / the dialogue close
++// button, W+A still drove and turned — simple A — while Space never
++// entered `keys` at all. Exactly the reported symptom.
++//
++// GTA rule implemented here: while playing, Space is ALWAYS the
++// handbrake (and arrows always drive), no matter what a mouse click
++// left focused. A control only keeps Space/arrows when the player
++// deliberately keyboard-focused it (:focus-visible — Tab users keep
++// full a11y) or it is a text-entry field. Enter always belongs to a
++// focused control (it is not a driving key).
++//
++// Handbrake is an independent channel: it is never cancelled by
++// throttle, steer, brake or burnout. W+A+Space = powered handbrake
++// drift left; release Space + counter-steer (D) + keep W = catch;
++// keep all three held = donut; tap Space = rotation nudge (sim
++// hbTail); Space alone straight = rear brake, weaker than S.
++
++export interface DriveInput {
++  throttle: number; steer: number; brake: boolean;
++  handbrake: boolean; burnout?: boolean;
++}
++
++/** Held canonical codes -> one frame of vehicle input (GTA map).
++ *  W/Up accelerate, S/Down brake-then-reverse, W+S burnout (not
++ *  cycle/on foot), A/D steer (last-key-wins when both), Shift strong
++ *  brake, Space handbrake — all composable, none suppresses another. */
++export function driveInputFromKeys(
++  keys: ReadonlySet<string>, lastSteerKey: string,
++  onFoot: boolean, vehicleId: string,
++): DriveInput {
++  const fwd = keys.has('KeyW') || keys.has('ArrowUp');
++  const back = keys.has('KeyS') || keys.has('ArrowDown');
++  const L = keys.has('KeyA') || keys.has('ArrowLeft');
++  const R = keys.has('KeyD') || keys.has('ArrowRight');
++  const burnout = fwd && back && !onFoot && vehicleId !== 'cycle';
++  return {
++    throttle: burnout ? 1 : back ? -1 : fwd ? 1 : 0,
++    steer: L && R
++      ? (lastSteerKey === 'KeyA' || lastSteerKey === 'ArrowLeft' ? 1 : -1)
++      : L ? 1 : R ? -1 : 0,
++    brake: (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !onFoot,
++    handbrake: keys.has('Space'),
++    ...(burnout ? { burnout: true } : {}),
++  };
++}
++
++export type KeyClaim = 'game' | 'control';
++
++/** Who owns this keydown: the game, or the focused native control?
++ *  `inControl` = target inside input/button/summary/select/textarea;
++ *  `textEntry` = input/select/textarea (typing/slider keys);
++ *  `focusVisible` = control matches :focus-visible (Tab focus). */
++export function gameKeyClaim(
++  code: string, inControl: boolean,
++  textEntry: boolean, focusVisible: boolean,
++): KeyClaim {
++  if (!inControl) return 'game';
++  if (code === 'Enter') return 'control'; // never a driving key
++  const driveKey = code === 'Space' || code.startsWith('Arrow');
++  if (!driveKey) return 'game'; // W/A/S/D etc. already drove (w23)
++  // Space/arrows: text fields and deliberate Tab focus keep them;
++  // lingering mouse-click focus must not eat the handbrake.
++  return textEntry || focusVisible ? 'control' : 'game';
++}
+diff --git a/rebuild/src/ui/gtaControls.test.ts b/rebuild/src/ui/gtaControls.test.ts
+new file mode 100644
+--- /dev/null
++++ b/rebuild/src/ui/gtaControls.test.ts
+@@ -0,0 +1,93 @@
++// Drive79 laneO simulated-keys test. Run:
++// node --experimental-strip-types gtaControls.test.ts
++import { driveInputFromKeys, gameKeyClaim } from './gtaControls.ts';
++let n = 0; const ok = (c: boolean, m: string) => { n++;
++  if (!c) throw new Error('FAIL ' + m); };
++
++// Simulated keyboard: press/release in real orders, read each frame.
++class Keys {
++  held = new Set<string>(); lastSteer = '';
++  down(c: string) { this.held.add(c);
++    if (['KeyA','ArrowLeft','KeyD','ArrowRight'].includes(c)) this.lastSteer = c; }
++  up(c: string) { this.held.delete(c); }
++  input(onFoot = false, id = 'pickup') {
++    return driveInputFromKeys(this.held, this.lastSteer, onFoot, id); }
++}
++
++// 1. THE reported combo, every press order: W+A+Space = drift left.
++for (const order of [['KeyW','KeyA','Space'], ['Space','KeyW','KeyA'],
++                     ['KeyA','Space','KeyW'], ['KeyW','Space','KeyA']]) {
++  const k = new Keys(); order.forEach(c => k.down(c));
++  const i = k.input();
++  ok(i.throttle === 1 && i.steer === 1 && i.handbrake && !i.brake,
++    'W+A+Space drift left, order ' + order.join('+'));
++}
++// W+D+Space = drift right; arrows identical.
++{ const k = new Keys(); ['KeyW','KeyD','Space'].forEach(c => k.down(c));
++  const i = k.input();
++  ok(i.throttle === 1 && i.steer === -1 && i.handbrake, 'W+D+Space drift right'); }
++{ const k = new Keys(); ['ArrowUp','ArrowLeft','Space'].forEach(c => k.down(c));
++  const i = k.input();
++  ok(i.throttle === 1 && i.steer === 1 && i.handbrake, 'Up+Left+Space drift'); }
++
++// 2. Release catch (GTA): drift left, release Space, counter-steer D,
++//    keep W -> handbrake off, power on, steer right. Then straighten.
++{ const k = new Keys(); ['KeyW','KeyA','Space'].forEach(c => k.down(c));
++  ok(k.input().handbrake, 'catch: drifting');
++  k.up('Space'); k.up('KeyA'); k.down('KeyD');
++  let i = k.input();
++  ok(!i.handbrake && i.throttle === 1 && i.steer === -1, 'catch: counter-steer under power');
++  k.up('KeyD'); i = k.input();
++  ok(!i.handbrake && i.throttle === 1 && i.steer === 0, 'catch: straighten, grip back'); }
++
++// 3. Donut hold: all three stay held across frames, nothing drops.
++{ const k = new Keys(); ['KeyW','KeyA','Space'].forEach(c => k.down(c));
++  for (let f = 0; f < 180; f++) { const i = k.input();
++    ok(i.handbrake && i.throttle === 1 && i.steer === 1, 'donut frame ' + f); } }
++
++// 4. Handbrake never suppressed: +Shift, +S (burnout), steer swap A->D
++//    while Space+W held (drift direction flip, GTA flick).
++{ const k = new Keys(); ['KeyW','KeyA','Space','ShiftLeft'].forEach(c => k.down(c));
++  let i = k.input();
++  ok(i.handbrake && i.brake && i.steer === 1, 'Space+Shift+A all live'); }
++{ const k = new Keys(); ['KeyW','KeyS','KeyA','Space'].forEach(c => k.down(c));
++  const i = k.input();
++  ok(i.burnout === true && i.handbrake && i.steer === 1, 'burnout+Space+A donut'); }
++{ const k = new Keys(); ['KeyW','KeyA','Space'].forEach(c => k.down(c));
++  k.down('KeyD'); // A+D: last-key-wins -> right, handbrake stays
++  let i = k.input();
++  ok(i.steer === -1 && i.handbrake && i.throttle === 1, 'A+D last wins, Space held');
++  k.up('KeyA'); i = k.input();
++  ok(i.steer === -1 && i.handbrake, 'release A, D+W+Space drift right'); }
++
++// 5. GTA basics unchanged: S brake/reverse, W+S burnout, cycle no
++//    burnout, Space alone = handbrake only, nothing held = coast.
++{ const k = new Keys(); k.down('KeyS');
++  ok(k.input().throttle === -1 && !k.input().handbrake, 'S brake/reverse'); }
++{ const k = new Keys(); ['KeyW','KeyS'].forEach(c => k.down(c));
++  ok(k.input().burnout === true && k.input().throttle === 1, 'W+S burnout');
++  ok(k.input(false, 'cycle').throttle === -1, 'cycle W+S = brake, no burnout'); }
++{ const k = new Keys(); k.down('Space');
++  const i = k.input();
++  ok(i.handbrake && i.throttle === 0 && i.steer === 0, 'Space alone rear brake'); }
++{ const k = new Keys(); const i = k.input();
++  ok(i.throttle === 0 && i.steer === 0 && !i.brake && !i.handbrake, 'coast'); }
++
++// 6. THE BUG: lingering mouse-click focus on a button/summary.
++//    Old w23 guard: Space/arrows in a control -> return (dead), while
++//    W/A drove. New claim: game owns Space/arrows unless Tab focus
++//    (:focus-visible) or text entry; Enter stays with the control.
++ok(gameKeyClaim('Space', true, false, false) === 'game',
++  'mouse-focused button: Space = handbrake (was dead)');
++ok(gameKeyClaim('ArrowLeft', true, false, false) === 'game',
++  'mouse-focused button: arrows steer (were dead)');
++ok(gameKeyClaim('Space', true, false, true) === 'control',
++  'Tab-focused control keeps Space (a11y)');
++ok(gameKeyClaim('Space', true, true, false) === 'control',
++  'text field/slider keeps Space');
++ok(gameKeyClaim('Enter', true, false, false) === 'control',
++  'Enter activates focused control');
++ok(gameKeyClaim('Space', false, false, false) === 'game', 'no control: Space game');
++ok(gameKeyClaim('KeyW', true, false, false) === 'game', 'W always game');
++
++console.log('gtaControls PASS ' + n + ' checks');
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -98,5 +98,6 @@
+   lightCanalStuckLine } from './ui/canalTeach'; // Drive37 X01 canal 3-point-turn teaching; Drive43 w07 push direction; Drive45 w06 swing to taught exit; Drive46 w07 shoulder push band; Drive49 w07 beside-hero dead zone; Drive54 w04 seated light-class line wired (was tested, never called)
+ import { Minimap } from './ui/minimap'; // Drive25 W25
++import { driveInputFromKeys, gameKeyClaim } from './ui/gtaControls'; // Drive79 laneO GTA controls
+ import { hudHtml, BUILD_LABEL } from './ui/hud'; // Drive28 B59 (L9 B5)
+ import { topViewFrame } from './camera/views'; // Drive67 lane08 top-view speed framing
+ import { Diary } from './ui/diary'; // Drive28 B59 dak diary
+@@ -1586,11 +1586,20 @@
+   const code = canonicalCode(settings, e.code);
+   if (!code) return; // moved-away default key is dead, not secretly live
+-  // w23: Space/Enter/arrows on a focused native control (credits
+-  // summary, diary button, slider) belong to that control — they
+-  // used to ALSO drift/steer the gaadi.
+-  if (['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)
+-      && (e.target as HTMLElement)?.closest?.('input,button,summary,select,textarea'))
+-    return;
++  // Drive79 laneO (Ratin: W+A+Space not drifting, simple A turn):
++  // w23 gave Space/arrows to any focused native control, but W/A
++  // were never guarded — after a mouse click left focus on a
++  // button/credits summary/dialogue close, W+A drove while Space
++  // never entered `keys`. GTA rule: Space is always the handbrake
++  // while playing; only Tab focus (:focus-visible) or a text field
++  // keeps Space/arrows, Enter stays with the control. Blur the
++  // mouse-focused control so Space keyup cannot click it either.
++  const ctrl = (e.target as HTMLElement)?.closest?.(
++    'input,button,summary,select,textarea') as HTMLElement | null;
++  if (ctrl && gameKeyClaim(code, true,
++      /^(INPUT|SELECT|TEXTAREA)$/.test(ctrl.tagName),
++      ctrl.matches?.(':focus-visible') ?? false) === 'control')
++    return;
++  if (ctrl && (code === 'Space' || code.startsWith('Arrow'))) ctrl.blur();
+   if (diary?.open) { // panel owns keys (sliders/remap); J/Esc close only
+     // w23: no keys.clear() — held touch/keyboard desynced on close
+     // (drive17 dlg lesson); input is zeroed while open instead.
+@@ -3958,8 +3958,11 @@
+     keys.clear(); diary.update(diaryData()); diary.toggle(); });
+ // w23: minimap is role=button/tabindex=0 in index.html — Enter/Space
+-// must work, and must not also handbrake (stopPropagation).
++// must work for Tab users, and must not also handbrake. Drive79
++// laneO: mouse-click focus on the minimap must not trap Space as
++// diary-toggle while driving — only :focus-visible claims it.
+ minimapEl.addEventListener('keydown', e => {
+   if (e.code !== 'Enter' && e.code !== 'Space') return;
++  if (e.code === 'Space' && !minimapEl.matches(':focus-visible')) return;
+   if (opening.suppressHud && !isFutureSaveBlocked()) return; // w21 guard applies to keyboard too; Drive36 w08
+   e.preventDefault(); e.stopPropagation();
+   diary.update(diaryData()); diary.toggle();
+@@ -6485,23 +6485,16 @@
+   let input = dlg || diary?.open || !vehicleReady ? { throttle: 0, steer: 0, brake: true, handbrake: false } : AUTO
+     ? autoInput(dt)
+     : {
+-        // Drive58 w04 GTA burnout: W+S held together = burnout
+-        // (sim brakes down to crawl first at road speed, A/D
+-        // donuts, release S launches). S alone is brake/reverse;
+-        // cycle excluded. Either Shift is the strong brake.
+-        ...(((keys.has('KeyW') || keys.has('ArrowUp'))
+-            && (keys.has('KeyS') || keys.has('ArrowDown'))
+-            && !onFoot && v.id !== 'cycle')
+-          ? { throttle: 1, burnout: true }
+-          : { throttle: (keys.has('KeyS') || keys.has('ArrowDown')) ? -1
+-              : (keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : 0 }),
+-        steer: (() => { const L = keys.has('KeyA') || keys.has('ArrowLeft'), R = keys.has('KeyD') || keys.has('ArrowRight'); return L && R ? (['KeyA','ArrowLeft'].includes(lastSteerKey) ? 1 : -1) : L ? 1 : R ? -1 : 0; })(),
+-        brake: (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !onFoot,
+-        handbrake: keys.has('Space'),
++        // Drive79 laneO: GTA map in ui/gtaControls.ts (pure, tested
++        // with simulated keys). W+A/D+Space = powered handbrake
++        // drift, release Space + counter-steer = catch, W+S =
++        // burnout, S = brake/reverse, Shift = strong brake.
++        // Handbrake is independent — nothing suppresses it.
++        ...driveInputFromKeys(keys, lastSteerKey, onFoot, v.id),
+         // DRIVE16: touch brake depth into the Drive15 brakeDepth
+         // path. Rolling-forward only (held button at a stop =
+         // reverse, as keyboard S), Shift/STOP tier wins outright.
+         ...(touchBrakeDepth !== undefined && !onFoot && v.speed > .3
+           && !keys.has('ShiftLeft') && !keys.has('ShiftRight')
+           ? { brakeDepth: touchBrakeDepth } : {}),
+       };

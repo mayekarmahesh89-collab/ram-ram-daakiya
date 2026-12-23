@@ -1,0 +1,29 @@
+Integrator repo HEAD:
+989468a Mint CC0 rusty Indian truck + rusty pickup: weathered, wheels cut, game-scaled
+4c17247 Drive70 integrator: restore lane02 saddle sync reverted by lane03 patch + tsc fixes
+ac19bd4 Drive70 integrator: regression guard BUILD_LABEL single source
+
+Uncommitted status at push snapshot:
+ M rebuild/package.json
+ M rebuild/src/camera/chase.ts
+ M rebuild/src/camera/views.ts
+ M rebuild/src/main.ts
+ M rebuild/src/save.ts
+ M rebuild/src/sim/collision.ts
+ M rebuild/src/sim/exhaust.ts
+ M rebuild/src/sim/obstacle.ts
+ M rebuild/src/sim/stall.ts
+ M rebuild/src/sim/suspension.ts
+ M rebuild/src/sim/vehicles.ts
+ M rebuild/src/sim/water.ts
+ M rebuild/src/ui/audio.ts
+ M rebuild/src/ui/exhaustProfiles.ts
+ M rebuild/src/ui/hud.ts
+ M rebuild/src/ui/trafficAudio.ts
+ M rebuild/src/world/assets.ts
+ M rebuild/src/world/entryPath.ts
+ M rebuild/src/world/fleet.ts
+ M rebuild/src/world/seated.ts
+ M rebuild/src/world/spawnGuard.ts
+?? rebuild/public/assets/bus.glb
+?? rebuild/src/sim/bus.test.ts

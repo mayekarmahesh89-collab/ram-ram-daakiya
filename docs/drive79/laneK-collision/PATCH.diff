@@ -1,0 +1,369 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index b3391d0..94367e0 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/sim/drive79Collision.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/sim/drive72Porch.test.ts b/rebuild/src/sim/drive72Porch.test.ts
+index 466dba7..5696702 100644
+--- a/rebuild/src/sim/drive72Porch.test.ts
++++ b/rebuild/src/sim/drive72Porch.test.ts
+@@ -31,15 +31,18 @@ const ALL = ['tractor', 'truck', 'pickup', 'auto', 'scooter', 'cycle',
+ // --- Step caps are wheel-radius law, not a flat allowance ---
+ chk('tractor rear cap = abs .36 (0.60*.827 capped)',
+   near(stepCapM('tractor', 'rear'), .36));
+-chk('tractor front cap = 0.55*.546',
+-  near(stepCapM('tractor', 'front'), .55 * .546, 1e-9),
++chk('tractor front cap = abs .36 (0.68*.546 capped, Drive79 laneK)',
++  near(stepCapM('tractor', 'front'), .36),
+   `cap=${stepCapM('tractor', 'front').toFixed(3)}`);
+ chk('pickup rear cap > front cap (driven axle)',
+   stepCapM('pickup', 'rear') > stepCapM('pickup', 'front'));
+ chk('sedan front cap > rear cap (FWD)',
+   stepCapM('sedan', 'front') > stepCapM('sedan', 'rear'));
+-chk('every non-tractor cap below veranda .286',
+-  ALL.filter(id => id !== 'tractor').every(id =>
++chk('pickup/truck rear cap mounts veranda, front cap does not (Drive79)',
++  stepCapM('pickup', 'rear') >= .286 && stepCapM('pickup', 'front') < .286
++  && stepCapM('truck', 'rear') >= .286 && stepCapM('truck', 'front') < .286);
++chk('light gaadi caps below veranda .286 both axles',
++  ALL.filter(id => !['tractor', 'pickup', 'truck'].includes(id)).every(id =>
+     stepCapM(id, 'front') < .286 && stepCapM(id, 'rear') < .286));
+ 
+ // --- Porch/platform climb: tractor mounts, others see a kerb ---
+@@ -55,24 +58,29 @@ chk('tractor rear scrub < front scrub (bigger tyre, driven)',
+ chk('tractor rear mounts chabutra .32 + haveli plinth .34',
+   obstacleResponse('tractor', chabutra, undefined, 'rear').response === 'rollover'
+   && obstacleResponse('tractor', haveliPlinth, undefined, 'rear').response === 'rollover');
+-chk('tractor front blocks chabutra .32 (cap .300, reverse on)',
+-  obstacleResponse('tractor', chabutra, undefined, 'front').response === 'block');
++chk('tractor front mounts chabutra .32 (pushed axle, Drive79 cap)',
++  obstacleResponse('tractor', chabutra, undefined, 'front').response === 'rollover');
+ for (const id of ALL) {
+   chk(`${id} peepal ring .39 blocks both axles`,
+     obstacleResponse(id, peepal, undefined, 'rear').response === 'block'
+     && obstacleResponse(id, peepal, undefined, 'front').response === 'block');
+-  if (id !== 'tractor')
++  if (!['tractor', 'pickup', 'truck'].includes(id))
+     chk(`${id} veranda .286 blocks (visible kerb, small tyre)`,
+       obstacleResponse(id, veranda, undefined, 'rear').response === 'block'
+       && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
++  if (id === 'pickup' || id === 'truck')
++    chk(`${id} veranda mounts rear-first, blocks nose-first (Drive79)`,
++      obstacleResponse(id, veranda, undefined, 'rear').response === 'rollover'
++      && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
+ }
+-// Small step: driven-axle-first pickup/truck climb 21cm, front-first no.
++// Small step .21: pickup/truck climb it either axle (Drive79 caps
++// .248/.245 front); the veranda .286 is the rear-first-only case.
+ for (const id of ['pickup', 'truck'] as const) {
+   chk(`${id} rear-first climbs small step .21 + scrub`,
+     obstacleResponse(id, smallStep, undefined, 'rear').response === 'rollover'
+     && obstacleResponse(id, smallStep, undefined, 'rear').scrub > 0);
+-  chk(`${id} front-first blocks small step .21`,
+-    obstacleResponse(id, smallStep, undefined, 'front').response === 'block');
++  chk(`${id} front-first climbs small step .21`,
++    obstacleResponse(id, smallStep, undefined, 'front').response === 'rollover');
+ }
+ chk('sedan/scooter small step .21 blocks',
+   obstacleResponse('sedan', smallStep, undefined, 'front').response === 'block'
+@@ -115,9 +123,13 @@ let scrubs = 0;
+ chk('registry: tractor tail on veranda = scrub, no wall push',
+   registryContacts(2, -4.52, .95, undefined, 1.7,
+     vehOpts('tractor', 'rear', () => scrubs++)).length === 0 && scrubs === 1);
+-chk('registry: pickup tail on veranda = wall (kerb)',
++let pScrubs = 0;
++chk('registry: pickup tail on veranda = scrub, no wall push (Drive79)',
++  registryContacts(2, -4.52, .95, undefined, 1.7,
++    vehOpts('pickup', 'rear', () => pScrubs++)).length === 0 && pScrubs === 1);
++chk('registry: pickup nose on veranda = wall (reverse on)',
+   registryContacts(2, -4.52, .95, undefined, 1.7,
+-    vehOpts('pickup', 'rear')).length === 1);
++    vehOpts('pickup', 'front')).length === 1);
+ // Tail circle pushed to the wall behind the veranda: body stops there.
+ const wallHits = registryContacts(2, -3.2, .95, undefined, 1.7,
+   vehOpts('tractor', 'rear'));
+@@ -150,8 +162,10 @@ chk('rear lift monotonic over corner travel',
+ chk('front corner travel shorter/steeper than rear', aFront < aRear
+   && (liftAt('tractor', .546, .05) - liftAt('tractor', .546, .3))
+    > (liftAt('tractor', .827, .05) - liftAt('tractor', .827, .3)));
+-chk('blocked vehicle gets no lift (pickup on veranda)',
+-  platformLiftAt('pickup', [plat], 0, 0, .364) === 0);
++chk('pickup rear tyre lifts full .286 on veranda (Drive79)',
++  near(platformLiftAt('pickup', [plat], 0, 0, .364), .286));
++chk('blocked vehicle gets no lift (sedan on veranda)',
++  platformLiftAt('sedan', [plat], 0, 0, .31) === 0);
+ chk('peepal .39 gives tractor no lift',
+   platformLiftAt('tractor', [{ ...plat, y1: .39, material: 'brick' }],
+     0, 0, .827) === 0);
+diff --git a/rebuild/src/sim/drive79Collision.test.ts b/rebuild/src/sim/drive79Collision.test.ts
+new file mode 100644
+index 0000000..343fcda
+--- /dev/null
++++ b/rebuild/src/sim/drive79Collision.test.ts
+@@ -0,0 +1,167 @@
++// Drive79 laneK collision: porch rear-tyre mount for pickup/truck
++// (Ratin: houses act as walls, rear tyres onto porch naturally) +
++// baad fence crash-through for heavy gaadi + wall/vehicle-vehicle
++// regression pins. Run:
++// node --experimental-strip-types src/sim/drive79Collision.test.ts
++declare const process: any;
++import { obstacleResponse, stepCapM } from './obstacle.ts';
++import { platformLiftAt, wheelBumps } from './rockBump.ts';
++import { vehicleImpact, buildingSpeedKeep, wallTangentialKeep, MASS }
++  from './collision.ts';
++import { SPECS } from './vehicles.ts';
++import { registry, registryContacts, VEHICLE_STEP_OVER_M }
++  from '../world/colliders.ts';
++
++let fails = 0;
++const chk = (n: string, ok: boolean, e = '') => {
++  console.log(`${ok ? 'PASS' : 'FAIL'} ${n} ${e}`); if (!ok) fails++;
++};
++const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
++
++const veranda = { cls: 'steppable', y0: 0, y1: .286, footprintR: 5.62,
++  material: 'concrete' };
++const chabutra = { ...veranda, y1: .32, material: 'mud' };
++const haveliPlinth = { ...veranda, y1: .34, material: 'mud' };
++const peepal = { ...veranda, y1: .39, material: 'brick' };
++
++// --- Porch law: who mounts the .286 veranda, which axle first ---
++for (const id of ['pickup', 'truck'] as const) {
++  const r = obstacleResponse(id, veranda, undefined, 'rear');
++  chk(`${id} rear-first mounts veranda, heavy scrub`,
++    r.response === 'rollover' && r.scrub > 1 && r.scrub <= 2.2,
++    `scrub=${r.scrub.toFixed(2)} cap=${stepCapM(id, 'rear').toFixed(3)}`);
++  chk(`${id} nose-first still stops at veranda (reverse on)`,
++    obstacleResponse(id, veranda, undefined, 'front').response === 'block');
++  chk(`${id} chabutra .32 / haveli .34 / peepal .39 still block`,
++    [chabutra, haveliPlinth, peepal].every(c =>
++      obstacleResponse(id, c, undefined, 'rear').response === 'block'));
++}
++for (const id of ['lorry', 'sedan', 'auto', 'scooter', 'bike', 'cycle'] as const)
++  chk(`${id} veranda blocks both axles (small tyre / low clearance)`,
++    obstacleResponse(id, veranda, undefined, 'rear').response === 'block'
++    && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
++chk('tractor mounts veranda/chabutra/haveli, peepal blocks',
++  obstacleResponse('tractor', veranda, undefined, 'rear').response === 'rollover'
++  && obstacleResponse('tractor', haveliPlinth, undefined, 'rear').response === 'rollover'
++  && obstacleResponse('tractor', peepal, undefined, 'rear').response === 'block');
++
++// Crawl-reverse mount: feather throttle wins, coast pays bounded dv.
++// Scrub charged over the veranda depth (2.5m model, as drive72Porch).
++{
++  const cross = (id: 'pickup' | 'truck', v0: number, accel: number) => {
++    let v = v0, x = 0; const dt = 1 / 240;
++    for (let t = 0; t < 30 && x < 2.5; t += dt) {
++      const scrub = obstacleResponse(id, veranda, v, 'rear').scrub;
++      v += (accel - (v > 0 ? scrub : 0)) * dt;
++      if (v < 0) v = 0;
++      x += v * dt;
++      if (v <= .001 && accel <= obstacleResponse(id, veranda, .01, 'rear').scrub) break;
++    }
++    return { exit: v, through: x >= 2.5 };
++  };
++  for (const id of ['pickup', 'truck'] as const) {
++    chk(`${id} feather throttle (0.8 m/s2) reverses onto porch from crawl`,
++      cross(id, .5, .8).through, `exit=${cross(id, .5, .8).exit.toFixed(2)}`);
++    chk(`${id} coast 3 m/s mounts porch, bounded dv (no dead stop)`,
++      cross(id, 3, 0).through && cross(id, 3, 0).exit > 1,
++      `exit=${cross(id, 3, 0).exit.toFixed(2)}`);
++  }
++}
++
++// --- Registry scene: house veranda + wall behind + baad fence ---
++registry.clear();
++registry.register({ id: 'house:veranda', x: 0, z: -3.56,
++  shape: { kind: 'obb', hw: 5.535, hd: .96, rot: 0 },
++  y0: 0, y1: .286, cls: 'steppable', material: 'concrete', stepUp: .35,
++  visual: { bounds: [-5.535, -4.52, 5.535, -2.6], src: 'test veranda' } } as any);
++registry.register({ id: 'house:wall-back-e', x: 2.087, z: -2.46,
++  shape: { kind: 'obb', hw: 3.997, hd: .14, rot: 0 },
++  y0: 0, y1: 2.838, cls: 'hard', material: 'brick', stepUp: 0,
++  visual: { bounds: [-1.91, -2.6, 6.084, -2.32], src: 'test wall' } } as any);
++registry.register({ id: 'baad-f0-east-0', x: 20, z: 0,
++  shape: { kind: 'capsule2d', ax: 0, az: -10, bx: 0, bz: 10, r: .12 },
++  y0: 0, y1: 1.05, cls: 'hard', material: 'fence', stepUp: 0,
++  role: 'baad',
++  visual: { bounds: [19.88, -10, 20.12, 10], src: 'test baad' } } as any);
++const veh = (vehicle: string, axle: 'front' | 'rear', onScrub?: any) =>
++  ({ stepOverM: VEHICLE_STEP_OVER_M, vehicle, vehicleAxle: axle,
++     vehicleSpeed: -1, onScrub });
++let scrubs = 0;
++chk('registry: pickup tail on veranda edge = scrub, no wall',
++  registryContacts(2, -4.52, .95, undefined, 1.7,
++    veh('pickup', 'rear', () => scrubs++)).length === 0 && scrubs === 1);
++chk('registry: pickup body stops at wall behind veranda (mount porch, not house)',
++  registryContacts(2, -3.2, .95, undefined, 1.7, veh('pickup', 'rear'))
++    .some(h => h.id === 'house:wall-back-e'));
++chk('registry: sedan tail on veranda = wall kerb',
++  registryContacts(2, -4.52, .92, undefined, 1.7, veh('sedan', 'front')).length === 1);
++for (const id of ['tractor', 'truck', 'pickup', 'lorry', 'sedan'] as const) {
++  let s = 0;
++  chk(`registry: ${id} crashes through baad fence (scrub, no wall)`,
++    registryContacts(20, 0, .95, undefined, 1.7,
++      veh(id, 'front', () => s++)).length === 0 && s === 1);
++}
++for (const id of ['auto', 'scooter', 'bike', 'cycle'] as const)
++  chk(`registry: ${id} stopped by baad fence (use gate gap)`,
++    registryContacts(20, 0, .75, undefined, 1.7, veh(id, 'front')).length === 1);
++chk('registry: hero on foot stopped by baad fence (no ghost)',
++  registryContacts(20, 0, .35, 0, 1.7, {}).length === 1);
++registry.clear();
++
++// Baad mis-tag guards: thick / tall solids keep blocking everyone.
++const baad = { cls: 'hard', y0: 0, y1: 1.05, footprintR: 14, thinM: .12,
++  material: 'fence', role: 'baad' };
++chk('baad scrub graded by mass (truck < pickup < sedan)',
++  obstacleResponse('truck', baad).scrub < obstacleResponse('pickup', baad).scrub
++  && obstacleResponse('pickup', baad).scrub < obstacleResponse('sedan', baad).scrub);
++chk('mis-tagged thick baad (thin .4) blocks truck',
++  obstacleResponse('truck', { ...baad, thinM: .4 }).response === 'block');
++chk('mis-tagged tall baad (span 2.8) blocks truck',
++  obstacleResponse('truck', { ...baad, y1: 2.8 }).response === 'block');
++chk('untagged fence capsule blocks truck (role gate)',
++  obstacleResponse('truck', { ...baad, role: undefined }).response === 'block');
++
++// --- Per-tyre lift follows the new cap (no sink, no levitation) ---
++const plat = { x: 0, z: 0, hw: 5.535, hd: .96, rot: 0,
++  y0: 0, y1: .286, material: 'concrete', cls: 'steppable' };
++chk('pickup tyre full lift .286 inside veranda edge',
++  near(platformLiftAt('pickup', [plat], 0, 0, .364), .286));
++const aPick = Math.sqrt(2 * .364 * .286 - .286 * .286);
++chk('pickup lift zero before corner contact, monotonic over it',
++  platformLiftAt('pickup', [plat], 0, -.96 - aPick - .01, .364) === 0
++  && platformLiftAt('pickup', [plat], 0, -.96 - .2, .364)
++     < platformLiftAt('pickup', [plat], 0, -.96 - .05, .364));
++chk('sedan/lorry get no veranda lift (blocked = no levitation)',
++  platformLiftAt('sedan', [plat], 0, 0, .31) === 0
++  && platformLiftAt('lorry', [plat], 0, 0, .268) === 0);
++{
++  // Pickup reversing: rear tyres on veranda, front off -> pitch pose.
++  const sp = SPECS.pickup;
++  const b = wheelBumps('pickup', sp, 0, .5, 0, () => [], () => [plat]);
++  chk('pickup rear tyres lifted .286, front clear (pitch onto porch)',
++    near(b[2], .286) && near(b[3], .286) && b[0] === 0 && b[1] === 0,
++    `bumps=[${b.map(v => v.toFixed(3)).join(',')}]`);
++}
++
++// --- Regression pins: wall + vehicle-vehicle laws unchanged ---
++{
++  const keep = (deg: number) => {
++    const i = Math.sin(deg * Math.PI / 180);
++    return Math.hypot(i * buildingSpeedKeep(i, true, 1 / 60),
++      Math.cos(deg * Math.PI / 180) * wallTangentialKeep(i, true, 1 / 60));
++  };
++  chk('wall glancing 16deg keeps ~97% speed, head-on keeps 5%',
++    keep(16) > .95 && near(keep(90), .05, .01),
++    `16deg=${keep(16).toFixed(3)} 90deg=${keep(90).toFixed(3)}`);
++  const A = { x: 0, z: 0, heading: 0, vx: 0, vz: 11.1,
++    mass: MASS.pickup, yawVel: 0, halfLen: 2.35 };
++  const B = { x: 0, z: 4.7, heading: 0, vx: 0, vz: 0,
++    mass: MASS.pickup, yawVel: 0, halfLen: 2.35 };
++  const hit = vehicleImpact(A, B, 0, 2.35, 0, 1)!;
++  chk('rear-end 40km/h equal pickup: both roll ~18/22km/h, no dead stop',
++    near(11.1 + hit.dvz, 5.11, .15) && near(hit.ovz, 5.99, .15),
++    `A=${((11.1 + hit.dvz) * 3.6).toFixed(1)} B=${(hit.ovz * 3.6).toFixed(1)} km/h`);
++}
++
++console.log(fails ? `drive79Collision: ${fails} FAIL` : 'drive79Collision: ALL PASS');
++if (fails) process.exit(1);
+diff --git a/rebuild/src/sim/obstacle.ts b/rebuild/src/sim/obstacle.ts
+index d02449f..7bed9da 100644
+--- a/rebuild/src/sim/obstacle.ts
++++ b/rebuild/src/sim/obstacle.ts
+@@ -117,16 +117,23 @@ export const OBSTACLE_PROFILE: Record<VehicleId, ObstacleProfile> = {
+  *  handpump 1.43 / dung stack 1.2 stay walls (see header). */
+ export const PUSH_MAX_TOP_M = .95;
+ 
+-/** Drive72 lane05 square-riser step cap for one axle, m. Driven
+- *  axle torque about the riser corner (~W*sqrt(2Rh-h^2)) mounts
+- *  h <= .60R; a pushed (non-driven) axle, shoved by the driven
+- *  one, h <= .55R; absolute cap .36 so the peepal ring (.39) and
+- *  anything taller stays a wall for everyone. Tractor: rear .36
+- *  (abs cap), front .300 — mounts veranda .286 either way, mounts
+- *  chabutra .32 / haveli plinth .34 rear-first only. Pickup/truck
+- *  rear .218/.216: a small 21cm step rear-first, veranda kerb
+- *  blocks. Every other cap sits under the .20 slab bypass, so no
+- *  light gaadi behaviour moves. Axle absent = driven axle
++/** Drive72 lane05 square-riser step cap for one axle, m, raised
++ *  Drive79 laneK (Ratin: "houses still act as walls for vehicles,
++ *  rear tyres should naturally go onto a house porch" — Drive72
++ *  mounted only the tractor; pickup/truck rear caps .218/.216
++ *  wall-stopped on the .286 veranda, the gaadi he actually
++ *  reverses at a house). Driven axle with tyre squash + corner
++ *  torque + a feather of momentum mounts h <= .82R (pickup rear
++ *  .298, truck rear .295: veranda .286 mounts rear-first, heavy
++ *  scrub below prices it); a pushed (non-driven) axle, shoved by
++ *  the driven one, h <= .68R (pickup front .248: nose-first at
++ *  the porch still stops, reverse on as Ratin described).
++ *  Absolute cap .36 unchanged: peepal ring .39 stays a wall for
++ *  everyone, chabutra .32 / haveli plinth .34 stay tractor-only
++ *  (pickup cap .298). Small-tyre gaadi unchanged in kind: lorry
++ *  rear .220 (riser above its .268 axle line), sedan front .254,
++ *  auto/cycle/bike/scooter all < .286 — a 28.6cm square riser is
++ *  a kerb to them, not a ramp. Axle absent = driven axle
+  *  (classification-only callers; main passes travel direction). */
+ export const STEP_ABS_CAP_M = .36;
+ export type Axle = 'front' | 'rear';
+@@ -134,7 +141,7 @@ export function stepCapM(id: VehicleId, axle?: Axle): number {
+   const p = OBSTACLE_PROFILE[id];
+   const a = axle ?? p.drivenAxle;
+   const R = a === 'front' ? p.wheelRF : p.wheelRR;
+-  return Math.min(STEP_ABS_CAP_M, (a === p.drivenAxle ? .60 : .55) * R);
++  return Math.min(STEP_ABS_CAP_M, (a === p.drivenAxle ? .82 : .68) * R);
+ }
+ /** Largest step cap either axle (rockBump platform-lift gate: a
+  *  trailing tyre already committed by the leading axle still gets
+@@ -265,9 +272,10 @@ function obstacleResponseRaw(
+     // mud). Was: material gate blocked EVERY vehicle — a 28.6cm
+     // platform edge judged like the 2.84m wall behind it, tractor
+     // rear tyre R .827 reversing onto the porch included. Now the
+-    // leading axle's tyre radius decides (stepCapM): tractor
+-    // mounts, pickup/truck mount a small 21cm step rear-first,
+-    // light gaadi still meet a visible kerb. Gates keep it honest:
++    // leading axle's tyre radius decides (stepCapM, Drive79 laneK
++    // coefficients): tractor either way, pickup/truck rear-first
++    // onto the veranda, light gaadi still meet a visible kerb.
++    // Gates keep it honest:
+     // steppable only (climbable furniture unchanged), built
+     // materials only, ground-based only (y0<=.02; stacked floors
+     // y0 .29/.34 excluded), h<=climbM as well as the step cap.
+@@ -314,6 +322,29 @@ function obstacleResponseRaw(
+     return { response: 'block', scrub: 0 };
+   }
+   if (c.cls === 'hard' || c.cls === 'pushable') {
++    // Drive79 laneK: baad field fence (posts .11 + two rails,
++    // capsule r.12, top .95-1.15, role 'baad') wall-stopped EVERY
++    // gaadi with house crash law — a 5.2t truck dead-stopped by a
++    // wooden rail fence it would splinter through. Heavy/mid
++    // gaadi (mass >= 900: tractor/truck/pickup/lorry/sedan) crash
++    // through with scrub graded by mass (cap 2.2, speed-aware
++    // upstream: crawl+throttle shoves through, road speed pays
++    // real dv, never a dead stop). Light gaadi (auto/scooter/
++    // bike/cycle) still meet a fence that stops them — use the
++    // gate gap. Hero/NPC/horse never reach here (no vehicle =
++    // hard contact; horse jump law reads the collider directly),
++    // so the fence still stops a grounded gallop and a walker.
++    // Caps keep a mis-tagged wall honest: thin + low span only
++    // (footprintR is capsule length, meaningless here). Visual
++    // is baked dressing, same known limit as breakaway signs:
++    // response only, no splinter visual yet.
++    if (c.role === 'baad' && c.thinM !== undefined
++        && c.thinM <= .15 + H_EPS && c.y1 - c.y0 <= 1.3 + H_EPS
++        && p.massKg >= 900) {
++      const scrub = Math.min(2.2,
++        (.55 + .8 * Math.max(0, h)) * Math.sqrt(2100 / p.massKg));
++      return { response: 'push', scrub };
++    }
+     // Drive64 lane18 (Ratin: road objects must not act as walls):
+     // a 6cm sign post / 5cm board / 9cm ford post wall-stopped
+     // every gaadi with house crash law. Real ones bend/snap:

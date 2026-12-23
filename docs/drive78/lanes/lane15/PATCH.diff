@@ -1,0 +1,229 @@
+diff --git a/rebuild/src/world/testLoop.ts b/rebuild/src/world/testLoop.ts
+index 2b2378a..304ae98 100644
+--- a/rebuild/src/world/testLoop.ts
++++ b/rebuild/src/world/testLoop.ts
+@@ -18,7 +18,7 @@ import { CropWake, WAKE_MAX, CROP_AMP_SARSON, CROP_AMP_STUBBLE,
+   CROP_AMP_TUFT, CROP_PALETTE, cropInstanceTint, TUFT_TONES,
+   TUFT_ROOT, TUFT_TIP, grassTuftTint,
+   cropSwayGlsl } from './cropSway'; // Drive63 lane11 wind + wake
+-import { THEME_RECIPE } from './theme'; // Drive68 rusty crop mats
++import { THEME_RECIPE, themeMaterial, themeGradePropsRGB } from './theme'; // Drive68 crop mats; Drive78 lane15 plaster unify
+ import { propsChunkKey, PROPS_CHUNKS } from './propsChunk'; // Drive44 w15 props core+outer split
+ import { makeProp, knockProp, stepProp, coneSpots, CONE_R, type PropState, type PropKind } from '../sim/roadProps'; // Drive62 lane04+lane05
+ import { GOLDEN, SKY_DAY, SKY_DAWN, ENV_STOPS, envSunUv, glslVec3 } from './goldenLight'; // Drive57 w05 golden grade
+@@ -1094,14 +1094,14 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
+         g.translate(bx.x, bx.y, bx.z);
+         const col: number[] = [];
+         for (let i = 0; i < g.getAttribute('position').count; i++)
+-          col.push(bx.c[0], bx.c[1], bx.c[2]);
++          col.push(...themeGradePropsRGB(bx.c[0], bx.c[1], bx.c[2])); // lane15: interior lime/cream lum .75/.79 ungraded -> rusty cap (lamp glow >1.05 passes)
+         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+         geos.push(g);
+       }
+       const merged = mergeGeometries(geos)!;
+       merged.computeBoundingSphere();
+       const interior = new THREE.Mesh(merged,
+-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }));
++        themeMaterial('plaster', { name: 'theme-plaster-interior' })); // lane15 env .18, was default 1.0->.55 cap
+       interior.name = `house-interior:${b.id}`;
+       interior.position.set(b.x, 0, b.z); interior.rotation.y = b.rotY;
+       interior.receiveShadow = true;
+@@ -1440,7 +1440,7 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
+         for (const v of g.getAttribute('position').array) spos.push(v);
+         for (const v of g.getAttribute('normal').array) snor.push(v);
+         for (let i = 0; i < g.getAttribute('position').count; i++)
+-          scol.push(.72 * t[0], .62 * t[1], .50 * t[2]);
++          scol.push(...themeGradePropsRGB(.72 * t[0], .62 * t[1], .50 * t[2])); // lane15
+       });
+       const sgeo = new THREE.BufferGeometry();
+       sgeo.setAttribute('position', new THREE.Float32BufferAttribute(spos, 3));
+@@ -1448,8 +1448,8 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
+       sgeo.setAttribute('color', new THREE.Float32BufferAttribute(scol, 3));
+       sgeo.computeBoundingSphere();
+       if (sgeo.boundingSphere) sgeo.boundingSphere.radius *= 1.1;
+-      const sil = new THREE.Mesh(sgeo, new THREE.MeshStandardMaterial({
+-        vertexColors: true, roughness: .95 }));
++      const sil = new THREE.Mesh(sgeo,
++        themeMaterial('plaster', { name: 'theme-plaster-silhouette' })); // lane15
+       sil.name = `silhouette:${b.id}`;
+       // OBB centre offset rotated into world, same formula as
+       // placeholderSpec/regObb (houses cz=0 since Drive42 w12).
+@@ -3302,7 +3302,8 @@ export function buildWorld(scene: THREE.Scene,
+         for (let i = 0; i < p.count; i++) {
+           const n = .9 + .18 * fbm(p.getX(i) * 1.7 + p.getY(i) * 2.3, p.getZ(i) * 1.7);
+           const b: RGB = old ? [old.getX(i), old.getY(i), old.getZ(i)] : [1, 1, 1];
+-          col.push(c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n);
++          col.push(...themeGradePropsRGB(
++            c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n)); // lane15 rusty grade at the one props-soup choke point (haveli lime .688 -> ~.56)
+         }
+         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+         geos.push(g);
+@@ -3918,7 +3919,8 @@ export function buildWorld(scene: THREE.Scene,
+             pp.getZ(i) * 1.7);
+           const b: RGB = old ? [old.getX(i), old.getY(i), old.getZ(i)]
+             : [1, 1, 1];
+-          col.push(c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n);
++          col.push(...themeGradePropsRGB(
++            c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n)); // lane15: knockables match the static soup they left
+         }
+         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+         parts.push(g);
+@@ -3935,7 +3937,7 @@ export function buildWorld(scene: THREE.Scene,
+       geo.setAttribute('normal', new THREE.Float32BufferAttribute(tNor, 3));
+       geo.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
+       const mesh = new THREE.InstancedMesh(geo,
+-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }),
++        themeMaterial('plaster', { name: 'theme-plaster-knockable' }), // lane15
+         dynCount[kind] ?? 0);
+       mesh.name = `knockable-${kind}`;
+       mesh.castShadow = true; mesh.receiveShadow = true;
+@@ -4734,8 +4736,8 @@ export function buildWorld(scene: THREE.Scene,
+       const cz = (pos[t * 9 + 2] + pos[t * 9 + 5] + pos[t * 9 + 8]) / 3;
+       buckets.get(propsChunkKey(cx, cz))!.push(t);
+     }
+-    const propsMat = new THREE.MeshStandardMaterial({
+-      vertexColors: true, roughness: .92 });
++    const propsMat = themeMaterial('plaster',
++      { name: 'theme-plaster-props' }); // lane15: env .18/rough .94, was env 1.0->.55 cap
+     for (const [name, triIdx] of buckets) {
+       if (triIdx.length === 0) continue;
+       const weld = new Map<string, number>();
+diff --git a/rebuild/src/world/theme.test.ts b/rebuild/src/world/theme.test.ts
+index 7e15c8c..fff1363 100644
+--- a/rebuild/src/world/theme.test.ts
++++ b/rebuild/src/world/theme.test.ts
+@@ -4,7 +4,11 @@ declare const process: { exit(code: number): never };
+ import * as THREE from 'three';
+ import { themeGradeRGB, themeGradeHex, themeMaterial,
+   attachThemeDetail, npcFallbackColour, unifyPersonMaterials,
++  themeGradePropsRGB,
+   THEME_RECIPE, THEME_GRADE_GLSL } from './theme.ts';
++import { HOUSE_INTERIOR_BOXES } from './houseInterior.ts';
++// @ts-ignore node builtin in test
++import { readFileSync } from 'node:fs';
+ import { Animals, COATS } from './animals.ts';
+ import { Birds, BIRD_SPEC } from './birds.ts';
+ let fails = 0;
+@@ -60,11 +64,12 @@ ok('GLSL grade twin constants', THEME_GRADE_GLSL.includes('0.48')
+   && THEME_GRADE_GLSL.includes('0.40') && THEME_GRADE_GLSL.includes('0.86'));
+ 
+ // Recipe family anchored on hero cloth (env .10/rough .96).
+-for (const kind of ['cloth', 'hide', 'feather', 'fodder'] as const) {
++for (const kind of ['cloth', 'hide', 'feather', 'fodder', 'plaster'] as const) {
+   const m = themeMaterial(kind), r = THEME_RECIPE[kind];
+   ok(`recipe ${kind} hero-family PBR`,
+     m.isMeshPhysicalMaterial && m.vertexColors
+-    && m.envMapIntensity === r.envMapIntensity && r.envMapIntensity <= .14
++    && m.envMapIntensity === r.envMapIntensity
++    && r.envMapIntensity <= (kind === 'plaster' ? .18 : .14) // lane15 plaster .18, living <=.14
+     && m.roughness >= .92 && m.metalness === 0 && m.sheen > 0
+     && m.specularIntensity <= .34,
+     `env=${m.envMapIntensity} rough=${m.roughness} sheen=${m.sheen}`);
+@@ -164,5 +169,57 @@ for (const key of ['farmer', 'dadi', 'woman', 'postman', 'shopkeeper']) {
+     `feather=${feather} lambert=${lambert}`);
+   ok('bird shader: flap + feather grain composed', shaderOk);
+ }
++// Drive78 lane15: unmapped built world (props/haveli/interiors/
++// silhouettes) joins the rusty family. Measured outliers before:
++// haveli lime [.78,.68,.50] lum .688, interior lime [.82,.74,.58]
++// lum .746, interior cream [.86,.79,.64] lum .794, all x1.08 bake
++// noise, env 1.0 capped .55 (5.5x hero cloth).
++{
++  const m = themeMaterial('plaster');
++  ok('plaster recipe between cloth and GLB houses',
++    m.isMeshPhysicalMaterial && m.vertexColors
++    && m.envMapIntensity === .18 && m.roughness === .94
++    && m.envMapIntensity > THEME_RECIPE.cloth.envMapIntensity
++    && m.envMapIntensity < .35,
++    `env=${m.envMapIntensity} rough=${m.roughness}`);
++  for (const [name, c] of [
++    ['haveli lime', [.78, .68, .50]],
++    ['interior lime', [.82, .74, .58]],
++    ['interior cream', [.86, .79, .64]],
++    ['cream2 chaupal', [.80, .72, .55]],
++    ['marigoldY', [.88, .68, .12]],
++  ] as [string, [number, number, number]][]) {
++    const g = themeGradePropsRGB(c[0] * 1.08, c[1] * 1.08, c[2] * 1.08);
++    ok(`props grade ${name} capped warm, identity kept`,
++      lum(g) < .65 && g[0] > g[2] && lum(g) > .35, // <.65: below graded-white .684 even at x1.08 noise
++      `lum ${lum(c).toFixed(3)}->${lum(g).toFixed(3)}`);
++  }
++  // Mid/dark props barely move (terra/dust/wood identity).
++  const terra = themeGradePropsRGB(.55, .24, .13);
++  ok('props grade terra stays terra',
++    terra[0] > terra[1] && terra[1] > terra[2]
++    && Math.abs(lum(terra) - .298) < .03,
++    terra.map(v => v.toFixed(3)).join('/'));
++  // Authored glow passes through untouched.
++  const glow = themeGradePropsRGB(1.2, 1.0, .62);
++  ok('props grade lamp glow exempt', glow[0] === 1.2 && glow[1] === 1.0);
++  // Every shipped interior box grades below white-clip (bulb exempt).
++  let worst = 0, worstName = '';
++  for (const bx of HOUSE_INTERIOR_BOXES) {
++    if (bx.name === 'lamp-bulb') continue;
++    const l = lum(themeGradePropsRGB(...bx.c));
++    if (l > worst) { worst = l; worstName = bx.name; }
++  }
++  ok('all house-interior boxes graded lum <.62', worst < .62,
++    `worst=${worstName} ${worst.toFixed(3)}`);
++  // Wiring pin: the four bake/material choke points use the grade
++  // + plaster recipe; no raw .92 vertex-colour standard material
++  // remains for props/interior/knockable/silhouette in testLoop.
++  const tl = readFileSync(new URL('./testLoop.ts', import.meta.url), 'utf8');
++  ok('testLoop plaster wiring x4 grade x4',
++    (tl.match(/themeMaterial\('plaster'/g) ?? []).length === 4
++    && (tl.match(/themeGradePropsRGB/g) ?? []).length >= 4
++    && !/vertexColors: true, roughness: \.92/.test(tl));
++}
+ console.log(fails ? `THEME FAIL ${fails}` : 'THEME OK');
+ process.exit(fails ? 1 : 0);
+diff --git a/rebuild/src/world/theme.ts b/rebuild/src/world/theme.ts
+index 0d964ab..b545ca5 100644
+--- a/rebuild/src/world/theme.ts
++++ b/rebuild/src/world/theme.ts
+@@ -47,7 +47,7 @@
+ //    never white (mirror of heroFallbackColour for the hero).
+ import * as THREE from 'three';
+ 
+-export type ThemeKind = 'cloth' | 'hide' | 'feather' | 'fodder';
++export type ThemeKind = 'cloth' | 'hide' | 'feather' | 'fodder' | 'plaster';
+ 
+ /** Hero cloth recipe (assets HERO_MAT BalochHero) is the anchor;
+  *  every other living surface stays within a whisper of it. */
+@@ -65,6 +65,19 @@ export const THEME_RECIPE: Record<ThemeKind, {
+              sheenRoughness: .90, specularIntensity: .22 },
+   fodder:  { roughness: .98, envMapIntensity: .08, sheen: .10,
+              sheenRoughness: .95, specularIntensity: .16 },
++  // Drive78 lane15: unmapped vertex-colour built world (merged
++  // props incl. haveli, knockables, house interiors, silhouettes)
++  // was the last unthemed family: MeshStandardMaterial roughness
++  // .92, envMapIntensity default 1.0 capped to .55 in main.ts
++  // (5.5x hero cloth .10), albedo never graded — haveli lime
++  // [.78,.68,.50] lum .688, house-interior cream [.86,.79,.64]
++  // lum .794, x1.08 bake noise on top, beside graded people
++  // capped at lum ~.68 with env .10. That is Ratin's "houses
++  // same/white, theme not matching" cell. Plaster sits between
++  // cloth and the GLB houses' env .35 (mapped, next cell):
++  // matte limewash/wood/cane, whisper of sheen, env .18.
++  plaster: { roughness: .94, envMapIntensity: .18, sheen: .06,
++             sheenRoughness: .95, specularIntensity: .16 },
+ };
+ export const THEME_SHEEN_COLOUR = 0xffe0b8; // hero sheenColor
+ 
+@@ -99,6 +112,16 @@ export function themeGradeHex(hex: number): THREE.Color {
+   const [r, g, b] = themeGradeRGB(c.r, c.g, c.b);
+   return new THREE.Color(r, g, b);
+ }
++/** Grade for unmapped vertex-colour albedo (props/haveli/interior
++ *  bake). Same rusty grade as living surfaces; authored glow
++ *  (any channel >1.05, e.g. lamp globes [1.2,1,.62]) passes
++ *  through — >1 is emissive-look, not albedo, and capping it
++ *  would kill the only bright point in a dark interior. */
++export function themeGradePropsRGB(r: number, g: number, b: number):
++    [number, number, number] {
++  if (Math.max(r, g, b) > 1.05) return [r, g, b];
++  return themeGradeRGB(r, g, b);
++}
+ /** GLSL twin of themeGradeRGB for shader-side palettes (animal
+  *  coat chunk). Keep constants in sync — theme.test.ts pins both. */
+ export const THEME_GRADE_GLSL = `

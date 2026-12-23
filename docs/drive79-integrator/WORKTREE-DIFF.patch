@@ -1,0 +1,940 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index 21a7895..b3b9153 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/sim/bus.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/camera/chase.ts b/rebuild/src/camera/chase.ts
+index 332d3e2..7162046 100644
+--- a/rebuild/src/camera/chase.ts
++++ b/rebuild/src/camera/chase.ts
+@@ -97,7 +97,7 @@ export const CAM = {
+  *  framing kept (lookAt unchanged). */
+ export const CHASE_PITCH: Record<string, number> = {
+   cycle: .24, scooter: .24, auto: .24, tractor: .24, bike: .24,
+-  pickup: .12, truck: .18, sedan: .14, lorry: .20, // sedan/lorry: head through rear glass, verify
++  pickup: .12, truck: .18, sedan: .14, lorry: .20, bus: .22, // bus: lens over 3.1m roof, driver head through rear glass [proposed]
+ };
+ 
+ // atan2 form: the ((a+3pi)%2pi)-pi shortcut breaks for a < -3pi (JS %
+diff --git a/rebuild/src/camera/views.ts b/rebuild/src/camera/views.ts
+index f74f1ce..4d73ae5 100644
+--- a/rebuild/src/camera/views.ts
++++ b/rebuild/src/camera/views.ts
+@@ -59,6 +59,8 @@ const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
+              hood:   { eye: [0, 1.72, 1.72], lookDrop: 1.1 } },
+   bike:    { driver: { eye: [0, 1.38, -.08], lookDrop: .8 },
+              hood:   { eye: [0, 1.15, .72], lookDrop: 1.0 } },
++  bus:     { driver: { eye: [-.72, 2.02, 3.60], lookDrop: .9 },
++             hood:   { eye: [0, 2.30, 4.30], lookDrop: 1.1 } },
+ };
+ 
+ export function viewAnchor(id: VehicleId, view: CamView): ViewAnchor | null {
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index 524869a..7139cae 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -762,7 +762,7 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
+           // for the wrong ground; feather-in restarts.
+           skidLast[i] = null; skidStripDist[i] = 0; skidKind[i] = kind;
+         }
+-        const halfW = v.id==='cycle'?.025:v.id==='scooter'||v.id==='bike'?.05:v.id==='auto'?.06:v.id==='tractor'?(i>=2?.19:.07):v.id==='truck'?.14:v.id==='lorry'?.12:.11; // Drive23 per-tyre skid width
++        const halfW = v.id==='cycle'?.025:v.id==='scooter'||v.id==='bike'?.05:v.id==='auto'?.06:v.id==='tractor'?(i>=2?.19:.07):v.id==='truck'?.14:v.id==='bus'?.16:v.id==='lorry'?.12:.11; // Drive23 per-tyre skid width
+         emitSkid(i, wx, wz, dirX, dirZ, scrubHalfW(halfW, alphaDeg),
+           { col: style.col,
+             base: markBaseAlpha(style, inten, skidStripDist[i]),
+@@ -827,7 +827,7 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
+       // Drive29 ruts + wet tracks (B27 §4): stamp in mud (grip help
+       // via rutStore), damp sheen on exit while tyres still wet.
+       const halfWr = (v.id==='cycle'?.025:v.id==='scooter'||v.id==='bike'?.05:v.id==='auto'?.06
+-        :v.id==='tractor'?(i>=2?.19:.07):v.id==='truck'?.14:v.id==='lorry'?.12:.11) * 1.15;
++        :v.id==='tractor'?(i>=2?.19:.07):v.id==='truck'?.14:v.id==='bus'?.16:v.id==='lorry'?.12:.11) * 1.15;
+       if (waterFx.mud[i] > .03 && spd > .3) {
+         const inten = Math.max(.25, Math.min(.9, // w10: THIS tyre's rut depth
+           .3 + (waterFx.sinkTyre[i] ?? waterFx.sink) * 2 + waterFx.mud[i]));
+@@ -1362,7 +1362,7 @@ let playerUid: string | null = nextVehicleUid(v.id); // instance hero is driving
+ const seededUids = new Set<string>(); // Drive59 w03 seeded instances stay cap-protected across enter/exit
+ // h14: restore parked fleet + on-foot state from save (see save writer below)
+ if (savedMission && Array.isArray(savedMission.parked)) {
+-  const IDS2 = ['pickup','cycle','tractor','scooter','auto','truck','sedan','lorry','bike'];
++  const IDS2 = ['pickup','cycle','tractor','scooter','auto','truck','sedan','lorry','bike','bus'];
+   for (const [pi, p] of savedMission.parked.slice(0, PARKED_MAX).entries()) {
+     if (!p || !IDS2.includes(p.id) || !isFinite(p.x) || !isFinite(p.z)) continue;
+     const [px, pz] = clampWorld(p.x, p.z); // v08 ring450 bounds
+@@ -1588,6 +1588,7 @@ addEventListener('keydown', e => { void audio.resume();
+     Digit1: 'pickup', Digit2: 'cycle', Digit3: 'tractor',
+     Digit4: 'scooter', Digit5: 'auto', Digit6: 'truck',
+     Digit7: 'sedan', Digit8: 'lorry', Digit9: 'bike', // Drive59
++    Digit0: 'bus', // Haryana Roadways bus
+   };
+   if (dlg) { // talking: only advance/close, never enter/shove/switch
+     if (code === 'Escape') closeDlg();
+@@ -1676,7 +1677,7 @@ addEventListener('pointermove', e => { if (drag && e.pointerId === dragId && !dl
+   dragX = e.clientX; dragY = e.clientY;
+   if (isFinite(dx) && isFinite(dy)) chase.drag(dx, dy, performance.now() / 1000); } });
+ 
+-const VEHICLE_ORDER: VehicleId[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck', 'sedan', 'lorry', 'bike'];
++const VEHICLE_ORDER: VehicleId[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck', 'sedan', 'lorry', 'bike', 'bus'];
+ function cycleVehicle() { // touch gaadi button = 1-6 for coarse pointers
+   switchVehicle(VEHICLE_ORDER[(VEHICLE_ORDER.indexOf(v.id) + 1) % VEHICLE_ORDER.length]);
+ }
+@@ -2011,8 +2012,8 @@ function finishExit(land?: { x: number; z: number; yaw: number }) {
+   hero.group.visible = true;
+   snapHeroFoot(); // w05: land on step/chabutra support, no ease from seat height
+   say((Math.abs(bailSpeed) > 2
+-    ? (COARSE ? 'Bail! Sambhal ke — E enter, 🚗 gaadi badlo' : 'Bail! Sambhal ke — ' + enterLbl() + ' to enter, 1-9 gaadi badlo')
+-    : (COARSE ? 'On foot — E enter, 🚗 gaadi badlo, Q shove' : 'On foot — ' + enterLbl() + ' to enter a vehicle, 1-9 gaadi badlo, Q shove'))
++    ? (COARSE ? 'Bail! Sambhal ke — E enter, 🚗 gaadi badlo' : 'Bail! Sambhal ke — ' + enterLbl() + ' to enter, 0-9 gaadi badlo')
++    : (COARSE ? 'On foot — E enter, 🚗 gaadi badlo, Q shove' : 'On foot — ' + enterLbl() + ' to enter a vehicle, 0-9 gaadi badlo, Q shove'))
+     + fleetGoneSuffix(fleetGone), fleetGone.length > 0);
+   resetInterp(); saveNow(); // drive12: exit/bail saves now (onFoot + parked gaadi)
+ }
+@@ -2053,6 +2054,7 @@ const TRAFFIC_FIT: Record<VehicleId, { rearZ: number; lightX: number; lightY: nu
+   sedan:   { rearZ: -2.05, lightX: .68, lightY: .78, lightW: .09, frontZ: 2.06, headX: .62, headY: .72 },
+   lorry:   { rearZ: -1.95, lightX: .72, lightY: .72, frontZ: 1.96, headX: .60, headY: .88 },
+   bike:    { rearZ: -1.02, lightX: .10, lightY: .82, lightW: .07, frontZ: .94, headX: 0, headY: .95 },
++  bus:     { rearZ: -4.58, lightX: .95, lightY: 1.05, frontZ: 4.58, headX: .88, headY: 1.05 }, // measured GLB faces
+ };
+ // Brake-light pair merged into ONE geometry = 1 draw per vehicle; driver
+ // silhouette (torso capsule + head sphere) likewise merged = 1 draw.
+@@ -3160,7 +3162,7 @@ let dlgCamBlend = 0, dlgCamSide = 1;
+ let dlgPose: DlgPose | null = null, dlgPanelPx = 0, dlgCheckT = 0, dlgReposeT = 0;
+ const VEHICLE_H: Record<VehicleId, number> = // occluder top heights (m)
+   { cycle: 1.15, scooter: 1.25, auto: 1.85, pickup: 1.95, tractor: 2.5, truck: 2.9,
+-    sedan: 1.65, lorry: 1.85, bike: 1.25 };
++    sedan: 1.65, lorry: 1.85, bike: 1.25, bus: 3.15 };
+ function dlgOccluders() {
+   // Static world (legacy view, y1 = top height) + parked/traffic
+   // vehicles + other villagers. Animals are dynamic registry capsules
+@@ -4790,7 +4792,7 @@ const FOOTPRINT: Record<VehicleId, { half: number; r: number }> = {
+   tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
+   auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
+   sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 },
+-  bike: { half: .60, r: .36 },
++  bike: { half: .60, r: .36 }, bus: { half: 3.30, r: 1.28 }, // 9.11m coach
+ };
+ // Resolve player vs world colliders. Called inside the fixed 60 Hz step
+ // (no low-fps tunnelling, scrub is frame-rate independent) and once more
+@@ -5473,7 +5475,7 @@ function autoInput(dt: number) {
+   const steer = Math.max(-1, Math.min(1, err * 1.9));
+   const kappa = (a2: number) => { const r = Math.hypot(LOOP.a * Math.cos(a2), LOOP.b * Math.sin(a2));
+     return LOOP.a * LOOP.b / (r * r * r); }; // ellipse curvature
+-  let target = Math.min(v.id === 'truck' || v.id === 'tractor' || v.id === 'lorry' ? 9.5 : 15,
++  let target = Math.min(v.id === 'truck' || v.id === 'tractor' || v.id === 'lorry' || v.id === 'bus' ? 9.5 : 15,
+     Math.sqrt(5.2 / Math.max(kappa(a), kappa(a + look / arc))));
+   target *= Math.max(.45, 1 - Math.abs(err) * .8); // slow for big corrections
+   for (const t of traffic) { // follow same-lane traffic instead of grinding it
+@@ -7814,7 +7816,7 @@ function frameBody(now: number) {
+   // (light stay drowned by contract); geography+slow trigger in
+   // the director, not stall state (relief keeps it 'running').
+   const canalCtx = { driving: !onFoot && !entry && !dlg && !diary?.open,
+-    heavy: v.id === 'pickup' || v.id === 'tractor' || v.id === 'truck' || v.id === 'lorry',
++    heavy: v.id === 'pickup' || v.id === 'tractor' || v.id === 'truck' || v.id === 'lorry' || v.id === 'bus',
+     id: v.id, // Drive44 w18: pickup/tractor straight-first, truck seedha-nahi
+     x: v.x, heading: v.heading, depthM: depthAt(v.x, v.z),
+     mudM: mudAt(v.x, v.z), canalOffM: canalOff(v.x, v.z),
+@@ -8115,14 +8117,14 @@ function frameBody(now: number) {
+   // target.y = real ground height (was 0, which left the landing thump
+   // inert): dropping off a canal bank now registers in chase.update.
+   const rideCam = riding ? rideCamera(ridePose.speed, ridePose.y) : null;
+-  chase.baseDist = rideCam ? rideCam.dist : onFoot ? FOOT_CAM_DISTS[footCam] : { cycle: 5.6, scooter: 6, auto: 6.8, pickup: 7.4, tractor: 7.6, truck: 9.4, sedan: 7.2, lorry: 7.8, bike: 6.0 }[v.id] * (camView === 1 && !onFoot ? .55 : 1); // Drive60 w09 close view
++  chase.baseDist = rideCam ? rideCam.dist : onFoot ? FOOT_CAM_DISTS[footCam] : { cycle: 5.6, scooter: 6, auto: 6.8, pickup: 7.4, tractor: 7.6, truck: 9.4, sedan: 7.2, lorry: 7.8, bike: 6.0, bus: 12.5 }[v.id] * (camView === 1 && !onFoot ? .55 : 1); // Drive60 w09 close view
+   // Drive68 lane08: pullbackScale existed since Drive66 (tested in
+   // chase.test by setting it manually) but main NEVER set it, so
+   // close view still converged toward chase framing at speed.
+   chase.pullbackScale = camView === 1 && !onFoot ? .55 : 1;
+   chase.accelIn = onFoot || riding ? 0 : readout.accel; // Drive68 lane08 accel surge FOV/dist
+   chase.topKmh = onFoot || riding || v.id === 'cycle' ? 0 : SPECS[v.id].maxKmh; // Drive70 lane09 effort shake
+-  chase.pullMinDist = rideCam ? rideCam.pullMin : onFoot ? 1.6 : { cycle: 2.2, scooter: 2.4, auto: 3, pickup: 3.4, tractor: 3.4, truck: 4.6, sedan: 3.4, lorry: 3.6, bike: 2.4 }[v.id];
++  chase.pullMinDist = rideCam ? rideCam.pullMin : onFoot ? 1.6 : { cycle: 2.2, scooter: 2.4, auto: 3, pickup: 3.4, tractor: 3.4, truck: 4.6, sedan: 3.4, lorry: 3.6, bike: 2.4, bus: 6.2 }[v.id];
+   chase.pitch = rideCam ? rideCam.pitch : onFoot ? .24 : CHASE_PITCH[v.id]; // Drive51 w17 pickup .12 + Drive52 w02 truck .18 (head through rear glass)
+   chase.baseFov = chaseFov(); // Drive34: 58 landscape / 74 portrait rest FOV; chase adds speed widening
+   camObstacles.length = CAM_STATIC;
+@@ -8508,12 +8510,12 @@ function frameBody(now: number) {
+       : hintAge < 7 ? .92 : hintAge < 11 ? .92 - (hintAge - 7) / 4 * .07 : .85; // h14 floor; w82 C6: .55 floor was 1.77:1 over white, .85 = 6.67:1 on the .78-alpha HUD
+     if (mesh.userData.loadError && loadErrorShownFor !== mesh) {
+       loadErrorShownFor = mesh;
+-      say(`Gaadi load nahi hui (${mesh.userData.loadError}) — fallback chal raha hai, ${COARSE ? '🚗 dabake' : '1-9 se'} dusri try karo`); // drive17: touch has no 1-6
++      say(`Gaadi load nahi hui (${mesh.userData.loadError}) — fallback chal raha hai, ${COARSE ? '🚗 dabake' : '0-9 se'} dusri try karo`); // drive17: touch has no 1-6
+     }
+     touch.setContext(onFoot ? 'foot' : v.id === 'cycle' ? 'cycle' : 'vehicle'); // drive18: sublabels match hint below (STOP daud / ◉ halka brake), no-op unless changed
+     // Drive64 lane15: riding/seated/climbing are onFoot=true, so
+     // they inherited the foot hint teaching gated verbs (C jhuko /
+-    // B darwaza / 1-9 gaadi / baat from the saddle, parcel/gaadi
++    // B darwaza / 0-9 gaadi / baat from the saddle, parcel/gaadi
+     // from a charpai, everything on a ladder). Each gets its own
+     // hint naming only live verbs; foot jump is the handbrake
+     // ACTION (Space is its default, remappable — hard 'Space' died
+@@ -8528,9 +8530,9 @@ function frameBody(now: number) {
+       : riding ? `${bindingLabel(settings,'forward')} dulki · ${bindingLabel(settings,'strongBrake')}+${bindingLabel(settings,'forward')} sarpat 60 · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} lagaam · ${bindingLabel(settings,'back')} roko/peeche · ${bindingLabel(settings,'handbrake')} baad koodo · ${bindingLabel(settings,'exit')}/${bindingLabel(settings,'enter')} utro · J diary`
+         : sit.seat ? `${bindingLabel(settings,'enter')}/${bindingLabel(settings,'talk')}/${bindingLabel(settings,'exit')} utho · ${bindingLabel(settings,'forward')} uth ke chalo · J diary`
+         : climb.active ? `${bindingLabel(settings,'forward')} chadho · ${bindingLabel(settings,'back')} utro · ${bindingLabel(settings,'enter')} seedhi chhodo`
+-        : onFoot ? `${bindingLabel(settings,'forward')}${bindingLabel(settings,'left')}${bindingLabel(settings,'back')}${bindingLabel(settings,'right')} chalo · ${bindingLabel(settings,'strongBrake')} daud · ${bindingLabel(settings,'talk')} baat · ${bindingLabel(settings,'enter')} parcel/gaadi · Q shove · ${bindingLabel(settings,'handbrake')} koodo · C jhuko · V camera · B darwaza · ${bindingLabel(settings,'horn')} hat (janwar hatao) · 1-9 gaadi · J diary`
+-        : v.id === 'cycle' ? `${bindingLabel(settings,'forward')} dabaa-dabaa pedal (taal ~2/sec, dabaye rakha = dheere) · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} steer · ${bindingLabel(settings,'back')} brake · ${bindingLabel(settings,'handbrake')} halka brake · ${bindingLabel(settings,'horn')} ghanti · V/C camera · 1-9 gaadi badlo · ${bindingLabel(settings,'exit')} bahar · J diary`
+-        : `${bindingLabel(settings,'forward')} chalao · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} mod · ${bindingLabel(settings,'back')} brake/reverse · ${bindingLabel(settings,'strongBrake')} zor/emergency brake (${bindingLabel(settings,'back')} se tez) · ${bindingLabel(settings,'handbrake')} drift · ${bindingLabel(settings,'forward')}+${bindingLabel(settings,'back')} burnout/donut · ${bindingLabel(settings,'horn')} horn · R rassi (tractor) · ${bindingLabel(settings,'mute')} awaaz · V/C camera · 1-9 gaadi · ${bindingLabel(settings,'exit')} bahar · J diary`; // w10 bound-key labels
++        : onFoot ? `${bindingLabel(settings,'forward')}${bindingLabel(settings,'left')}${bindingLabel(settings,'back')}${bindingLabel(settings,'right')} chalo · ${bindingLabel(settings,'strongBrake')} daud · ${bindingLabel(settings,'talk')} baat · ${bindingLabel(settings,'enter')} parcel/gaadi · Q shove · ${bindingLabel(settings,'handbrake')} koodo · C jhuko · V camera · B darwaza · ${bindingLabel(settings,'horn')} hat (janwar hatao) · 0-9 gaadi · J diary`
++        : v.id === 'cycle' ? `${bindingLabel(settings,'forward')} dabaa-dabaa pedal (taal ~2/sec, dabaye rakha = dheere) · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} steer · ${bindingLabel(settings,'back')} brake · ${bindingLabel(settings,'handbrake')} halka brake · ${bindingLabel(settings,'horn')} ghanti · V/C camera · 0-9 gaadi badlo · ${bindingLabel(settings,'exit')} bahar · J diary`
++        : `${bindingLabel(settings,'forward')} chalao · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} mod · ${bindingLabel(settings,'back')} brake/reverse · ${bindingLabel(settings,'strongBrake')} zor/emergency brake (${bindingLabel(settings,'back')} se tez) · ${bindingLabel(settings,'handbrake')} drift · ${bindingLabel(settings,'forward')}+${bindingLabel(settings,'back')} burnout/donut · ${bindingLabel(settings,'horn')} horn · R rassi (tractor) · ${bindingLabel(settings,'mute')} awaaz · V/C camera · 0-9 gaadi · ${bindingLabel(settings,'exit')} bahar · J diary`; // w10 bound-key labels
+     // B59 pure HUD render; build label kept (Ratin version proof),
+     // caller-owned since w21 so hud.ts can't ship a stale drive.
+     hud.innerHTML = hudHtml({ buildLabel: BUILD_LABEL,
+diff --git a/rebuild/src/save.ts b/rebuild/src/save.ts
+index 371294f..32871cc 100644
+--- a/rebuild/src/save.ts
++++ b/rebuild/src/save.ts
+@@ -24,7 +24,7 @@ const LEGACY_KEYS = [
+   'daakiya-save-drive7', 'daakiya-save',
+ ];
+ const IDS: string[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck',
+-  'sedan', 'lorry', 'bike']; // Drive59
++  'sedan', 'lorry', 'bike', 'bus']; // Drive59 + bus
+ 
+ // Shape main.ts writes (Drive25 fields ride along; a drive23 save
+ // simply defaults them on restore, where every field is clamped).
+diff --git a/rebuild/src/sim/collision.ts b/rebuild/src/sim/collision.ts
+index 150188e..fe448b4 100644
+--- a/rebuild/src/sim/collision.ts
++++ b/rebuild/src/sim/collision.ts
+@@ -21,6 +21,7 @@ export const MASS: Record<VehicleId, number> = {
+   truck: 5200,  // loaded rusty truck
+   sedan: 1250, lorry: 2100, // mini-lorry laden (kerb 1450 + load)
+   bike: 210,    // motorcycle + rider
++  bus: 11000,   // laden Haryana Roadways coach
+ };
+ 
+ export interface Body {
+diff --git a/rebuild/src/sim/exhaust.ts b/rebuild/src/sim/exhaust.ts
+index 34ef48c..c66b29d 100644
+--- a/rebuild/src/sim/exhaust.ts
++++ b/rebuild/src/sim/exhaust.ts
+@@ -28,7 +28,7 @@ const smooth01 = (a: number, b: number, x: number) => {
+ const SOOT: Record<string, [number, number, number]> = {
+   tractor: [.14, 1, 1], truck: [.10, .8, .85], auto: [.06, .45, .5],
+   pickup: [.04, .3, .35], scooter: [.05, .4, .45], cycle: [0, 0, 0],
+-  sedan: [.04, .28, .32], lorry: [.09, .75, .8], bike: [.05, .42, .45],
++  sedan: [.04, .28, .32], lorry: [.09, .75, .8], bike: [.05, .42, .45], bus: [.11, .85, .88],
+ };
+ export function exhaustSmoke(id: string, inp: ExhaustIn): ExhaustOut {
+   const [idle, maxRate, maxDark] = SOOT[id] ?? SOOT.pickup;
+diff --git a/rebuild/src/sim/obstacle.ts b/rebuild/src/sim/obstacle.ts
+index 6c5cae9..56e0539 100644
+--- a/rebuild/src/sim/obstacle.ts
++++ b/rebuild/src/sim/obstacle.ts
+@@ -101,6 +101,7 @@ export const OBSTACLE_PROFILE: Record<VehicleId, ObstacleProfile> = {
+   sedan:   { massKg: MASS.sedan,   climbM: .18, rollOverM: .15, smallR: .35, pushMassKg: 1400, stoneBumpM: .24 },
+   lorry:   { massKg: MASS.lorry,   climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40 },
+   bike:    { massKg: MASS.bike,    climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20 },
++  bus:     { massKg: MASS.bus,     climbM: .30, rollOverM: .26, smallR: .55, pushMassKg: 900, stoneBumpM: .30 }, // big tyres roll stones, low coach skirt caps bund climb
+ };
+ 
+ /** Low props only: crate .64 / sacks .85 / charpai .53 push;
+diff --git a/rebuild/src/sim/stall.ts b/rebuild/src/sim/stall.ts
+index 6f95826..41636b0 100644
+--- a/rebuild/src/sim/stall.ts
++++ b/rebuild/src/sim/stall.ts
+@@ -31,7 +31,7 @@
+ 
+ export type StallVehicleId =
+   'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck'
+-  | 'sedan' | 'lorry' | 'bike';
++  | 'sedan' | 'lorry' | 'bike' | 'bus';
+ 
+ // L4 §2 wading spec. W4.2 adds these to SPECS in vehicles.ts;
+ // duplicated here so B25 is testable before W4.2 lands — the
+@@ -49,6 +49,7 @@ export const WADING: Record<StallVehicleId,
+   sedan:   { clearance: .16, intake: .55 },
+   lorry:   { clearance: .22, intake: .70 },
+   bike:    { clearance: .18, intake: .45 },
++  bus:     { clearance: .30, intake: .85 },
+ };
+ 
+ export type StallState =
+diff --git a/rebuild/src/sim/suspension.ts b/rebuild/src/sim/suspension.ts
+index c44e5c0..954574f 100644
+--- a/rebuild/src/sim/suspension.ts
++++ b/rebuild/src/sim/suspension.ts
+@@ -53,7 +53,7 @@ export const STATIC_SQUASH: Record<string, [number, number]> = {
+   // [front, rear] m at load 1
+   pickup: [.012, .012], truck: [.013, .013], tractor: [.009, .016],
+   auto: [.008, .008], scooter: [.006, .006], cycle: [.004, .004],
+-  sedan: [.011, .010], lorry: [.012, .013], bike: [.006, .007],
++  sedan: [.011, .010], lorry: [.012, .013], bike: [.006, .007], bus: [.015, .016],
+ };
+ export const squashDelta = (load: number, id = 'pickup', corner = 0) =>
+   (STATIC_SQUASH[id] ?? STATIC_SQUASH.pickup)[corner < 2 ? 0 : 1]
+@@ -72,7 +72,7 @@ export const squashDelta = (load: number, id = 'pickup', corner = 0) =>
+ // (patch-centre height moves r(1-cos) < 0.5mm, inside squash noise).
+ export const CAMBER_K: Record<string, number> = {
+   pickup: 1, truck: .25, tractor: .15, auto: .6, scooter: 0, cycle: 0,
+-  sedan: 1, lorry: .4, bike: 0,
++  sedan: 1, lorry: .4, bike: 0, bus: .2, // solid axles
+ };
+ export const camberDelta = (travel: number, id = 'pickup', corner = 0,
+   centre = false) => centre ? 0
+diff --git a/rebuild/src/sim/vehicles.ts b/rebuild/src/sim/vehicles.ts
+index ae53b8a..2403bee 100644
+--- a/rebuild/src/sim/vehicles.ts
++++ b/rebuild/src/sim/vehicles.ts
+@@ -47,7 +47,7 @@
+ // no isotropic lateral damping. Legacy speed/slip/slideX/Z stay
+ // synced for main.ts (slip = -beta, + = nose left of travel).
+ export type VehicleId = 'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck'
+-  | 'sedan' | 'lorry' | 'bike'; // Drive59 Digiboy taxi / mini-lorry / motorcycle
++  | 'sedan' | 'lorry' | 'bike' | 'bus'; // Drive59 Digiboy + Haryana Roadways bus
+ // Drive28 B31 parcel/cargo mass (L5 Task 4 + L9 §4: "the parcel
+ // changes how the vehicle drives" was unimplemented — boolean
+ // `loaded` existed in sim but main.ts never set it from parcel
+@@ -57,7 +57,7 @@ export type VehicleId = 'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 't
+ // on the cycle. Kerb = vehicle + rider/driver, village-realistic.
+ export const KERB_KG: Record<VehicleId, number> = {
+   pickup: 2100, cycle: 85, tractor: 1800, scooter: 180, auto: 550, truck: 2600,
+-  sedan: 1250, lorry: 1450, bike: 210 }; // +driver; lorry = mini-truck kerb, load via setLoadKg
++  sedan: 1250, lorry: 1450, bike: 210, bus: 9800 }; // +driver; bus = laden state-transport coach
+ // Single-parcel masses wired from main.ts mission state. The
+ // 150kg / 400kg L5 acceptance classes are cargo loads (atta /
+ // cylinder class in the bed), reachable via setLoadKg, not a
+@@ -257,7 +257,16 @@ export const SPECS: Record<VehicleId, Spec> = {
+   bike: { id: 'bike', wheelbase: 1.236, track: 0, wheelR: .309,
+     maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 36, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618,
+     gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.55, 1.10], aero: .85,
+-    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .55, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 }, // Drive59 w07 radiusFull 26->30: B28 shelf (R step 67%/86% + non-monotonic on grip.82 at 26; 57%/50% monotonic at 30, R@64 unchanged 41.2m)
++    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .55, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 },
++  // Haryana Roadways bus (measured GLB: 2.50x3.10x9.11m, wb 5.37
++  // track 2.06 wheelR .50, axles +2.88/-2.49 game +Z). Heavy diesel
++  // coach: slow box, long air-brake stops, ponderous steering
++  // (28deg lock = 10.1m kinematic radius, real bus ~11m), soft
++  // long-travel suspension, top 80 (state bus), 0-60 ~20s class.
++  bus: { id: 'bus', wheelbase: 5.37, track: 2.06, wheelR: .50,
++    maxKmh: 80, revKmh: 8, brake: 3.2, gripG: .68, steerDeg: 28, steerRamp: .34, steerReturn: .36, yawTau: .16, axleF: 2.88, axleR: -2.49,
++    gearTops: [16, 28, 42, 58, 82], gearAccel: [1.35, 1.15, .95, .78, .60], aero: .55,
++    idleRpm: 600, redline: 2400, shiftS: .45, suspHz: .95, suspTravel: .18, wheelHz: 8, yawCapDeg: 26, radiusFull: 34, driftGain: 0.25, creep: .35 }, // Drive59 w07 radiusFull 26->30: B28 shelf (R step 67%/86% + non-monotonic on grip.82 at 26; 57%/50% monotonic at 30, R@64 unchanged 41.2m)
+ };
+ 
+ 
+@@ -277,6 +286,7 @@ const PARAMS: Record<VehicleId, { wf: number; cgH: number; brakeBias: number;
+   sedan:   { wf: .60, cgH: .55, brakeBias: .68, Bf: 15, Cf: 1.20, Br: 13, Cr: 1.58, hb: 2.6, rollShareF: .55 }, // FWD nose-heavy: front saturates first (power understeer)
+   lorry:   { wf: .48, cgH: .80, brakeBias: .58, Bf: 8.5, Cf: 1.30, Br: 9.5, Cr: 1.52, hb: 2.2, rollShareF: .50 },
+   bike:    { wf: .47, cgH: .62, brakeBias: .65, Bf: 12, Cf: 1.40, Br: 12.5, Cr: 1.58, hb: 2.2, rollShareF: .5 },
++  bus:     { wf: .42, cgH: 1.25, brakeBias: .55, Bf: 7, Cf: 1.30, Br: 8, Cr: 1.50, hb: 2.0, rollShareF: .50 }, // high CG coach: rolls, rear-laden
+ };
+ // DRIVE13 per-vehicle drift params. Drive12 derived every drift term
+ // from driftGain/Bf, which mis-scaled by geometry: truck counter cap
+@@ -319,13 +329,14 @@ const DRIFT: Record<VehicleId, { capK: number; capQ: number; capSlope: number;
+   sedan:   { capK: .34, capQ: .65, capSlope: .15, counterFloor: .35, blend: 1, scrub: 1.90, rearDrop: .52, wallK: 5.8, wallLo: .16, wallHi: .28, neutralK: 1.5, assistK: 1 },
+   lorry:   { capK: .40, capQ: .80, capSlope: 0, counterFloor: .70, blend: .95, scrub: .55, rearDrop: .62, wallK: 7.0, wallLo: .18, wallHi: .30, neutralK: 1.7, assistK: 1 },
+   bike:    { capK: .36, capQ: .90, capSlope: -.15, counterFloor: .55, blend: .95, scrub: .90, rearDrop: .38, wallK: 9, wallLo: .20, wallHi: .32, neutralK: .7, assistK: 2.4 },
++  bus:     { capK: .38, capQ: .80, capSlope: 0, counterFloor: .70, blend: .90, scrub: .35, rearDrop: .50, wallK: 7.5, wallLo: .16, wallHi: .28, neutralK: 1.8, assistK: 1 }, // coach barely drifts: scrub/wall kill the slide
+   truck:   { capK: .40, capQ: .85, capSlope: 0, counterFloor: .75, blend: .95, scrub: .60,  rearDrop: .68 /* integrator: w04 truck drive cut, power-slide beta 7.5->12.3 */, wallK: 6.8, wallLo: .185, wallHi: .30, neutralK: 1.9, assistK: 1 }, // DRIVE15 capQ 1.3->.85 (quadratic cap fed the beta pump), capSlope -.18->0, wall earlier, rearDrop deeper: counter -.25 peak 17.2->14.7, grading 14.2/12.7/12.0 @-.15/-.45/-1
+ };
+ // Drive21 pedal exponent per vehicle (was flat 1.25, cycle .35):
+ // bottom pedal was dead then cliff; full throttle bit-identical.
+ const PEDAL_EXP: Record<VehicleId, number> =
+   { pickup: 1.15, cycle: .35, tractor: 1.0, scooter: 1.25, auto: 1.10, truck: .86, // Drive68 lane05 truck 1.0->.86 (.82 broke Drive22 lug-cell rpm): part-throttle was dead (thr.4 0-30 9.62s -> 8.00s); full W bit-identical, diesel bite early
+-    sedan: 1.15, lorry: .88, bike: 1.20 }; // Drive25 w04 P8; Drive69 lorry 1.0->.88 diesel bite (thr.4 0-30 14.65s dead pedal)
++    sedan: 1.15, lorry: .88, bike: 1.20, bus: .84 }; // bus diesel bite early // Drive25 w04 P8; Drive69 lorry 1.0->.88 diesel bite (thr.4 0-30 14.65s dead pedal)
+ // Drive21 per-vehicle off-road identity: drag scales roll-dependent
+ // resistance, mu factor roll-gated -> tarmac bit-identical.
+ const OFFROAD: Record<VehicleId, { drag: number; mu: number }> = {
+@@ -333,7 +344,7 @@ const OFFROAD: Record<VehicleId, { drag: number; mu: number }> = {
+   truck:   { drag: .82, mu: 1.06 }, // Drive68 lane05 was drag1.1/mu.95: crop field bogged (0-30 8.45s, top 38.8) — a diesel truck entering a farm must pull through: now 0-30 5.77s, top 48.3, still well under grass/tarmac
+   auto:   { drag: 1.25, mu: .9 },
+   scooter: { drag: 1.35, mu: .88 }, cycle:  { drag: .75, mu: .95 },
+-  sedan: { drag: 1.15, mu: .92 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.30, mu: .90 }, // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
++  sedan: { drag: 1.15, mu: .92 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.30, mu: .90 }, bus: { drag: 1.20, mu: .90 }, // bus in a field bogs: road coach, not farm gaadi // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
+ };
+ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+ // Drive25 w04 P2: torque curve vs in-gear frac. Was (.92+.18*frac):
+@@ -354,7 +365,7 @@ const torqueCurve = (id: VehicleId, frac: number) => {
+     // peak earlier (~38% of gear top) — torque backup off the line
+     // and out of the canal, sagging to .90 at redline so the manual
+     // upshift is earned. Auto keeps the shared curve bit-identical.
+-    : id === 'truck'
++    : id === 'truck' || id === 'bus'
+       ? .90 + .28 * Math.sin(Math.PI * f ** .85)
+     : id === 'auto' || id === 'lorry'
+       ? .86 + .30 * Math.sin(Math.PI * f ** .90)
+@@ -369,7 +380,7 @@ const torqueCurve = (id: VehicleId, frac: number) => {
+  * have no stepped limiter here. Pure table, gated in step(). */
+ export const LIMITER_HZ: Record<VehicleId, number> = {
+   pickup: 10, cycle: 0, tractor: 5.5, scooter: 0, auto: 8,
+-  truck: 6, sedan: 10, lorry: 6.5, bike: 13,
++  truck: 6, sedan: 10, lorry: 6.5, bike: 13, bus: 5.5,
+ };
+ const smooth01 = (a: number, b: number, x: number) => {
+   const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t);
+@@ -491,7 +502,7 @@ export class Vehicle {
+   brakeWarn01 = 0;
+   get brakeMaxFade() { return { pickup: .12, truck: .18,
+     tractor: .08, scooter: 0, auto: 0, cycle: 0,
+-    sedan: .12, lorry: .16, bike: .06 }[this.id]; }
++    sedan: .12, lorry: .16, bike: .06, bus: .20 }[this.id]; } // bus drums fade most
+   private brakeTapDown = false; private brakeOnT = 0; private brakeOffT = 0;
+   private brakeLastOn = 0; private brakeLastOff = 0; private brakeDuty = 0;
+   private betaPrev = 0; private betaRateF = 0; // DRIVE14 transient beta-rate damping state
+@@ -1765,7 +1776,7 @@ export class Vehicle {
+         // Drive21: cap unconditional — fresh floor-it surged 4.72
+         // BEFORE the drop, ~3.0 after (kickdown read as a sag).
+         // Cap 2.42+grade+rollEst keeps straddle pace via rollEst.
+-        const capDrive = ({ pickup: 2.00, auto: 1.55, truck: 1.70, tractor: 1.45, sedan: 2.00, lorry: 1.70, bike: 2.20 } as any)[this.id] // Drive25 w04 P5 per-vehicle; integrator raised slow caps (P5 1.15/1.25/1.05 starved burst-shortening, surge was .7-.9 vs 2.5 gate)
++        const capDrive = ({ pickup: 2.00, auto: 1.55, truck: 1.70, tractor: 1.45, sedan: 2.00, lorry: 1.70, bike: 2.20, bus: 1.25 } as any)[this.id] // Drive25 w04 P5 per-vehicle; integrator raised slow caps (P5 1.15/1.25/1.05 starved burst-shortening, surge was .7-.9 vs 2.5 gate)
+           + clamp(9.81 * this.grade, -2.5, 2.5) + rollEst;
+         convTgt = clamp(Math.min(
+           s.gearAccel[convGear - 1] / s.gearAccel[this.gear - 1]
+@@ -2431,7 +2442,7 @@ export class Vehicle {
+         this.limiterOn = cut;
+         const hi = burning ? .88 : .985;
+         const diesel = this.id === 'tractor' || this.id === 'truck'
+-          || this.id === 'lorry';
++          || this.id === 'lorry' || this.id === 'bus';
+         const tgt = s.idleRpm + (s.redline - s.idleRpm)
+           * (cut ? hi - (diesel ? .055 : .085) : hi);
+         this.rpm += (tgt - this.rpm) * Math.min(1, dt * 38);
+@@ -2887,7 +2898,7 @@ export class Vehicle {
+         // so deep mud/water (cap <<1 + suction + stall) still
+         // sticks honestly; on a grippy bank the patch cap is
+         // the limit, as it should be.
+-        * ((this.id === 'truck' || this.id === 'lorry') && aGear <= 2
++        * ((this.id === 'truck' || this.id === 'lorry' || this.id === 'bus') && aGear <= 2
+             ? 1 + (this.id === 'truck' ? .55 : .85)
+                 * (aGear === 1 ? 1 : .45)
+                 * smooth01(.06, .30, this.grade)
+@@ -2947,7 +2958,7 @@ export class Vehicle {
+     // the downshift step and lift-off bite are perceptible per gear.
+     const eng = this.id === 'cycle' ? 0 // DRIVE16 freewheel: no engine braking (was .3, half the coast drag)
+       : s.gearTops.length > 1
+-      ? ({ pickup: 1.35, truck: 1.90, tractor: 1.75, auto: 1.25, sedan: 1.15, lorry: 1.70, bike: 1.50 } as any)[this.id] / this.gear * (.35 + .95 * Math.min(1, /* Drive25 w04 P7 */
++      ? ({ pickup: 1.35, truck: 1.90, tractor: 1.75, auto: 1.25, sedan: 1.15, lorry: 1.70, bike: 1.50, bus: 2.00 } as any)[this.id] / this.gear * (.35 + .95 * Math.min(1, /* Drive25 w04 P7 */
+           kmhNow / s.gearTops[this.gear - 1]) ** 1.3)
+         // Drive32 v04 tractor descent: hold existed only in 1st —
+         // lift-off in 3rd on -10% ran 19->25.2kmh, 4th pinned at
+@@ -3049,7 +3060,7 @@ export class Vehicle {
+         // tractor are demand-bound classes, so their coefficient
+         // is smaller or demand alone busts their bound.
+         * (1 - ({ pickup: .18, truck: .12, tractor: .08,
+-            scooter: 0, auto: 0, cycle: 0, sedan: .18, lorry: .12, bike: .10 }[this.id]) * this.brakeFade)
++            scooter: 0, auto: 0, cycle: 0, sedan: .18, lorry: .12, bike: .10, bus: .10 }[this.id]) * this.brakeFade)
+         + extra; // DRIVE15 engine-braking blend, inside the ABS cap
+       // Combined-slip ceiling: lateral force already using the patch
+       // (ayPrev, filtered) leaves only sqrt(cap^2-ay^2) for braking,
+@@ -3182,7 +3193,7 @@ export class Vehicle {
+       // brakes heat faster per unit energy; payload is pure
+       // extra energy. Cycle/scooter/auto: no fade in v1.
+       const heatK = { pickup: 1, cycle: 0, tractor: 1.2,
+-        scooter: 0, auto: 0, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7 }[this.id]
++        scooter: 0, auto: 0, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8 }[this.id]
+         * this.loadHeat();
+       this.brakeHeat = Math.min(2.2, this.brakeHeat
+         + .00102 * heatK * rate * Math.abs(vx) * dt);
+@@ -3235,7 +3246,7 @@ export class Vehicle {
+         * this.creepRamp;
+     }
+     const absUtilS = { pickup: .855, cycle: .855, tractor: .78,
+-      scooter: .84, auto: .82, truck: .855, sedan: .855, lorry: .84, bike: .85 }[this.id]; // Drive24 tier split
++      scooter: .84, auto: .82, truck: .855, sedan: .855, lorry: .84, bike: .85, bus: .82 }[this.id]; // Drive24 tier split
+     const absUtilShift = Math.min(.95, absUtilS + .11);
+     let fxF = 0, fxR = 0, clampZero = false;
+     let guardDrive = false, guardCoast = false, parkHold = false;
+@@ -3323,7 +3334,7 @@ export class Vehicle {
+       // warm the pedal, they cannot cook it to full fade alone.
+       if (this.brakeMaxFade > 0 && this.brakeHeat < .72)
+         this.brakeHeat = Math.min(.72, this.brakeHeat + .3 * .00102
+-          * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7 } as any)[this.id]
++          * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8 } as any)[this.id]
+           * this.loadHeat() * hbDecel * Math.abs(vx) * dt);
+       fxF = driveAllow * driveA * Math.pow(this.pedal, .55) * this.torqueScale
+           * (s.driveF ?? 0); // Drive59 FWD front pull in HB drift
+@@ -3679,7 +3690,7 @@ export class Vehicle {
+         const auth = k * k * (3 - 2 * k);
+         const revA = (this.id === 'cycle' ? 1.25
+           : this.id === 'tractor' ? 2.0 /* Drive32 v04: reverse is the lowest ratio — 1.45 could not reverse up 15% (creep pushed it forward +.2kmh) */ : this.id === 'scooter' ? 1.5
+-          : this.id === 'truck' ? 1.8 : this.id === 'lorry' ? 2.05 /* Drive69: reverse is lowest ratio; 1.9 could not back mini-truck out of canal silt */ : this.id === 'auto' ? 1.85 : 1.9) * revK;
++          : this.id === 'truck' ? 1.8 : this.id === 'bus' ? 1.6 : this.id === 'lorry' ? 2.05 /* Drive69: reverse is lowest ratio; 1.9 could not back mini-truck out of canal silt */ : this.id === 'auto' ? 1.85 : 1.9) * revK;
+         // Drive32 w35 fix: tractor grade FEEDFORWARD, not bonus.
+         // PD gain 1.6 alone equilibrates where error*gain = gravity:
+         // 15% -> error .92m/s -> settles -9.1kmh vs 6 cap (gate FAIL
+@@ -3695,7 +3706,7 @@ export class Vehicle {
+           // forever despite claw ext 2.38. Shifting vTgt by
+           // grade*g/gain puts equilibrium AT the rev cap;
+           // flat/downhill reverse bit-identical.
+-          : (this.id === 'truck' || this.id === 'lorry')
++          : (this.id === 'truck' || this.id === 'lorry' || this.id === 'bus')
+             ? clamp(this.grade, -.5, 0) * 9.81 / 1.15 : 0);
+         const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15)
+           + Math.min(gradeA, 0) * Math.pow(Math.abs(input.throttle), 1.12), -revA, revA); // Drive70 lane07 grade feedforward (union w/ Drive69 truck/lorry vTgt shift) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl
+@@ -3724,7 +3735,7 @@ export class Vehicle {
+         // (all motor vehicles reverse up 10%), filtered tau .13.
+         const revA = (this.id === 'cycle' ? 1.25 // DRIVE16 verifier: .55 could not reverse/hold cycle on 10% grade
+           : this.id === 'tractor' ? 2.0 /* Drive32 v04: reverse is the lowest ratio — 1.45 could not reverse up 15% (creep pushed it forward +.2kmh) */ : this.id === 'scooter' ? 1.5
+-          : this.id === 'truck' ? 1.8 : this.id === 'lorry' ? 2.05 /* Drive69: reverse is lowest ratio; 1.9 could not back mini-truck out of canal silt */ : this.id === 'auto' ? 1.85 : 1.9) * revK;
++          : this.id === 'truck' ? 1.8 : this.id === 'bus' ? 1.6 : this.id === 'lorry' ? 2.05 /* Drive69: reverse is lowest ratio; 1.9 could not back mini-truck out of canal silt */ : this.id === 'auto' ? 1.85 : 1.9) * revK;
+         // Drive32 w35 fix: tractor grade FEEDFORWARD, not bonus.
+         // PD gain 1.6 alone equilibrates where error*gain = gravity:
+         // 15% -> error .92m/s -> settles -9.1kmh vs 6 cap (gate FAIL
+@@ -3733,7 +3744,7 @@ export class Vehicle {
+         const vTgt = -(s.revKmh / 3.6 + (this.id === 'tractor' ? 0 : clamp(this.grade, 0, .15) * 10))
+           * Math.pow(Math.abs(input.throttle), 1.12)
+           + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6
+-          : (this.id === 'truck' || this.id === 'lorry')
++          : (this.id === 'truck' || this.id === 'lorry' || this.id === 'bus')
+             ? clamp(this.grade, -.5, 0) * 9.81 / 1.15 : 0); // DRIVE16 downhill-reverse runaway (w5 cap bonus in target too); Drive69 bank reverse-up feedforward (see engage branch)
+         const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15)
+           + Math.min(gradeA, 0) * Math.pow(Math.abs(input.throttle), 1.12), -revA, revA); // Drive70 lane07 grade feedforward (union w/ Drive69 truck/lorry vTgt shift) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl // DRIVE16 verifier: cycle vTgt small, 1.15 gain demand < 10% grade force
+@@ -5422,7 +5433,7 @@ export class Vehicle {
+     // drag above is tyre scrub and still adds no brake heat.
+     if (escScrub > 0 && this.brakeMaxFade > 0 && this.brakeHeat < .72)
+       this.brakeHeat = Math.min(.72, this.brakeHeat + .6 * .00102
+-        * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7 } as any)[this.id]
++        * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8 } as any)[this.id]
+         * this.loadHeat() * (escScrub / (1 + .55 * this.pedal))
+         * Math.abs(vx) * dt);
+     const vxDot = fxBody + aExt + this.vy * this.yawRate
+@@ -5572,7 +5583,7 @@ export class Vehicle {
+       // with the reversal inertia kept.
+       const maxYaw = { pickup: 1.35, truck: 1.38, auto: 1.18, // Drive65 laneC truck 1.0->1.30 (42->54deg/s); Drive68 lane05 ->1.38: settled ~58deg/s, pickup parity, centre tighter (creep below)
+         scooter: 1.30, tractor: .68, cycle: 0,
+-        sedan: 1.12, lorry: 1.18, bike: 1.42 }[this.id] * gripK * slopeK; // Drive69 lorry .94->1.18 donut parity (39.7deg/s) // Drive59 w07 rebase: Drive58 maps predated new ids (undefined = NaN yaw)
++        sedan: 1.12, lorry: 1.18, bike: 1.42, bus: .80 }[this.id] // bus donut: slow heavy rotation * gripK * slopeK; // Drive69 lorry .94->1.18 donut parity (39.7deg/s) // Drive59 w07 rebase: Drive58 maps predated new ids (undefined = NaN yaw)
+       const yawTgt = Math.sign(this.steer)
+         * Math.pow(Math.abs(this.steer), .8) * maxYaw;
+       // Drive63 lane12: inertia lives in the TARGET state.
+@@ -5632,7 +5643,7 @@ export class Vehicle {
+         ? this.extDriveScale : 1, .1, 1); // Drive63 lane12
+       this.speed += { pickup: 2.6, truck: 2.85, auto: 2.0, // Drive65/66 1.6->2.45; Drive68 lane05 plain start faster again (gain .41s) -> 2.85 restores >=.42s launch margin
+         scooter: 2.4, tractor: 1.0, cycle: 0,
+-        sedan: 2.4, lorry: 2.1, bike: 2.8 }[this.id] * f * launchK * dt; // Drive69 lorry launch 1.5->2.1 // Drive59 w07
++        sedan: 2.4, lorry: 2.1, bike: 2.8, bus: 1.2 }[this.id] * f * launchK * dt; // Drive69 lorry launch 1.5->2.1 // Drive59 w07
+       this.vy *= Math.exp(-dt * 2.2);
+       // Drive63 lane12: launch slip on the DRIVEN axle (sedan
+       // FWD front, was rear-only so its launch painted/smoked
+@@ -5746,7 +5757,7 @@ export class Vehicle {
+       burnout: this.burnout, limiter: this.limiterOn, // Drive69 lane09
+       wheelSpin: this.burnout * { pickup: 13, truck: 13, auto: 11, // Drive65 laneC truck 10->13m/s surface speed (marks/smoke/wheel visual read it)
+         scooter: 12, tractor: 7, cycle: 0,
+-        sedan: 12, lorry: 11.5, bike: 14 }[this.id], // Drive59 w07; Drive69 lorry spin 9->11.5
++        sedan: 12, lorry: 11.5, bike: 14, bus: 9 }[this.id], // Drive59 w07; Drive69 lorry spin 9->11.5
+     };
+   }
+ }
+diff --git a/rebuild/src/sim/water.ts b/rebuild/src/sim/water.ts
+index eb4cc5a..ab64646 100644
+--- a/rebuild/src/sim/water.ts
++++ b/rebuild/src/sim/water.ts
+@@ -97,6 +97,7 @@ export const WADE: Record<VehicleId, { clearance: number; intake: number;
+   sedan:   { clearance: .16, intake: .55, width: 1.85, tyreW: .20, fill: .45, diffLock: .10 }, // FWD open diff, low intake
+   lorry:   { clearance: .22, intake: .70, width: 1.70, tyreW: .22, fill: .34, diffLock: .55 }, // Drive69 lane04: mini-truck LSD — open-diff .30 could not reverse out of canal centre at full S (fwd escaped 9.5s, rev stuck); truck .55/tractor .80 precedent, johad clay still bogs
+   bike:    { clearance: .18, intake: .45, width: .45, tyreW: .11, fill: .08, diffLock: 1 },
++  bus:     { clearance: .30, intake: .85, width: 2.40, tyreW: .28, fill: .28, diffLock: .40, suckK: 2.4 }, // 11t coach: canal silt prices the weight
+ };
+ const clamp = (v: number, a: number, b: number) =>
+   Math.max(a, Math.min(b, isFinite(v) ? v : 0));
+@@ -472,7 +473,7 @@ export class WaterModel {
+     // flooded-paddy mud (waterDepth 0, sink 9cm) bogged the
+     // truck again at thr .3 (drive65SuspensionCanal FAIL).
+     // Wet canal (dMean>=.15) is bit-identical to lane07.
+-    const bogK = this.id === 'truck'
++    const bogK = this.id === 'truck' || this.id === 'bus'
+       ? clamp(1 - .62 * Math.max(siltMean * smooth01(.03, .15, dMean),
+           smooth01(.16, .24, mean(mud)))
+           * smooth01(.04, .30, sinkEff / this.clearance)
+diff --git a/rebuild/src/ui/audio.ts b/rebuild/src/ui/audio.ts
+index 21050cd..68e68f9 100644
+--- a/rebuild/src/ui/audio.ts
++++ b/rebuild/src/ui/audio.ts
+@@ -37,7 +37,7 @@ interface Profile {
+ const HORN_HZ: Record<VehicleId, [number, number]> = {
+   pickup: [440, 554], cycle: [2093, 2093], tractor: [330, 415],
+   scooter: [660, 660], auto: [554, 554], truck: [370, 440],
+-  sedan: [440, 554], lorry: [370, 466], bike: [700, 700],
++  sedan: [440, 554], lorry: [370, 466], bike: [700, 700], bus: [330, 415], // deep coach air horn
+ };
+ const PROFILES = Object.fromEntries(
+   (Object.keys(HORN_HZ) as VehicleId[]).map(k => [k, {
+@@ -81,7 +81,7 @@ const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
+ // roar, scooter tyre whispers); pickup anchor 1 = Drive24 level.
+ const TYRE_GAIN: Record<VehicleId, number> = {
+   pickup: 1, cycle: 0, tractor: 1.35, scooter: 0.55, auto: 0.8, truck: 1.45,
+-  sedan: 0.9, lorry: 1.2, bike: 0.7,
++  sedan: 0.9, lorry: 1.2, bike: 0.7, bus: 1.6,
+ };
+ 
+ /** Drive63 lane08 speed-cue audio curves (Ratin: 80 vs 800 sound
+@@ -149,7 +149,7 @@ export function tyreLevelAt(speedKmh: number): number {
+ export function limiterPopRate(kind: VehicleId | null,
+     rpmFrac: number, load: number): number {
+   if (!kind || kind === 'cycle' || kind === 'scooter'
+-      || kind === 'tractor' || kind === 'truck' || kind === 'lorry')
++      || kind === 'tractor' || kind === 'truck' || kind === 'lorry' || kind === 'bus')
+     return 0;
+   const f = isFinite(rpmFrac) ? rpmFrac : 0;
+   const l = isFinite(load) ? load : 0;
+@@ -204,7 +204,7 @@ export interface StallEventPlan {
+ export function stallEventPlan(event: string,
+     kind: VehicleId | null): StallEventPlan | null {
+   if (!kind) return null;
+-  const heavy = kind === 'tractor' || kind === 'truck';
++  const heavy = kind === 'tractor' || kind === 'truck' || kind === 'bus';
+   const light = kind === 'scooter' || kind === 'auto';
+   const f = heavy ? 0.78 : light ? 1.3 : 1;      // pitch by mass
+   const g = heavy ? 1.15 : light ? 0.85 : 1;     // level by mass
+@@ -360,7 +360,7 @@ export function skidToneRenderMix(toneGain: number, level: number,
+  *  gaadi. Cycle value is an estimate (no w02 measurement). */
+ export const LOCK_SLIP: Record<VehicleId, number> = {
+   pickup: 0.75, cycle: 0.60, tractor: 0.41, scooter: 0.51,
+-  auto: 0.59, truck: 0.64, sedan: 0.72, lorry: 0.62, bike: 0.55,
++  auto: 0.59, truck: 0.64, sedan: 0.72, lorry: 0.62, bike: 0.55, bus: 0.62,
+ };
+ const ramp01 = (x: number, a: number, b: number): number =>
+   Math.max(0, Math.min(1, (x - a) / (b - a)));
+@@ -396,7 +396,7 @@ export function brakeVoiceParams(kind: VehicleId | null, pedal: number,
+     { gain: number; hz: number; abs: number } {
+   const baseHz: Record<VehicleId, number> = { pickup: 3200, cycle: 3400,
+     tractor: 1500, scooter: 3000, auto: 1600, truck: 1800,
+-    sedan: 3200, lorry: 1900, bike: 3000 };
++    sedan: 3200, lorry: 1900, bike: 3000, bus: 1700 };
+   if (!kind || !isFinite(pedal) || pedal <= 0.12)
+     return { gain: 0, hz: kind ? baseHz[kind] : 3000, abs: 0 };
+   const k = Math.abs(isFinite(kmh) ? kmh : 0);
+@@ -521,14 +521,14 @@ export function shiftClunkPlan(kind: VehicleId | null,
+     // [gain, thudHz, clickHz]
+     pickup: [0.10, 150, 1900], auto: [0.11, 135, 1650],
+     tractor: [0.17, 95, 1150], truck: [0.16, 88, 1050],
+-    sedan: [0.09, 155, 2000], lorry: [0.15, 100, 1200], bike: [0.08, 180, 2400],
++    sedan: [0.09, 155, 2000], lorry: [0.15, 100, 1200], bike: [0.08, 180, 2400], bus: [0.17, 82, 950],
+   };
+   const [g, thud, click] = base[kind];
+   const l = clamp01(isFinite(load) ? load : 0);
+   return {
+     gain: g * (0.7 + 0.45 * l) * (kickdown ? 1.15 : 1),
+     thudHz: thud, clickHz: click * (kickdown ? 1.18 : 1),
+-    decay: kind === 'tractor' || kind === 'truck' ? 0.16 : 0.11,
++    decay: kind === 'tractor' || kind === 'truck' || kind === 'bus' ? 0.16 : 0.11,
+   };
+ }
+ 
+@@ -549,7 +549,7 @@ export function suspCreakPlan(kind: VehicleId | null, hitVel: number):
+     return null;
+   const t = clamp01((hitVel - SUSP_CREAK_ONSET) / 1.1);
+   const light = kind === 'cycle' || kind === 'scooter';
+-  const heavy = kind === 'tractor' || kind === 'truck';
++  const heavy = kind === 'tractor' || kind === 'truck' || kind === 'bus';
+   return {
+     gain: (light ? 0.035 : heavy ? 0.075 : 0.06) * (0.35 + 0.65 * t)
+       + (hitVel >= 1.9 ? 0.07 : 0),
+@@ -581,7 +581,7 @@ export function landingPlan(kind: VehicleId | null, airS: number,
+   if (!kind || !isFinite(airS) || airS <= 0.12) return null;
+   const t = clamp01((airS - 0.12) / 0.45);
+   const hit = clamp01((isFinite(hitVel) ? hitVel : 0) / 2.5);
+-  const mass = kind === 'tractor' || kind === 'truck' ? 1.25
++  const mass = kind === 'tractor' || kind === 'truck' || kind === 'bus' ? 1.25
+     : kind === 'cycle' || kind === 'scooter' ? 0.55 : 1;
+   return { gain: Math.min(0.3, (0.08 + 0.16 * t + 0.08 * hit) * mass),
+     thudHz: kind === 'cycle' || kind === 'scooter' ? 110 : 72 };
+@@ -928,7 +928,7 @@ export class GameAudio {
+       this.suspAirS = 0; this.suspWasAir = false;
+       // Drive24 W17 starter crank on entering/switching (not cycle):
+       // pitch/level ramp in update() instead of idle fading from silence.
+-      this.crankDur = vehicleKind === 'tractor' || vehicleKind === 'truck' ? 0.55 : 0.4;
++      this.crankDur = vehicleKind === 'tractor' || vehicleKind === 'truck' || vehicleKind === 'bus' ? 0.55 : 0.4;
+       this.crankT = vehicleKind && vehicleKind !== 'cycle' && Math.abs(speedKmh) < 5 ? this.crankDur : 0; // no fake stall on seated switch at speed
+     }
+     this.kind = vehicleKind;
+diff --git a/rebuild/src/ui/exhaustProfiles.ts b/rebuild/src/ui/exhaustProfiles.ts
+index 9e612cb..2f381d8 100644
+--- a/rebuild/src/ui/exhaustProfiles.ts
++++ b/rebuild/src/ui/exhaustProfiles.ts
+@@ -158,6 +158,17 @@ export const EXHAUST_PROFILES: Record<ExhaustKind, ExhaustProfile> = {
+     turboGain: 0, overrun: 'diesel-close', popRate: 0, popGain: 0,
+     popHz: 0, overrunFilterHz: -80, overrunNoise: 0,
+   },
++  // Haryana bus: big 6-cyl diesel coach, deep airy exhaust, slow spool.
++  bus: {
++    cylinders: 6, stroke: 4, firing: 3, wave: 'sawtooth',
++    harm: [0.68, 0.42], subWave: 'sine', subRatio: 0.5, subGain: 0.38,
++    idleRpm: spec('bus').idleRpm, redline: spec('bus').redline,
++    filterIdle: 220, filterMax: 850, engineGain: 0.62, noiseGain: 0.13,
++    putter: 0.30, lope: 0.10, spoolS: 0.13,
++    exhaustHz: 380, exhaustQ: 0.7, intakeShare: 0.04, intakeHz: 500,
++    turboGain: 0.04, overrun: 'diesel-close', popRate: 0, popGain: 0,
++    popHz: 0, overrunFilterHz: -90, overrunNoise: 0,
++  },
+   // Audio-only sedan: quietest, smoothest, soft wave, muffled band,
+   // near-silent overrun — identifiable by refinement.
+   sedan: {
+diff --git a/rebuild/src/ui/hud.ts b/rebuild/src/ui/hud.ts
+index c63e7d7..11f08aa 100644
+--- a/rebuild/src/ui/hud.ts
++++ b/rebuild/src/ui/hud.ts
+@@ -64,6 +64,10 @@ function gauge(label: string, raw: number, cls: string, tickAt?: number): string
+     `<small>${Math.round(value)}</small></span>`;
+ }
+ 
++// Display names: ids stay short in sim/save; HUD reads human.
++export const VEHICLE_LABEL: Record<string, string> = {
++  bus: 'Haryana bus',
++};
+ export function hudHtml(s: HudState): string {
+   const tLeft = Math.round(fin(s.tLeftS));
+   const goldLeft = Math.round(fin(s.goldLeftS ?? -1, -1));
+@@ -116,7 +120,7 @@ export function hudHtml(s: HudState): string {
+     ? clamp(s.air01 ?? 0, 0, 1) > .5 ? ' · hawa mein'
+       : clamp(s.crouch01 ?? 0, 0, 1) > .5 ? ' · jhuke hue · C khade' : ''
+     : '') + cam;
+-  return `<div class="hud-top"><span class="hud-mode">${s.onFoot ? 'On foot' : esc(s.vehicleId)}${chip}${label}</span>` +
++  return `<div class="hud-top"><span class="hud-mode">${s.onFoot ? 'On foot' : esc(VEHICLE_LABEL[s.vehicleId] ?? s.vehicleId)}${chip}${label}</span>` +
+     gear +
+     `<span class="hud-speed">${Math.max(0, fin(s.kmh)).toFixed(0)}<small> km/h</small>${speedBar}</span></div>` +
+     `<div class="hud-obj"><span class="hud-arrow" style="transform:rotate(${fin(s.arrowDeg).toFixed(0)}deg)">↑</span>` +
+diff --git a/rebuild/src/ui/trafficAudio.ts b/rebuild/src/ui/trafficAudio.ts
+index 46c86f9..2856102 100644
+--- a/rebuild/src/ui/trafficAudio.ts
++++ b/rebuild/src/ui/trafficAudio.ts
+@@ -85,6 +85,7 @@ const TRAFFIC_PROFILES: Record<VehicleId, TrafficProfile> = {
+   sedan: { peak: 0.28, knee: 14, cruiseRef: 10, rpmFracCruise: 0.30 },
+   lorry: { peak: 0.34, knee: 16, cruiseRef: 7, rpmFracCruise: 0.48 },
+   bike: { peak: 0.24, knee: 11, cruiseRef: 9, rpmFracCruise: 0.45 },
++  bus: { peak: 0.38, knee: 18, cruiseRef: 7.5, rpmFracCruise: 0.45 },
+ };
+ 
+ const clamp = (x: number, lo: number, hi: number): number =>
+diff --git a/rebuild/src/world/assets.ts b/rebuild/src/world/assets.ts
+index 2d370bb..8f57701 100644
+--- a/rebuild/src/world/assets.ts
++++ b/rebuild/src/world/assets.ts
+@@ -660,6 +660,7 @@ const PAINT: Record<string, PaintSpec> = {
+   sedan:   { tint: 0xf5efe6, metalness: .04, roughness: .58, clearcoat: .22, clearcoatRoughness: .5, fallback: 0xd8d2c4 },
+   lorry:   { tint: 0xf2e8d8, metalness: .03, roughness: .66, clearcoat: .10, clearcoatRoughness: .6, fallback: 0xc7b299 },
+   bike:    { tint: 0xf0e9e2, metalness: .06, roughness: .55, clearcoat: .25, clearcoatRoughness: .45, fallback: 0x5a4a42 },
++  bus:     { tint: 0xf2e8d8, metalness: .03, roughness: .68, clearcoat: .10, clearcoatRoughness: .65, fallback: 0x8a7a5c }, // rusty Haryana atlas carries colour
+ };
+ const PAINT_DEFAULT: PaintSpec = { tint: 0xf5efe4, metalness: .04, roughness: .56, clearcoat: .28, clearcoatRoughness: .45, fallback: 0x7a4a3a };
+ 
+@@ -684,6 +685,7 @@ export const PAINT_VARIANTS: Record<string, [number, number, number][]> = {
+   sedan:   [[1, 1, 1], [.88, .92, .80], [1.06, .92, .74]],   // taxi / sage / warm cream
+   lorry:   [[1, 1, 1], [.86, .90, .78], [1.08, .86, .68]],
+   bike:    [[1, 1, 1], [1.14, .78, .70], [.90, .96, .80]],
++  bus:     [[1, 1, 1], [1.06, .92, .74], [.92, .96, .82]],
+ };
+ export function paintVariantMul(id: string, variant: number): [number, number, number] {
+   const list = PAINT_VARIANTS[id] ?? [[1, 1, 1]];
+@@ -1236,10 +1238,11 @@ const VEHICLE_URL: Record<string, string> = {
+   auto: 'assets/auto.glb', truck: 'assets/truck.glb',
+   sedan: 'assets/sedan.glb', lorry: 'assets/lorry.glb',
+   bike: 'assets/bike.glb', // Drive59 Digiboy (preprocessed parts GLBs)
++  bus: 'assets/bus.glb', // Haryana Roadways rusty coach
+ };
+ 
+-/** Preload all nine vehicle GLBs at startup (drive3) so switching with
+- *  1-9 never shows a fallback body. Failures are swallowed here — the
++/** Preload all ten vehicle GLBs at startup (drive3) so switching with
++ *  0-9 never shows a fallback body. Failures are swallowed here — the
+  *  vehicleMesh for that id retries via loadGLTF and surfaces the error
+  *  in the HUD if it still fails. */
+ export function preloadVehicles(): Promise<void> {
+@@ -1288,6 +1291,8 @@ const FALLBACK: Record<string, FallbackSpec> = {
+              rF: .268, rR: .268, track: 1.22, wheelW: .20, axleF: 1.25, axleR: -.85, layout: 'four' },
+   bike:    { w: .42, len: 1.94, bodyH: .365, cabH: 0, cabLen: 0, cabZ: -.1,
+              rF: .309, rR: .309, track: 0, wheelW: .11, axleF: .618, axleR: -.618, layout: 'two' },
++  bus:     { w: 2.50, len: 9.11, bodyH: 1.55, cabH: 1.05, cabLen: 8.4, cabZ: 0,
++             rF: .50, rR: .50, track: 2.06, wheelW: .28, axleF: 2.88, axleR: -2.49, layout: 'four' },
+ };
+ const FALLBACK_DEFAULT: FallbackSpec = FALLBACK.pickup;
+ const fallbackTyreMat = new THREE.MeshStandardMaterial({ color: 0x2e2a26, roughness: .9, metalness: 0, envMapIntensity: .25 }); // B33 tyre metalness 0; Drive68 env sheen cap
+diff --git a/rebuild/src/world/entryPath.ts b/rebuild/src/world/entryPath.ts
+index b1912d3..0d2e3f0 100644
+--- a/rebuild/src/world/entryPath.ts
++++ b/rebuild/src/world/entryPath.ts
+@@ -34,7 +34,7 @@
+ 
+ export type EntryVehicleId =
+   'cycle' | 'scooter' | 'tractor' | 'auto' | 'pickup' | 'truck'
+-  | 'sedan' | 'lorry' | 'bike';
++  | 'sedan' | 'lorry' | 'bike' | 'bus';
+ export type EntryPhase = 'in' | 'out' | 'hijack';
+ export type EntryKind = 'straddle' | 'open' | 'step' | 'door';
+ 
+@@ -129,6 +129,13 @@ export const ENTRY: Record<EntryVehicleId, EntrySocket> = {
+   bike: { kind: 'straddle', seat: [0, .785, -.30], entryDur: .90,
+     halfWidth: .36, doorZ: -.30, hand: [-.28, 1.01, .24], step: null,
+     grip: [-.28, 1.01, .24], lean: .52, driverSideOnly: false }, // Drive66 lane10 grip mirror
++  // Haryana bus: high cab over/ahead of front axle (axleF 2.88,
++  // nose 4.56), two-step climb to the driver seat; no modelled
++  // door leaf in the GLB (single body mesh), so no door swing.
++  bus: { kind: 'door', seat: [-.72, 1.42, 3.45], entryDur: 1.35,
++    halfWidth: 1.25, doorZ: 3.45, hand: [-1.22, 1.55, 3.15],
++    step: [-1.05, .55, 3.45], grip: [-.96, 1.62, 3.85], lean: .14,
++    driverSideOnly: true },
+ };
+ 
+ import { WALK_AUTHORED, RUN_AUTHORED } from './heroGait.ts';
+diff --git a/rebuild/src/world/fleet.ts b/rebuild/src/world/fleet.ts
+index 9088dd3..cf45c46 100644
+--- a/rebuild/src/world/fleet.ts
++++ b/rebuild/src/world/fleet.ts
+@@ -1,5 +1,5 @@
+ // Drive59 w03 DRIVE EVERY CAR: every vehicle INSTANCE in the world —
+-// parked fleet + traffic loop, all nine types — is enterable (E),
++// parked fleet + traffic loop, all ten types — is enterable (E),
+ // drivable and exitable, with an explicit occupant claim per instance.
+ // Pure logic, no THREE: main.ts owns meshes/poses and feeds candidates
+ // here; tryEnter, the contextual prompt, trySeat and tryHorse all read
+@@ -12,12 +12,12 @@ import { entryGate, type EntryVehicleId } from './entryPath.ts';
+ export type FleetVehicleId = EntryVehicleId;
+ export const FLEET_IDS: FleetVehicleId[] =
+   ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck',
+-  'sedan', 'lorry', 'bike']; // Drive59 w07 Digiboy fleet 9
++  'sedan', 'lorry', 'bike', 'bus']; // Drive59 Digiboy + Haryana bus
+ 
+ /** Parked cap: 9 seeded/staged instances (one per type) + the player's
+  *  own leftovers. Was 6 total, so seeding a full fleet would have made
+  *  the first exit despawn the oldest seeded gaadi. */
+-export const PARKED_MAX = 13;
++export const PARKED_MAX = 14; // 10 seeded + player leftovers
+ /** Enter reach: footprint-surface metres (main.ts footprintSurfaceDist). */
+ export const ENTER_REACH = 2.3;
+ /** Parked rolling faster than this (m/s) is not enterable yet. */
+@@ -78,22 +78,23 @@ export const PARKED_SEED: SeedSpot[] = [
+   { id: 'sedan',   x: 34,    z: 52,   heading: Math.PI / 2 },  // Drive59 w07 east open ground
+   { id: 'lorry',   x: -52,   z: 18,   heading: .6 },           // Drive59 w07 west field edge
+   { id: 'bike',    x: -20,   z: 50,   heading: Math.PI / 2 },  // Drive59 w07 Dakghar west
++  { id: 'bus',     x: -58,   z: -20,  heading: Math.PI / 2 },  // Haryana Roadways bus, west open ground (9.1m: clear of buildings/road/johad)
+ ];
+ 
+ /** Traffic roster: the loop keeps TRAFFIC_MAX instances; replacements
+- *  rotate through ALL nine types (was: respawn copied the hijacked id,
++ *  rotate through ALL ten types (was: respawn copied the hijacked id,
+  *  and the initial four never included truck/cycle, so those types
+  *  could never be hijacked from traffic). Cruise m/s per type. */
+ export const TRAFFIC_CRUISE: Record<FleetVehicleId, number> = {
+   auto: 7, scooter: 9, tractor: 5.5, pickup: 10, truck: 8, cycle: 4.5,
+-  sedan: 10, lorry: 7, bike: 9, // Drive59 w07 cruise m/s
++  sedan: 10, lorry: 7, bike: 9, bus: 7.5, // cruise m/s
+ };
+ export const TRAFFIC_INITIAL: FleetVehicleId[] =
+   ['sedan', 'bike', 'tractor', 'lorry']; // Drive59 w07 initial loop
+ /** Rotation order for replacements: truck/cycle first so both missing
+  *  types reach the loop within two hijacks, then the initial four. */
+ export const TRAFFIC_ROTATION: FleetVehicleId[] =
+-  ['truck', 'cycle', 'auto', 'scooter', 'pickup', 'sedan', 'bike', 'lorry', 'tractor'];
++  ['truck', 'cycle', 'auto', 'scooter', 'pickup', 'sedan', 'bike', 'lorry', 'tractor', 'bus'];
+ export const trafficReplacement = (seq: number): FleetVehicleId =>
+   TRAFFIC_ROTATION[((seq % TRAFFIC_ROTATION.length)
+     + TRAFFIC_ROTATION.length) % TRAFFIC_ROTATION.length];
+diff --git a/rebuild/src/world/seated.ts b/rebuild/src/world/seated.ts
+index 14a8d65..7c18f7d 100644
+--- a/rebuild/src/world/seated.ts
++++ b/rebuild/src/world/seated.ts
+@@ -251,6 +251,14 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
+     gripR: [-.28, 1.01, .24], footL: [.16, .29, -.10], footR: [-.16, .29, -.10],
+     entryDur: .90, steerRatio: 1, pivot: [0, .88, .36],
+     pivotAxis: [0, .91, -.41] },
++  // Haryana bus: hollow shell (single atlas body, no interior),
++  // driver high ahead of front axle; interior tub + code wheel
++  // (wheelR .24, big coach rim) as truck. Seat/floor are tub
++  // surfaces by construction. [proposed] until screenshot gate.
++  bus: { seat: [-.72, 1.42, 3.45], lean: .14, gripL: [-.48, 1.62, 3.85],
++    gripR: [-.96, 1.62, 3.85], footL: [-.58, .95, 3.95], footR: [-.86, .95, 3.95],
++    entryDur: 1.35, steerRatio: 2.4, pivot: [-.72, 1.62, 3.85],
++    pivotAxis: [0, .94, -.34], wheelR: .24, wheel: true },
+ };
+ 
+ // ── Drive58 lane6: bike (motorcycle) + sedan seated sockets ─────
+@@ -354,7 +362,7 @@ const PALM_OFF: Record<VehicleId, number> = {
+   tractor: .030, pickup: .0267, truck: .0267, // wheel rims
+   // Drive59 w07: re-solved for the measured rim axis (copied fleet
+   // axis gave 9.8/9.9mm palm float; .0372 -> gap -0.5mm both).
+-  sedan: .0372, lorry: .0372,
++  sedan: .0372, lorry: .0372, bus: .0267, // code rim, as truck
+ };
+ export const KNOB_PALM_OFF = .0255; // tractor shift knob sphere
+ export function palmWristOffset(id: SeatedVehicleId): number {
+@@ -430,6 +438,8 @@ export const STEER_FEEL: Record<SeatedVehicleId, SteerFeel> = {
+              headLook: .26, headRoll: .03, pitchK: .30, footTilt: .55 },
+   lorry:   { lockDeg: 36, leanGain: .14, yawGain: 0,    yawCap: .40,
+              headLook: .24, headRoll: .03, pitchK: .25, footTilt: .55 },
++  bus:     { lockDeg: 28, leanGain: .08, yawGain: .45,  yawCap: .40,
++             headLook: .22, headRoll: .03, pitchK: .25, footTilt: .55 },
+ };
+ // Drive43 w03: anatomical palm centre along the finger axis
+ // (fingers ~8cm past wrist). Deliberately NOT PALM: the seated
+@@ -640,8 +650,8 @@ function interiorTub(id: SeatedVehicleId): THREE.Mesh[] {
+   // (bbox x +-.97 / -1.10..1.14). Pedals stay at driver feet.
+   const cx = 0, seatY = s.seat[1], seatZ = s.seat[2];
+   const floorY = s.footL[1], footZ = s.footL[2];
+-  const W = id === 'truck' ? 1.55 : id === 'sedan' ? 1.35 : 1.30;
+-  const dashZ = footZ + (id === 'truck' ? .22 : id === 'sedan' ? .28 : .30);
++  const W = id === 'bus' ? 2.00 : id === 'truck' ? 1.55 : id === 'sedan' ? 1.35 : 1.30;
++  const dashZ = footZ + (id === 'truck' || id === 'bus' ? .22 : id === 'sedan' ? .28 : .30);
+   const vinyl = new THREE.Mesh(mergedGeo([
+     // cushion (top == seatY), backrest, seat base to floor.
+     // Drive49 w15: LOW-back bench (top seatY+.44, was +.55/1.19m
+@@ -791,7 +801,7 @@ function ensureContactProps(mesh: THREE.Group, id: SeatedVehicleId) {
+   }
+   if (mesh.userData.contactProps) return;
+   if (id === 'pickup' || id === 'truck' || id === 'sedan'
+-      || id === 'lorry') {
++      || id === 'lorry' || id === 'bus') {
+     const tub = interiorTub(id);
+     for (const m of tub) mesh.add(m);
+     mesh.userData.contactProps = tub;
+@@ -1296,6 +1306,7 @@ export const DRIVER_SURFACES: Record<VehicleId,
+   sedan:   { seat: .615, foot: .418, src: 'glb cushion/floor (Digiboy)' },
+   lorry:   { seat: .717, foot: .519, src: 'glb cushion/pedal ridge z1.58 (Digiboy)' },
+   bike:    { seat: .785, foot: .286, src: 'glb seat slope at z-.30/pegs (Digiboy)' },
++  bus:     { seat: 1.420, foot: .950, src: 'tub cushion/pan (hollow shell)' },
+ };
+ /** Butt gap within [-31,+21]mm (compression to float; tractor
+  *  +20mm float is the known worst, cushion measured 7cm ahead
+@@ -1514,6 +1525,8 @@ export const PASSENGER_SEATS: Record<VehicleId, PassengerSeat[]> = {
+     [.48, .47, 1.45], [.20, .47, 1.45], [.48, .992, 1.20], [.20, .992, 1.20], .10)],
+   bike: [P('bike-pillion', 'pillion', [0, .82, -.70],
+     [.17, .34, -.53], [-.17, .34, -.53], [.18, 1.04, -.50], [-.18, 1.04, -.50], .30)],
++  bus: [P('bus-cab', 'cab', [.72, 1.42, 3.45],
++    [.86, .95, 3.80], [.58, .95, 3.80], [.86, 1.68, 3.70], [.58, 1.68, 3.70], .10)],
+ };
+ 
+ /** Drive32 w33 proof staging resolver for ?passenger=<value> (w32
+@@ -1598,6 +1611,7 @@ export const PASSENGER_SURFACES: Record<string,
+   'sedan-cab': { butt: .615, footL: .418, footR: .418, src: 'glb cushion/floor (Digiboy AABB)' },
+   'lorry-cab': { butt: .717, footL: .472, footR: .472, src: 'glb cushion/floor (Digiboy AABB)' },
+   'bike-pillion': { butt: .826, footL: .344, footR: .344, src: 'glb seat/pegs (Digiboy AABB)' },
++  'bus-cab': { butt: 1.420, footL: .950, footR: .950, src: 'tub cushion/pan (hollow shell)' },
+ };
+ 
+ /** Butt/feet gap gate: |socket - measured surface| <= 2cm on all
+@@ -1623,7 +1637,8 @@ export function passengerSurfaceErrors(): string[] {
+     }
+   const tub: [VehicleId, number, number][] = [
+     ['pickup', 1.30 / 2, (1.30 + .25) / 2],
+-    ['truck', 1.55 / 2, (1.55 + .25) / 2]];
++    ['truck', 1.55 / 2, (1.55 + .25) / 2],
++    ['bus', 2.00 / 2, (2.00 + .25) / 2]];
+   for (const [id, cushionHalf, panHalf] of tub) {
+     const pax = PASSENGER_SEATS[id][0];
+     for (const [who, x] of [['driver', SEAT[id].seat[0]],
+@@ -1709,5 +1724,5 @@ export const SEATED_MATRIX: SeatedMatrixShot[] =
+         vehicle, view, steer, entryDur: SEAT[vehicle].entryDur,
+         ikMaxM: .015, buttGapMaxM: .02,
+         headClearMinM: vehicle === 'pickup' || vehicle === 'truck'
+-          || vehicle === 'sedan' || vehicle === 'lorry' ? .05 : null,
++          || vehicle === 'sedan' || vehicle === 'lorry' || vehicle === 'bus' ? .05 : null,
+       }))));
+diff --git a/rebuild/src/world/spawnGuard.ts b/rebuild/src/world/spawnGuard.ts
+index 53341fa..161cc1f 100644
+--- a/rebuild/src/world/spawnGuard.ts
++++ b/rebuild/src/world/spawnGuard.ts
+@@ -164,7 +164,7 @@ export function spawnRelocatedMsg(id: string, dist: number,
+  *  blocker and where to go, instead of a generic refusal. */
+ export function spawnRejectMsg(fromBlock: SpawnBlock | null,
+                                coarse: boolean): string {
+-  const key = coarse ? '🚗' : '1-9';
++  const key = coarse ? '🚗' : '0-9';
+   switch (fromBlock) {
+     case 'building':
+       return `Ghar ke andar gaadi nahi aayegi — bahar khuli jagah ya ` +

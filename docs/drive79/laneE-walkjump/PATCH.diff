@@ -1,0 +1,455 @@
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index 856468b..7b0b12e 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -28,7 +28,7 @@ import { themeMaterial } from './world/theme'; // Drive60 w06 rusty unify
+ import { registryContacts, refreshLegacy, VEHICLE_STEP_OVER_M } from './world/colliders'; // Drive29 w06; Drive44 w16 slab step-over; Drive60 w08 door legacy refresh
+ import { isFiniteNum, sanitizePose, snapshotPose, validTeleport,
+   validVelocityKmh, FrameGuard, type PoseSnapshot } from './sim/finiteGuard'; // Drive64 lane19 P0 NaN freeze guard
+-import { JUMP, createJump, pressJump, releaseJump, stepJump, jumpPose,
++import { JUMP, createJump, pressJump, releaseJump, stepJump, jumpPose, airLift,
+   createCrouch, stepCrouch, crouchHeightM, crouchSpeedCap, crouchPose,
+   stepCamCrouchDrop, crouchJumpV0Scale,
+   canStand, DOOR, createDoor, toggleDoor, stepDoor, doorAngleRad,
+@@ -3052,7 +3052,12 @@ function tryMantle(): boolean {
+   const feetY = footYOf(foot, heightAt(v.x, v.z)) + heroLift;
+   const t = findMantle(registry.query(v.x, v.z, 1.6), v.x, v.z, v.heading, feetY, heroJump.air ? 0.12 : MANTLE_MIN_RISE);
+   if (!t) return false;
+-  startMantle(jump, t, v.x, v.z, feetY); heroJump.air = false; heroLift = 0;
++  startMantle(jump, t, v.x, v.z, feetY);
++  // Drive79 laneE: clear the ballistic state, not just .air —
++  // stale vy/y from a mid-air mantle made the first grounded
++  // stepJump after top-out read a ledge drop and fall again.
++  heroJump.air = false; heroJump.vy = 0; heroJump.buffer = 0;
++  heroJump.y = feetY; heroLift = 0; v.speed = 0; v.slideX = 0; v.slideZ = 0;
+   say('Chadh gaye — sambhal ke'); return true;
+ }
+ function stepHeroActions(dt: number) {
+@@ -3075,8 +3080,13 @@ function stepHeroActions(dt: number) {
+     const ev2 = stepMantleJump(jump, dt, foot.supportY, false);
+     const mp = mantlePose(jump);
+     if (mp) { v.x = mp.x; v.z = mp.z; }
++    // Drive79: stepFoot already ran this substep and held-W kept
++    // building v.speed under the pose overwrite — top-out then
++    // launched at full walk/sprint speed. Pose owns XZ; kill it.
++    v.speed = 0; v.slideX = 0; v.slideZ = 0;
+     foot.offset = Math.max(0, jump.y - heightAt(v.x, v.z));
+-    if (ev2.mantleDone) { foot.supportY = jump.y; snapHeroFoot(); }
++    if (ev2.mantleDone) { foot.supportY = jump.y; heroJump.y = jump.y;
++      heroJump.vy = 0; snapHeroFoot(); }
+     heroLift = 0; return;
+   }
+   const { terrainY, support } = heroSupport(true);
+@@ -3086,7 +3096,11 @@ function stepHeroActions(dt: number) {
+   const ev = stepJump(heroJump, dt, groundY, canJump,
+     (carrying ? JUMP.carryV0Scale : 1)
+       * crouchJumpV0Scale(heroCrouch.amount)); // Drive67 crouch-jump .8x
+-  heroLift = ev.lift;
++  // Drive79 laneE: lift above the rendered base (terrain +
++  // eased foot.offset), not above the support — crossing a
++  // crate edge mid-air jumped groundY and dipped/popped the
++  // body by the support delta in one substep (see airLift).
++  heroLift = heroJump.air ? airLift(heroJump.y, terrainY + foot.offset) : 0;
+   if (ev.tookOff) heroCrouch.toggled = false; // jump stands you up
+   if (ev.landed) {
+     snapHeroFoot(); // feet exactly on the support landed on
+@@ -6729,7 +6743,14 @@ function frameBody(now: number) {
+     readout = { ...readout, kmh: b5Vmag * 3.6 };
+     const turnSpeed = shuffleSpeed(b5YawRate); // Drive37 W02: .62 factor, 88deg/step (was .32, 170deg)
+     b5EffSpeed = Math.max(b5Vmag, b5Vmag < .35 ? turnSpeed : 0);
+-    heroGait = heroJump.air ? 'Idle_Loop' // Drive60 w08 no run-cycle in air
++    // Drive79 laneE (lane07): keep the takeoff gait clip in the
++    // air (rate damped at setRate). Forcing Idle_Loop spent its
++    // .30s crossfade — nearly half the .66s airtime — blending
++    // into a static pose, then .15s back on landing: the
++    // levitating-idle glitch. Mantle = Idle + press-up squat
++    // (displacement speed was picking Walk mid-mantle).
++    heroGait = jump.mode === 'mantle' ? 'Idle_Loop'
++      : heroJump.air ? heroGait
+       : gaitFor(heroGait, b5EffSpeed, b5Vmag, !!dlg?.stage); // w07
+     hero.setAnim(heroGait);
+     // Signed stride speed: total ground speed, sign from forward part
+@@ -6777,12 +6798,20 @@ function frameBody(now: number) {
+     const gyStance = footOff > .03 ? gy : stanceGroundY(gy,
+       heightAt(ix + fx * .28, iz + fz * .28),
+       heightAt(ix - fx * .28, iz - fz * .28));
+-    jcAirW += ((heroJump.air ? 1 : 0) - jcAirW) * Math.min(1, dt * 10);
++    // Drive79: air pose in fast (dt*22, ~89% by .10s; dt*10
++    // reached full only at apex), out at dt*10 for landing.
++    jcAirW += ((heroJump.air ? 1 : 0) - jcAirW)
++      * Math.min(1, dt * (heroJump.air ? 22 : 10));
++    // Drive79 mantle press-up: crouch channel carries the squat
++    // (sin arc over the mantle), air pose stays off.
++    const mantleSquat = jump.mode === 'mantle' && jump.mantle
++      ? Math.sin(Math.PI * Math.min(1, jump.mantle.t / jump.mantle.dur)) * .8 : 0;
+     // Drive62 lane07: landW was hard-wired 0, so the w01 landing
+     // bone dip (hips/thigh/shin via heroCrouchPose cw) never ran
+     // and touchdown was pure group scaleY shrink. Wire squash.
+-    hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0, heroCrouch.amount,
+-      heroJump.squashEased); // w01 pose; Drive72 eased landW (was one-frame dip)
++    hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0,
++      Math.max(heroCrouch.amount, mantleSquat),
++      heroJump.squashEased, b5Vmag); // w01 pose; Drive72 eased landW; Drive79 speed-aware air pose
+     hero.group.position.set(ix, gyStance + footOff + b5Lift + heroLift, iz); // w05 step; Drive60 w08 jump lift
+     hero.group.scale.y = crouchPose(heroCrouch.amount).scaleY
+       * jumpPose(heroJump).stretchY; // Drive60 w08 procedural pose (no clip)
+@@ -7155,11 +7184,20 @@ function frameBody(now: number) {
+   // .62s at walk-start rate .24 (statue blend) and compressed it at
+   // sprint. heroLife/cloth already took real dt. Entry/seated set
+   // their own rate; on foot we own it here.
+-  const b5Rate = gaitRate(heroGait, b5RateSpeed, !!dlg?.stage);
++  // Drive79 laneE: retained Walk/Run clip settles in air (x.35)
++  // instead of cycling at ground cadence; warp speed damped too.
++  const airDamp = heroJump.air && heroGait !== 'Idle_Loop' ? .35 : 1;
++  const b5Rate = gaitRate(heroGait, b5RateSpeed, !!dlg?.stage) * airDamp;
++  // Drive79 laneE THE jump glitch: setFootIkEnabled was never
++  // called, so the plant lock latched mid-air/mantle (soleDist
++  // is origin-relative) and dragged feet to a world-fixed point
++  // while the body flew — leg stretch/snap every jump. Gate it.
++  hero.setFootIkEnabled(onFoot && !entry && !riding && !heroJump.air
++    && jump.mode !== 'mantle' && !climb.active && !falling);
+   if (onFoot && !entry) hero.setRate(climb.active // Drive61 wE climb cadence
+     ? climb.state !== 'climbing' ? .6
+       : Math.max(.3, Math.abs(climb.vel) / 1.43)
+-    : b5Rate, climb.active ? Math.abs(climb.vel) : b5RateSpeed); // Drive64 warp speed; Drive67 climb speed truth for lean/bob
++    : b5Rate, climb.active ? Math.abs(climb.vel) : b5RateSpeed * airDamp); // Drive64 warp speed; Drive67 climb speed truth for lean/bob
+   pickupIk.restore(); // undo pickup IK before mixer (clock-spin)
+   hero.update(dt, dt);
+   applyPickupPose(dt); // Drive38 P01 palm-frame grips, after mixer
+diff --git a/rebuild/src/world/assets.ts b/rebuild/src/world/assets.ts
+index 487f7e4..ecde714 100644
+--- a/rebuild/src/world/assets.ts
++++ b/rebuild/src/world/assets.ts
+@@ -2206,11 +2206,16 @@ export interface Person {
+   setCarry: (pose: CarryPose | null, weight: number) => void;
+   /** Drive60 w01 jump/crouch pose weights (main.ts owns the
+    *  JumpCrouch state + group Y lift; pose offsets compose in
+-   *  heroLife via boneRot, ground IK releases as soleDist
+-   *  grows with the lift). airW eases 0..1 while airborne,
++   *  heroLife via boneRot). Drive79 laneE: ground IK does NOT
++   *  release by itself in air — soleDist is measured relative
++   *  to the group origin, which rises WITH the lift, so the
++   *  plant lock latched mid-air and dragged the feet toward a
++   *  world-fixed point (the jump leg-stretch glitch). main.ts
++   *  must gate setFootIkEnabled off while airborne/mantling.
++   *  airW eases 0..1 while airborne,
+    *  vy m/s signs the air pose, landW 0..1 landing dip. */
+   setJumpCrouch: (airW: number, vy: number, crouchW: number,
+-    landW: number) => void;
++    landW: number, speed?: number) => void;
+   /** Drive43 w02: re-apply the stored carry pose THIS frame
+    *  (restore snapshot, then solve). setCarry alone is stored and
+    *  applied inside the next update() — at the lift->carry
+@@ -3044,6 +3049,11 @@ export function personMesh(url: string, name = ''): Person {
+   const _gEuler = new THREE.Euler();
+   let groundPitch = 0, groundRoll = 0; // w45 slope tilt, setGroundTilt()
+   let footIkEnabled = true; // Drive61 wF airborne/mantle gate
++  // Drive79 laneE: fade the IK correction in/out (~45ms out,
++  // ~70ms in) instead of a one-frame release/re-latch pop at
++  // takeoff/landing. main.ts finally drives the gate (it never
++  // called setFootIkEnabled: plant lock ran through every jump).
++  let ikFade = 1;
+   // Drive37 W01: stance plant lock per foot (heroFootplant.ts). The
+   // w45 IK only corrected sole HEIGHT; ankle XZ followed the clip's
+   // sinusoidal stance sweep (0 -> 1.9 -> 0 m/s walk), so the planted
+@@ -3067,7 +3077,10 @@ export function personMesh(url: string, name = ''): Person {
+   function applyGroundFootIK(dt = 1 / 60) {
+     if (!bones.Hips || !bones.LeftFoot || !bones.RightFoot || !soleVerts.length) return;
+     const gaitClip = /Idle|Walk|Run/.test(resolved);
+-    if (!footIkEnabled || !gaitClip || (seated && Math.max(seated.weight, seated.handLW ?? 0,
++    ikFade += ((footIkEnabled ? 1 : 0) - ikFade)
++      * Math.min(1, dt * (footIkEnabled ? 14 : 22));
++    if (ikFade < .01 && !footIkEnabled) ikFade = 0;
++    if ((!footIkEnabled && ikFade <= 0) || !gaitClip || (seated && Math.max(seated.weight, seated.handLW ?? 0,
+         seated.handRW ?? 0, seated.footLW ?? 0, seated.footRW ?? 0) > .01)) {
+       // Entry/exit/seated contact beats own the legs; release plants
+       // so a stale latch cannot yank the first standing frame.
+@@ -3137,7 +3150,7 @@ export function personMesh(url: string, name = ''): Person {
+       const plant = stepPlant(plants[side], { ankleX: _gv.x,
+         ankleZ: _gv.z, soleDist, ankleDist, orgX: _gOrg.x,
+         orgZ: _gOrg.z, ankleFwdVel, originFwdVel,
+-        hipX: hip.x, hipZ: hip.z, dt, enabled: true });
++        hipX: hip.x, hipZ: hip.z, dt, enabled: footIkEnabled }); // Drive79 no latch in air
+       // Drive42 w07: height-band Y correction only in real contact.
+       // Late swing transits sole 7-15mm / ankle <.21 with band w=1,
+       // so the old max(w, plant.w) pulled the swinging foot down to
+@@ -3146,21 +3159,24 @@ export function personMesh(url: string, name = ''): Person {
+       const sweeping = Math.abs(originFwdVel) < .08
+         ? Math.abs(ankleFwdVel) < .4
+         : ankleFwdVel * originFwdVel < 0;
+-      const contactW = plant.planted || sweeping
+-        ? Math.max(w, plant.w) : plant.w;
++      const contactW = (plant.planted || sweeping
++        ? Math.max(w, plant.w) : plant.w) * ikFade; // Drive79 fade
+       if (contactW <= .01 && plant.w <= .01) continue;
+       // Y: band weight alone left +29mm mid-stance hover at w~.16
+       // (corr -4.5mm); a latched plant takes the full correction.
+       const corr = Math.max(-.04, Math.min(.04, -contactW * soleDist));
+       const target = _gv.clone().addScaledVector(_gUp, corr);
+-      target.x = plant.targetX; target.z = plant.targetZ;
++      // Drive79: blend plant XZ toward the clip ankle by ikFade
++      // so takeoff release / landing re-latch cannot snap.
++      target.x = _gv.x + (plant.targetX - _gv.x) * ikFade;
++      target.z = _gv.z + (plant.targetZ - _gv.z) * ikFade;
+       // Drive71 lane02: lifted adjustment step (heroFootplant
+       // gather arc). Sole is measured from the pure clip pose
+       // each frame, so raising the IK target cannot feed back
+       // into the latch bands. Arbitrated below so both feet
+       // never lift at once (a hop): the smaller step keeps its
+       // XZ gather but stays grounded.
+-      if (plant.lift > 0) target.addScaledVector(_gUp, plant.lift);
++      if (plant.lift > 0) target.addScaledVector(_gUp, plant.lift * ikFade);
+       const knee = bones[pre + 'Leg']!.getWorldPosition(new THREE.Vector3());
+       const reachLen = hip.distanceTo(knee) + knee.distanceTo(_gv);
+       pelvisDrop = Math.max(pelvisDrop,
+@@ -3262,7 +3278,7 @@ export function personMesh(url: string, name = ''): Person {
+   let exert = 0;
+   let cyS = 0; // Drive45 w03 counter-yaw followed phase (tau 45ms)
+   let warpS = 1; // Drive60 w01 flight warp, smoothed (tau 30ms)
+-  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0; // Drive60 w01
++  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0, jcSpeed = 0; // Drive60 w01; Drive79 air-pose speed
+   function heroLife(dt: number) {
+     const act = actions.get(resolved);
+     if (!act?.isRunning()) return; // no clip writing bones: offsets would stack
+@@ -3573,8 +3589,9 @@ export function personMesh(url: string, name = ''): Person {
+     // arms excluded while carrying (carry IK owns them), legs
+     // always (jump with parcel still tucks). Hips drop goes
+     // through heroPelvisDelta [dx,dy] undo contract; ground IK
+-    // re-plants crouch feet and releases in the air as the
+-    // group lift grows soleDist past its band.
++    // re-plants crouch feet; air release is main.ts gating
++    // setFootIkEnabled (Drive79: soleDist is origin-relative,
++    // the lift never grew it).
+     if (lifeAmp > .01 && (jcCrouch > .01 || jcAir > .01 ||
+         jcLand > .01)) {
+       const armW = lifeAmp * (1 - carryWeight);
+@@ -3599,11 +3616,13 @@ export function personMesh(url: string, name = ''): Person {
+         boneRot(bones.RightForeArm, 0, 0, 1, cp.elbow * armW);
+       }
+       if (jcAir > .01) {
+-        const ap = heroAirPose(jcAir * lifeAmp, jcVy);
++        const ap = heroAirPose(jcAir * lifeAmp, jcVy, jcSpeed); // Drive79 speed-aware
+         boneRot(bones.LeftUpLeg, 1, 0, 0, ap.thighL);
+         boneRot(bones.LeftLeg, 1, 0, 0, ap.shinL);
+         boneRot(bones.RightUpLeg, 1, 0, 0, ap.thighR);
+         boneRot(bones.RightLeg, 1, 0, 0, ap.shinR);
++        boneRot(bones.LeftFoot, 1, 0, 0, ap.foot); // Drive79 plantar-flex/brace
++        boneRot(bones.RightFoot, 1, 0, 0, ap.foot);
+         boneRot(bones.Spine, 1, 0, 0, ap.spine * .5);
+         boneRot(bones.Spine1, 1, 0, 0, ap.spine * .5);
+         // Arms out/up for balance: X+ abducts both sides,
+@@ -3612,6 +3631,8 @@ export function personMesh(url: string, name = ''): Person {
+         boneRot(bones.RightArm, 1, 0, 0, ap.armOut * (1 - carryWeight));
+         boneRot(bones.LeftArm, 0, 1, 0, ap.armBack * (1 - carryWeight));
+         boneRot(bones.RightArm, 0, 1, 0, -ap.armBack * (1 - carryWeight));
++        boneRot(bones.LeftForeArm, 0, 0, 1, -ap.elbow * (1 - carryWeight)); // Drive79
++        boneRot(bones.RightForeArm, 0, 0, 1, ap.elbow * (1 - carryWeight));
+       }
+     }
+     if (idleW < .01 || lifeAmp < .01) return;
+@@ -4103,8 +4124,8 @@ export function personMesh(url: string, name = ''): Person {
+   }
+   return { group, setAnim, setRate, setTalk, setSeated, setCarry,
+     setJumpCrouch: (airW: number, vy: number, crouchW: number,
+-      landW: number) => { jcAir = Math.min(1, Math.max(0, airW || 0));
+-      jcVy = vy || 0; jcCrouch = Math.min(1, Math.max(0, crouchW || 0));
++      landW: number, speed = 0) => { jcAir = Math.min(1, Math.max(0, airW || 0));
++      jcVy = vy || 0; jcSpeed = speed || 0; jcCrouch = Math.min(1, Math.max(0, crouchW || 0));
+       jcLand = Math.min(1, Math.max(0, landW || 0)); },
+     applyCarryNow,
+     carryErr: () => carryErrM,
+diff --git a/rebuild/src/world/heroActions.test.ts b/rebuild/src/world/heroActions.test.ts
+index db8e74c..f46b7f6 100644
+--- a/rebuild/src/world/heroActions.test.ts
++++ b/rebuild/src/world/heroActions.test.ts
+@@ -2,7 +2,7 @@
+ // Run: node --experimental-strip-types src/world/heroActions.test.ts
+ declare const process: any;
+ import {
+-  JUMP, jumpApexM, jumpAirS, createJump, pressJump, releaseJump, stepJump,
++  JUMP, jumpApexM, jumpAirS, createJump, pressJump, releaseJump, stepJump, airLift,
+   jumpPose, CROUCH, createCrouch, stepCrouch, crouchHeightM,
+   crouchSpeedCap, crouchPose, canStand, stepCamCrouchDrop,
+   crouchJumpV0Scale, DOOR, createDoor, toggleDoor,
+@@ -309,5 +309,33 @@ const DT = 1 / 60;
+     hop = Math.max(hop, stepJump(h, DT, 0, true).lift);
+   chk('short-hop apex < .25m', hop > .05 && hop < .25, hop.toFixed(3));
+ }
++// --- Drive79 laneE: rendered Y continuous across support change ---
++{
++  // Jump from ground (support 0) over a .64 crate: at t=.30 the
++  // support under XZ jumps to .64 while foot.offset eases up at
++  // stepFootState climb rate. Old lift=y-groundY dipped the body
++  // ~.6m in one substep; airLift(y, terrain+offset) must render
++  // base+lift == y every substep (no dip, no pop), and the arc
++  // itself must be smooth through takeoff/apex/landing (per-step
++  // |dy| bounded by vy*dt, no teleport).
++  const s = createJump(0); pressJump(s);
++  let offset = 0, maxErr = 0, maxStep = 0, prevY = 0, landed = false;
++  for (let i = 0; i < 120 && !landed; i++) {
++    const support = i * DT > .30 ? .64 : 0;
++    const ev = stepJump(s, DT, support, true);
++    offset += Math.max(-2.6 * DT, Math.min(2.6 * DT, support - offset));
++    if (s.air) {
++      maxErr = Math.max(maxErr, Math.abs(offset + airLift(s.y, offset) - s.y));
++      maxStep = Math.max(maxStep, Math.abs(s.y - prevY));
++    }
++    prevY = s.y; landed = ev.landed;
++  }
++  chk('air render Y == ballistic y across crate edge (no dip/pop)',
++    maxErr < 1e-9, maxErr.toFixed(6));
++  chk('jump arc per-step dy bounded (no takeoff/apex teleport)',
++    maxStep <= JUMP.v0 * DT + 1e-9, maxStep.toFixed(4));
++  chk('lands on crate top .64', landed && s.y === .64);
++  chk('airLift clamps below base', airLift(.5, .64) === 0 && airLift(.8, .64) > .15);
++}
+ console.log(fail ? `\n${fail} FAIL` : '\nALL PASS');
+ process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/world/heroActions.ts b/rebuild/src/world/heroActions.ts
+index 4b7ec79..8cf9df3 100644
+--- a/rebuild/src/world/heroActions.ts
++++ b/rebuild/src/world/heroActions.ts
+@@ -30,6 +30,16 @@ export const JUMP = {
+   ledgeDropM: 0.18,  // ground falling away more than this = airborne
+   carryV0Scale: 0.82,// parcel in arms: lower hop (heavy = no jump, main)
+ } as const;
++/** Render lift above the CURRENT rendered base (terrain +
++ *  eased foot.offset), not above the support. Drive79 laneE:
++ *  lift was y-groundY while the body rendered at
++ *  terrain+footOff+lift; crossing a crate edge mid-air jumped
++ *  groundY up .64m in one substep, lift dropped .64m, footOff
++ *  eased up over ~.3s — the body visibly dipped mid-jump (and
++ *  popped up jumping off an edge). base+airLift(y,base) == y
++ *  for any base <= y, so support changes cannot move the body. */
++export const airLift = (y: number, baseY: number): number =>
++  Math.max(0, y - baseY);
+ export const jumpApexM = (v0: number = JUMP.v0) => v0 * v0 / (2 * JUMP.g);
+ export const jumpAirS = (v0: number = JUMP.v0) => 2 * v0 / JUMP.g;
+ 
+diff --git a/rebuild/src/world/heroGait.test.ts b/rebuild/src/world/heroGait.test.ts
+index 9eba422..3c2b098 100644
+--- a/rebuild/src/world/heroGait.test.ts
++++ b/rebuild/src/world/heroGait.test.ts
+@@ -206,9 +206,11 @@ const stopDist = (v0: number) => {
+   while (v > 0) { d += v * dt; v = Math.max(0, v - footAccelCap(v, 0, false) * dt); }
+   return d;
+ };
+-chk('walk stop 0.18-0.26m (was 0.14)', stopDist(1.6) > .18 && stopDist(1.6) < .26);
+-chk('sprint stop 1.25-1.6m (was 1.18)', stopDist(4.6) > 1.25 && stopDist(4.6) < 1.6);
+-chk('accel cap start', footAccelCap(0, 1.6, false) === 5.5);
++chk('walk stop 0.27-0.34m final plant (Drive79, was .21 freeze)', stopDist(1.6) > .27 && stopDist(1.6) < .34);
++chk('sprint stop 1.45-1.75m (Drive79 walk-band tail)', stopDist(4.6) > 1.45 && stopDist(4.6) < 1.75);
++chk('accel cap start 3.4 ~one step to walk cap (Drive79)', footAccelCap(0, 1.6, false) === 3.4);
++chk('accel cap stop walk 4.2 / sprint 7.5 (Drive79)',
++  footAccelCap(1.6, 0, false) === 4.2 && footAccelCap(4.6, 0, false) === 7.5);
+ chk('accel cap heavy', footAccelCap(0, 1.4, true) === 3.2);
+ chk('decel to walk cap', footAccelCap(4.6, 1.6, false) === 7);
+ chk('reverse brake cap', footAccelCap(1.6, -1.2, false) === 7);
+@@ -419,7 +421,7 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
+       1.6 * cadenceSpmAtSpeed('Walk_Loop', 1.6));
+   chk('accel burst above walk cap, start unchanged',
+     footAccelCap(2.5, 5.0, false) === 7 &&
+-    footAccelCap(0, 5.0, false) === 5.5 &&
++    footAccelCap(0, 5.0, false) === 3.4 &&
+     footAccelCap(2.5, 5.0, true) === 3.2);
+   chk('plant demand inside cap at new engage/drop',
+     .806 * Math.abs(1.43 - 2.35 / gaitRate('Walk_Loop', 2.35, false)) <= .23 &&
+@@ -525,7 +527,14 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
+   chk('crouch/air pose magnitudes bounded',
+     heroCrouchPose(1).hipsDrop === -.27 &&
+     heroCrouchPose(0).thigh === 0 &&
+-    Math.abs(heroAirPose(1, 3).thighL) > Math.abs(heroAirPose(1, 3).thighR));
++    // Drive79: standing = symmetric tuck, moving = scissor,
++    // elbow/foot signs, rise normalised by real v0 4.35.
++    heroAirPose(1, 3, 0).thighL === heroAirPose(1, 3, 0).thighR &&
++    Math.abs(heroAirPose(1, 3, 4).thighL) > Math.abs(heroAirPose(1, 3, 4).thighR) &&
++    heroAirPose(1, 4.35, 4).elbow > 0 &&
++    heroAirPose(1, 4.35, 4).foot > 0 && heroAirPose(1, -4.35, 4).foot < 0 &&
++    heroAirPose(1, 4.35, 4).armOut < heroAirPose(1, 4.35, 0).armOut &&
++    heroAirPose(0, 4.35, 4).thighL === 0);
+ }
+ 
+ // Drive65 laneE: carrying must not kill warp/leg/pelvis laws.
+diff --git a/rebuild/src/world/heroGait.ts b/rebuild/src/world/heroGait.ts
+index bb52f32..ef81a1a 100644
+--- a/rebuild/src/world/heroGait.ts
++++ b/rebuild/src/world/heroGait.ts
+@@ -877,13 +877,24 @@ export function heroCrouchPose(w: number) {
+   return { hipsDrop: -.27 * w, thigh: -.62 * w, shin: .92 * w,
+     spine: .34 * w, arm: .30 * w, elbow: .25 * w };
+ }
+-export function heroAirPose(a: number, vy: number) {
+-  const rise = clamp(vy / 3.0, -1, 1);
+-  // FK-tuned: -.55/.75 left the lead ankle BELOW the trail
+-  // ankle (shin fold ate the thigh lift); -.78/.55 tucks up.
+-  return { thighL: -1.0 * a, shinL: .45 * a,
+-    thighR: .35 * a, shinR: .25 * a,
+-    armOut: .55 * a, armBack: .35 * a * rise,
++export function heroAirPose(a: number, vy: number, speed = 0) {
++  // Drive79 laneE (lane07): speed-aware. Standing hop = symmetric
++  // tuck (was the moving scissor at every speed: left leg kicked
++  // -1.0 rad on a standing jump); moving blends to the scissor
++  // by the 2.35 run engage. rise normalised by the REAL takeoff
++  // v0 4.35 (heroActions JUMP), not this file's unused 3.0 law,
++  // so armBack/spine stop saturating through the rise. Elbow +
++  // foot added: straight arms / flat feet read as levitation.
++  const rise = clamp(vy / 4.35, -1, 1);
++  const k = clamp(Math.abs(speed) / 2.35, 0, 1);
++  const mix = (stand: number, move: number) =>
++    (stand + (move - stand) * k) * a;
++  return { thighL: mix(-.55, -1.0), shinL: mix(.75, .45),
++    thighR: mix(-.55, .35), shinR: mix(.75, .25),
++    armOut: mix(.55, .38), armBack: .35 * a * rise,
++    elbow: .35 * a,
++    foot: (.30 * Math.max(0, rise)
++      - .10 * Math.max(0, -rise)) * a,
+     spine: -.10 * a * rise + .12 * a * Math.max(0, -rise) };
+ }
+ 
+@@ -1072,8 +1083,15 @@ export function footAccelCap(speed: number, target: number,
+   // distinct gait (1.6 -> 5.0 m/s in ~0.49s, was 0.62s to the
+   // old 4.6 cap), not the same walk speeding up. Start from
+   // rest and heavy-parcel caps unchanged.
+-  if (speeding) return Math.abs(speed) > 1.6 ? 7 : 5.5;
+-  if (target === 0) return Math.abs(speed) <= 2 ? 6 : 7.5;
++  // Drive79 laneE (lane07): start 5.5 -> 3.4, stop 6 -> 4.2.
++  // At 5.5 the body hit the 1.6 walk cap in .29s but one step
++  // at 112spm takes .54s — full speed before step one lands =
++  // first-step glide; stop froze mid-stride in .27s then the
++  // gather shuffled. 3.4 reaches cap in .47s (~one step),
++  // 4.2 stops in .38s/.30m (a final plant). Sprint launch
++  // above 1.6 stays 7; heavy unchanged.
++  if (speeding) return Math.abs(speed) > 1.6 ? 7 : 3.4;
++  if (target === 0) return Math.abs(speed) <= 2 ? 4.2 : 7.5;
+   return 7;
+ }
+ 
+diff --git a/rebuild/src/world/personAnim.test.ts b/rebuild/src/world/personAnim.test.ts
+index a680f61..ed10a02 100644
+--- a/rebuild/src/world/personAnim.test.ts
++++ b/rebuild/src/world/personAnim.test.ts
+@@ -759,13 +759,21 @@ await sequence('Carrier', 'assets/npc-woman.glb',
+   p.setJumpCrouch(1, 2.5, 0, 0); step(p, .3);
+   p.group.updateMatrixWorld(true);
+   const ankAirL = posY('LeftFoot'), ankAirR = posY('RightFoot');
++  // Drive79: moving jump keeps the lead-leg scissor.
++  p.setJumpCrouch(1, 2.5, 0, 0, 4); step(p, .3);
++  p.group.updateMatrixWorld(true);
++  const ankMoveL = posY('LeftFoot'), ankMoveR = posY('RightFoot');
+   p.setJumpCrouch(0, 0, 0, 0); step(p, .5);
+   p.group.updateMatrixWorld(true);
+   const hipsBack = posY('Hips');
+-  chk('Drive60 air pose tucks lead leg up, pose releases clean',
+-    ankAirL > ankAirR + .05 &&
++  // Drive79: standing jump = symmetric tuck (both ankles up,
++  // near level); moving jump = lead-leg scissor. Was scissor
++  // at every speed (left leg kicked on a standing hop).
++  chk('Drive79 air pose standing symmetric / moving scissor, releases clean',
++    ankAirL > .12 && ankAirR > .12 && Math.abs(ankAirL - ankAirR) < .08 &&
++    ankMoveL > ankMoveR + .05 &&
+     Math.abs(hipsBack - hipsStand) < .04,
+-    `ankL=${ankAirL.toFixed(3)} ankR=${ankAirR.toFixed(3)} hipsBack=${hipsBack.toFixed(3)} stand=${hipsStand.toFixed(3)}`);
++    `stand ankL=${ankAirL.toFixed(3)} ankR=${ankAirR.toFixed(3)} move ankL=${ankMoveL.toFixed(3)} ankR=${ankMoveR.toFixed(3)} hipsBack=${hipsBack.toFixed(3)} stand=${hipsStand.toFixed(3)}`);
+ 
+ }
+ // Drive61 wA NPC duck-fix + lean/bank + variation, composed on
