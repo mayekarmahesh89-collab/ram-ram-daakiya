@@ -16,13 +16,14 @@
 // build label. Integrator bumps this one line per drive; main.ts
 // must pass BUILD_LABEL, never a literal (hud.test.ts enforces:
 // a literal buried in main.ts is how a stale drive ships).
-export const BUILD_LABEL = 'Drive70+walkfix';
+export const BUILD_LABEL = 'Drive75+walkfix';
 
 export interface HudState {
   onFoot: boolean; vehicleId: string; kmh: number;
   gear: number | string; rpm: number; rpmFrac: number; showGear: boolean;
   shifting?: boolean; // Drive68 lane08: gear digit/rpm flash mid-shift
   maxKmh?: number; // Drive69 lane09: per-gaadi top for speed bar
+  revKmh?: number; // Drive71 lane09: reverse top; bar scale in R
   limiter?: boolean; // Drive69 lane09: rev-limiter cut live
   arrowDeg: number; carrying: boolean; urgent: boolean;
   parcelKind: '' | 'fragile' | 'heavy';
@@ -100,7 +101,15 @@ export function hudHtml(s: HudState): string {
   // Bar fills toward THIS gaadi's top (maxKmh from SPECS via
   // main; 180 fallback = pickup highway scale), hot past 80%
   // of top so a tractor at 30/34 reads flat-out, not slow.
-  const speedMax = fin(s.maxKmh ?? 180) > 10 ? fin(s.maxKmh ?? 180) : 180;
+  // Drive71 lane09: reversing flat-out read near-zero on the bar
+  // (pickup 10/160 = 6%, tractor 6/34 = 18%) though it is this
+  // gaadi's reverse limit — scale the bar by revKmh in R (gear
+  // chip already says R; number unchanged). Absent revKmh =
+  // legacy forward scale, bit-identical.
+  const revTop = s.gear === 'R' && fin(s.revKmh ?? 0) > 1
+    ? fin(s.revKmh ?? 0) : 0;
+  const speedMax = revTop > 0 ? revTop
+    : fin(s.maxKmh ?? 180) > 10 ? fin(s.maxKmh ?? 180) : 180;
   const speedFrac = clamp(Math.max(0, fin(s.kmh)) / speedMax, 0, 1);
   const speedBar = s.onFoot ? ''
     : `<span class="hud-speedbar${speedFrac >= .8 ? ' hud-speed-hot' : ''}"><i style="width:${(speedFrac * 100).toFixed(0)}%"></i></span>`;

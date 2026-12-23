@@ -94,6 +94,14 @@ export interface Spec {
   driveF?: number;    // Drive59 front-axle share of drive force (sedan FWD .85; absent = rear-drive)
   creep?: number;     // Drive59 idle-creep accel cap m/s^2 (manual/bike ~0; absent = converter default)
 }
+// Drive72 lane02 physics core (Ratin: accel bad, bike/sedan turn
+// radius bad, offroad crawling, 80 not feeling 80). Kept after
+// trace-gate bisection: sedan radiusFull 30->26 (bike 27 hit B28
+// shelf, fleet-wide cut broke cliff/split/lean-wash gates);
+// mid-gear gearAccel +4-8% sedan/lorry/tractor/auto/bike-2nd and
+// PEDAL_EXP ~0.9 sedan/bike/auto/tractor (pickup/scooter reverted:
+// feather-hunting + grade-clutch trace cells gate them; 1st gears
+// untouched); OFFROAD drag down bike/sedan. Numbers: lane02 REPORT.
 export const SPECS: Record<VehicleId, Spec> = {
   // Pickup: village workhorse, GTA-brisk not sports car. Top 72 (village
   // road, Rmin 44.5m: full lock at top = 0.98g cap R~44m, cruise 50
@@ -151,7 +159,7 @@ export const SPECS: Record<VehicleId, Spec> = {
   // Tractor: slow, torquey, 4 gears, long shift, soft long-travel suspension.
   tractor: { id: 'tractor', wheelbase: 2.18, track: 1.5, wheelR: .827, // Drive21: rev/brake/accel weight + GLB spin radii
     maxKmh: 34, revKmh: 6, brake: 2.1, gripG: .52, steerDeg: 36, steerRamp: .26, steerReturn: .30, yawTau: .09, axleF: 1.202, axleR: -.978, // Drive34 brake 3.4->2.1: rear-brake tractor demand-bound (was ABS-cap-bound, Shift avg 0.51g)
-    gearTops: [12, 19, 26, 34], gearAccel: [1.30, 1.15, 0.98, 0.78],
+    gearTops: [12, 19, 26, 34], gearAccel: [1.30, 1.22, 1.04, 0.82],
     idleRpm: 650, redline: 2200, shiftS: .34, suspHz: 1.1, suspTravel: .16, wheelRF: .546, wheelHz: 8, yawCapDeg: 30, radiusFull: 20, driftGain: 0.15 },
   // Drive32 v05 twitchy: rack 36->41deg, ramp .11->.095, return .13->.115,
   // leanTau .065->.055; >=40kmh deltaCruise unchanged (blend endpoint).
@@ -241,23 +249,23 @@ export const SPECS: Record<VehicleId, Spec> = {
   // wheelR .31 axles +1.25/-1.20, 4.07x2.04x1.65m). FWD manual petrol:
   // brisk not sports, grip-capped on village curves like pickup.
   sedan: { id: 'sedan', wheelbase: 2.45, track: 1.53, wheelR: .31,
-    maxKmh: 132, revKmh: 10, brake: 6.0, gripG: .86, steerDeg: 38, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.25, axleR: -1.20,
-    gearTops: [28, 48, 72, 102, 140], gearAccel: [2.90, 2.35, 1.85, 1.35, .92], aero: .62,
-    idleRpm: 750, redline: 5800, shiftS: .22, suspHz: 1.6, suspTravel: .11, wheelHz: 11, yawCapDeg: 36, radiusFull: 30, driftGain: 0.85, driveF: .85, creep: .30 },
+    maxKmh: 132, revKmh: 10, brake: 6.0, gripG: .86, steerDeg: 40, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.25, axleR: -1.20, // Drive72 lane04 steerDeg 38->40 (real sedan lock; Tacoma 42 on a longer wb)
+    gearTops: [28, 48, 72, 102, 140], gearAccel: [2.90, 2.45, 1.95, 1.45, .98], aero: .62,
+    idleRpm: 750, redline: 5800, shiftS: .22, suspHz: 1.6, suspTravel: .11, wheelHz: 11, yawCapDeg: 36, radiusFull: 26, driftGain: 0.85, driveF: .85, creep: .30 }, // Drive72 integrator reconcile: single radiusFull 26 (lane02 trace-bisected; lane04 25 superseded), steerDeg 40 kept
   // Drive59 lorry (Digiboy mini-truck, measured: wb 2.10 track 1.22
   // wheelR .268 axles +1.25/-.85, 3.87x1.85x1.85m). Small diesel, heavy
   // torque low down, slow box, drum brakes: pulls, does not hurry.
   lorry: { id: 'lorry', wheelbase: 2.10, track: 1.22, wheelR: .268,
     maxKmh: 78, revKmh: 8, brake: 3.6, gripG: .70, steerDeg: 36, steerRamp: .22, steerReturn: .26, yawTau: .09, axleF: 1.25, axleR: -.85,
-    gearTops: [14, 26, 42, 62, 88], gearAccel: [1.90, 1.85, 1.48, 1.12, .82], aero: .80, // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
+    gearTops: [14, 26, 42, 62, 88], gearAccel: [1.90, 1.85, 1.52, 1.16, .88], aero: .80, // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
     idleRpm: 700, redline: 3200, shiftS: .34, suspHz: 1.3, suspTravel: .13, wheelHz: 9.5, yawCapDeg: 33, radiusFull: 27, driftGain: 0.5, creep: .45 },
   // Drive59 bike (Digiboy commuter motorcycle, measured: wb 1.236
   // wheelR .309 axles +-.618, 1.94x.73x1.21m). Geared single, lean
   // like scooter but faster/taller-geared; no creep (clutch, not CVT).
   bike: { id: 'bike', wheelbase: 1.236, track: 0, wheelR: .309,
-    maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 36, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618,
-    gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.55, 1.10], aero: .85,
-    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .55, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 }, // Drive59 w07 radiusFull 26->30: B28 shelf (R step 67%/86% + non-monotonic on grip.82 at 26; 57%/50% monotonic at 30, R@64 unchanged 41.2m)
+    maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 36, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618, // Drive72 integrator REVERT lane04 steerDeg 38->36: B28 shelf 78%/5kmh at 38+radius30
+    gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.55, 1.18], aero: .85,
+    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .64, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 }, // Drive72 REVERT radiusFull 21->30 (B28 shelf 89%/5kmh); Drive73 lane02: lat-g demand law (below) supersedes radiusFull above 26kmh, radiusFull 30 kept as low-speed blend anchor. leanMax .55->.64: .55rad=atan(.61g) pegged from 20kmh, .64=atan(.75g) matches lat-g law's working lat
 };
 
 
@@ -324,16 +332,24 @@ const DRIFT: Record<VehicleId, { capK: number; capQ: number; capSlope: number;
 // Drive21 pedal exponent per vehicle (was flat 1.25, cycle .35):
 // bottom pedal was dead then cliff; full throttle bit-identical.
 const PEDAL_EXP: Record<VehicleId, number> =
-  { pickup: 1.15, cycle: .35, tractor: 1.0, scooter: 1.25, auto: 1.10, truck: .86, // Drive68 lane05 truck 1.0->.86 (.82 broke Drive22 lug-cell rpm): part-throttle was dead (thr.4 0-30 9.62s -> 8.00s); full W bit-identical, diesel bite early
-    sedan: 1.15, lorry: .88, bike: 1.20 }; // Drive25 w04 P8; Drive69 lorry 1.0->.88 diesel bite (thr.4 0-30 14.65s dead pedal)
+  { pickup: 1.15, cycle: .35, tractor: .90, scooter: 1.25, auto: .90, truck: .86, // Drive68 lane05 truck 1.0->.86 (.82 broke Drive22 lug-cell rpm): part-throttle was dead (thr.4 0-30 9.62s -> 8.00s); full W bit-identical, diesel bite early
+    sedan: .92, lorry: .88, bike: .95 }; // Drive25 w04 P8; Drive69 lorry 1.0->.88 diesel bite (thr.4 0-30 14.65s dead pedal)
 // Drive21 per-vehicle off-road identity: drag scales roll-dependent
 // resistance, mu factor roll-gated -> tarmac bit-identical.
 const OFFROAD: Record<VehicleId, { drag: number; mu: number }> = {
-  tractor: { drag: .55, mu: 1.35 }, pickup: { drag: 1, mu: 1 },
+  tractor: { drag: .55, mu: 1.35 },
+  // Drive72 lane09 (Ratin: offroad really slow): the workhorse pickup
+  // paid full car-calibrated scrub (drag 1) while truck/lorry/tractor
+  // got .82/.72/.55 — grass top 60.9 vs tarmac 157, accel@60 ~0.
+  // Pickup .95/mu1.04 (big tyres, low gearing); small-wheel gaadis
+  // keep a real penalty but not a wall (auto 1.25->1.04, scooter
+  // 1.35->1.22, sedan 1.15->1.05, bike 1.30->1.18). Truck/lorry/
+  // tractor/cycle unchanged (farm-entry + canal gates calibrated).
+  pickup: { drag: .95, mu: 1.04 },
   truck:   { drag: .82, mu: 1.06 }, // Drive68 lane05 was drag1.1/mu.95: crop field bogged (0-30 8.45s, top 38.8) — a diesel truck entering a farm must pull through: now 0-30 5.77s, top 48.3, still well under grass/tarmac
-  auto:   { drag: 1.25, mu: .9 },
-  scooter: { drag: 1.35, mu: .88 }, cycle:  { drag: .75, mu: .95 },
-  sedan: { drag: 1.15, mu: .92 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.30, mu: .90 }, // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
+  auto:   { drag: 1.22, mu: .95 },
+  scooter: { drag: 1.30, mu: .90 }, cycle:  { drag: .75, mu: .95 },
+  sedan: { drag: 1.05, mu: .94 }, lorry: { drag: .72, mu: 1.06 }, bike: { drag: 1.21, mu: .92 }, // Drive69 lorry was drag1.05/mu.96: crop field bogged under 30kmh — mini-truck must enter farm like truck (Drive68)
 };
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 // Drive25 w04 P2: torque curve vs in-gear frac. Was (.92+.18*frac):
@@ -380,6 +396,24 @@ const tyreCurve = (alpha: number, B: number, C: number) => {
   return Math.sin(C * Math.atan(x + 1.5 * (x - Math.atan(x))));
 };
 
+/** Drive72 lane02 Ackermann geometry: inner/outer front-wheel
+ * angles (deg, + = left turn) for bicycle delta (deg). Bicycle
+ * core keeps delta as the mean; this is the true per-wheel split
+ * (cot(outer)-cot(inner) = track/wheelbase) for the visual wheels
+ * and any per-wheel consumer. track 0 (leaners) = delta/delta. */
+export const ackermannDeg = (spec: Spec, deltaDeg: number):
+    { left: number; right: number } => {
+  if (!isFinite(deltaDeg) || Math.abs(deltaDeg) < 1e-6 || spec.track <= 0)
+    return { left: deltaDeg || 0, right: deltaDeg || 0 };
+  const R = spec.wheelbase / Math.tan(deltaDeg * Math.PI / 180);
+  const inner = Math.atan(spec.wheelbase
+    / (Math.abs(R) - spec.track / 2)) * 180 / Math.PI;
+  const outer = Math.atan(spec.wheelbase
+    / (Math.abs(R) + spec.track / 2)) * 180 / Math.PI;
+  return deltaDeg > 0 ? { left: inner, right: outer }
+    : { left: -outer, right: -inner };
+};
+
 export interface Input { throttle: number; steer: number; brake: boolean; handbrake: boolean;
   // DRIVE15 analog brake pedal travel 0..1 (gamepad trigger / touch
   // slider). Optional + backward compatible: absent = legacy binary
@@ -417,6 +451,8 @@ export interface Readout {
   // flare / top-gear redline hold) so HUD/audio can flash/chop in
   // sync with the rpm bounce instead of guessing from rpmFrac.
   limiter?: boolean;
+  // Drive72 lane02 Ackermann inner/outer front-wheel angles (deg).
+  wheelDegL?: number; wheelDegR?: number;
 }
 
 export class Vehicle {
@@ -2727,10 +2763,29 @@ export class Vehicle {
     // equilibrium rises to a believable fraction of road speed.
     // Tarmac (roll 0) is numerically identical.
     const rollForceI = wsurf.map(w => {
-      const scrubMax = (.95 + .85 * w.roll) * Math.min(1, w.roll * 3);
+      // Drive72 lane09 mid-roll scrub cut (Ratin: offroad really
+      // slow). Measured HEAD: grass scrub ceiling 1.55 m/s2
+      // (Crr ~.16, deep mud) on top of roll*.38 + bump — pickup
+      // grass accel@60 was 0.04 m/s2, coast bleed 1.79 m/s2 @60,
+      // part-throttle (tap-W feather) grass top 38.6. Dry grass/
+      // dirt-track Crr is ~.04-.08, not mud. Scrub x.72 for
+      // roll<=.75 (kharanja/kachcha/patri/grass — the ground you
+      // actually drive offroad on), easing back to x1 by roll
+      // 1.15 so crop/ploughed/sand/mud/johad/water stay heavy and
+      // the bog/canal identity is preserved. Plough wall, base
+      // rolling and bump terms unchanged; tarmac (roll 0) exact.
+      const scrubK72 = .72 + .28 * smooth01(.75, 1.15, w.roll);
+      // Drive72 integrator reconcile lane02 firm-soil: deep firm
+      // surfaces only (crop/ploughed roll>=.95, grip>.50) — lane09
+      // scrubK72 owns mid-roll, so grass is NOT double-cut; mud/
+      // sand/water (grip<=.50) firmK=0, stuck honesty untouched.
+      const firmK = smooth01(.50, .66, w.grip)
+        * smooth01(.75, .95, w.roll);
+      const scrubMax = (.95 + .85 * w.roll) * Math.min(1, w.roll * 3)
+        * scrubK72 * (1 - .30 * firmK);
       const scrubK = 22 - 6 * w.roll; // rise speed m/s
       const ploughV0 = 26 - 12 * w.roll; // m/s
-      const plough = .92 * w.roll / (w.roll + .18)
+      const plough = .92 * w.roll / (w.roll + .18) * (1 - .25 * firmK)
         * (Math.abs(vx) > ploughV0
           ? Math.tanh(((Math.abs(vx) - ploughV0) / (3.2 - 2 * w.roll)) ** 2)
           : 0);
@@ -2744,10 +2799,19 @@ export class Vehicle {
       // plough like a truck tyre: scale .75 (tarmac Crr ~.007,
       // dirt/grass/field grade the top speed instead of a wall).
       // Drive21: base .08 keeps cycle .75; roll terms take off.drag
+      // Drive72 lane09: bump base (.12) keeps its HEAD per-gaadi
+      // scale (old OFFROAD.drag values, frozen) instead of the new
+      // soil drag, so offroad identity cannot leak onto tarmac —
+      // unscaled bump moved truck 4->5 dip jerk 6->39 (cap-taper
+      // timing) and pickup pucca top 157.13->157.19.
+      const bumpK = { pickup: 1, cycle: .75, tractor: .55, scooter: 1.35,
+        auto: 1.25, truck: .82, sedan: 1.15, lorry: .72, bike: 1.30 }[this.id];
       return -.08 * Math.tanh(vx / .35) * (this.id === 'cycle' ? .75 : 1)
+        - w.bump * .12 * bumpK * Math.tanh(vx / .5)
+          * Math.min(1, Math.abs(vx) / 8)
         + (-(w.roll * .38) * Math.tanh(vx / .35)
           - Math.sign(vx) * scrub
-          - w.bump * (.12 + .35 * w.roll * w.roll)
+          - w.bump * .35 * w.roll * w.roll * (1 - .30 * firmK)
             * Math.tanh(vx / .5) * Math.min(1, Math.abs(vx) / 8)) * off.drag;
     });
     // Drive15: drag is load-weighted per patch (a loaded outside
@@ -3785,7 +3849,18 @@ export class Vehicle {
       // input, so a looser rear alone still just stops.
       .80 + .20 * smooth01(.03, .35, Math.abs(this.steer)),
       counteringR ? 1 : this.driftDir !== 0 ? .92 : 0)
-      * (input.throttle > 0 ? 1 : .55);
+      // Drive71 lane04: off-throttle half-loosen (.55) left a
+      // speed hole in lift+Space+lock initiation — betaPk
+      // truck 7.4deg@25 -> 2.1@30 -> 5.0@35, auto 2.8@25,
+      // pickup 9.3@30 -> 3.0@37.5: at the crossover neither
+      // the low-speed nor latched regime breaks the rear loose,
+      // so the same input rotated or did nothing by speed.
+      // Strong into-steer is initiation intent whatever the
+      // throttle: grade .55 -> .90 with |steer| .5-.9.
+      // Straight Space, neutral/counter hold (small steer)
+      // and on-throttle are unchanged.
+      * (input.throttle > 0 ? 1
+        : .55 + .35 * smooth01(.5, .9, Math.abs(this.steer)));
     const gainEff = s.driftGain < .25 ? s.driftGain : .3 + .7 * s.driftGain;
     // DRIVE13 counter rear-mu drop is per-vehicle (DRIFT):
     // scooter rearGrip .46 under counter left its short rear
@@ -4399,19 +4474,39 @@ export class Vehicle {
     // asserted as a band), beta <=1.8deg, alphaF <=6.4deg,
     // zero widening steps steer .3-1 on any surface.
     // steering-loose.test.ts gates it + drift/braking bands.
+    // Drive71 lane04: that loose allowance is a village-curve
+    // (cruise50) compensation; left on at highway speed it
+    // re-opened the Drive17 yaw cliff on grass (pickup thr1
+    // full-lock overshoot 60/70/80: 3.7/5.3/6.0% pre-Drive70
+    // -> 5.4/5.5/6.51%, gate <=6.5; tar bit-identical). The
+    // pre-Drive70 comment was right up there: extra loose
+    // angle = overshoot, ESC owns recovery. So only the
+    // loose INCREMENT (gate lift + boost share) tapers out
+    // 54->68kmh back to the pre-Drive70 gate/share; <=54
+    // (cruise50 kachcha/patri envelope) and pucca (eff=1,
+    // both gates 1, share x1) are bit-identical to Drive70.
+    const looseVillage = 1 - smooth01(54, 68, kmhAbsNow);
+    const effGateOld = smooth01(.65, .9, effFront);
+    const effGate = effGateOld + (smooth01(.40, .70, effFront)
+      - effGateOld) * looseVillage;
     const driveNeed = (12 / P.Bf) ** 2 * (P.cgH / s.wheelbase / .3)
       * (1 + 1.0 * Math.min(this.loadRatio, .9)); // laden: more alpha eaten
     const driveSat = smooth01(.45 - .20 * clamp(driveNeed - .5, 0, 1),
         .85, Math.abs(this.steer)) // early only where need is real (pickup gate ~Drive64: no mid-lock cliff)
-      * smooth01(42, 58, kmhAbsNow)
+      // Drive73 lane02: bike gate opens at village curve speed
+      // (30-46 vs 42-58): at 40 W full lock was delta-starved
+      // (R26.6 lat .47) because this allowance was still shut.
+      // Non-bike gate values unchanged (bit-identical fleet).
+      * smooth01(this.id === 'bike' ? 30 : 42,
+          this.id === 'bike' ? 46 : 58, kmhAbsNow)
       * (1 - smooth01(72, 86, kmhAbsNow)) // ESC owns >72 recovery
-      * smooth01(.40, .70, effFront) // Drive70: loose keeps allowance (was .65,.9)
+      * effGate // Drive70 loose allowance, Drive71 village-speed taper
       * (s.driveF || input.handbrake
           || this.driftDir !== 0 ? 0 : 1);
     const driveBoost = Math.min(
       driveBoostBase + .016 * clamp(driveNeed, 1, 2.8)
         * (s.lean ? clamp(P.cgH / s.wheelbase / .54, .6, 1) : 1)
-        * driveSat * effFront * (1 + 1.2 * (1 - effFront)), // Drive70 loose share; pucca x1
+        * driveSat * effFront * (1 + 1.2 * (1 - effFront) * looseVillage), // Drive70 share, Drive71 taper; pucca x1
       driveBoostBase * (1 + 3 * driveSat * driveNeed));
     const deltaLim = Math.atan(s.wheelbase / Math.max(rLim, .01))
       // Drive13: understeer allowance grows on loose surfaces
@@ -4486,9 +4581,50 @@ export class Vehicle {
     // at k=0, 1.20x deltaLimEff at k=1 (Drive18: >=98km/h
     // pickup); full-lock settle
     // delta/lat are soft-min-set and ~unchanged throughout.
-    const deltaDemandFull = Math.min(deltaMaxTurn,
+    const deltaDemandAuthored = Math.min(deltaMaxTurn,
       deltaMaxTurn * (1.20 * deltaLimEff / deltaMaxTurn) ** steerHsK)
       + driveBoost * driveSat;
+    // Drive73 lane02 BIKE LAT-G STEERING. Drive72 reverted bike
+    // radiusFull 21->30: shrinking the authored cruise radius
+    // steepens the log-delta blend until the B28 shelf steps
+    // 89%/5kmh — the authored ceiling is the wrong knob. Measured
+    // on Drive72 (pucca full lock coast): R18.2 lat.69 @40,
+    // R16.6 lat.58 @35, W-held R26.6 lat.47 @40, against grip
+    // .80g (R16.5 @40 at .76g). The authored demand bound BELOW
+    // deltaLim (latCap ~.81g, rLim 15.6m @40), so the lat-g cap
+    // never bit in the village band. Fix: clamp the authored
+    // demand between lat-g bounds derived from the cap itself
+    // — a floor where it sags (0.95 x deltaLimEff lifts the
+    // 30-42kmh demand to near the grip limit) and a ceiling
+    // where it overshoots (authored demand slide-flipped the
+    // rear, beta 12deg @45 lat .80; ceiling 0.88 x deltaLimEff
+    // there; 1.45 elsewhere, where authored demand is honest
+    // and soft-min settle is demand-insensitive).
+    // Blended in log-space 26-36kmh so radius stays geometric
+    // (no shelf step, B28 gate unrelaxed); parking untouched.
+    // deltaLimEff already carries surface-scaled latCap (on
+    // loose ground the floor sits below authored demand, so
+    // loose radii stay authored/honest), split-surface cuts,
+    // lean trail-brake shrink and the driveBoost allowance —
+    // inherited, not duplicated. Excluded in reverse /
+    // handbrake / latched drift (rack + counter cap own
+    // delta). Non-bike: u=0, authored demand bit-identical.
+    const bikeLatU = this.id === 'bike' && vx > 0
+        && !input.handbrake && this.driftDir === 0
+      ? smooth01(26, 36, kmhAbsNow) : 0;
+    const bikeLatFloor = .95 * deltaLimEff;
+    // Ceiling is a pucca flip guard: on loose ground authored
+    // demand already runs wide of the (surface-cut) cap and
+    // cutting it further only widens honest loose radii.
+    const bikeLatCeil = (1.45 - .57 * smooth01(40, 45, kmhAbsNow)
+        * (1 - smooth01(45, 52, kmhAbsNow))
+      + .45 * (1 - smooth01(.85, .98, surfGripEff))) * deltaLimEff;
+    const deltaDemandClamped = clamp(deltaDemandAuthored,
+      Math.min(bikeLatFloor, bikeLatCeil), bikeLatCeil);
+    const deltaDemandFull = bikeLatU > 0
+      ? Math.exp(Math.log(deltaDemandAuthored) * (1 - bikeLatU)
+          + Math.log(deltaDemandClamped) * bikeLatU)
+      : deltaDemandAuthored;
     const deltaDemand = effCurve * deltaDemandFull;
     const deltaTurn = deltaDemand
       / (1 + (deltaDemand / deltaLimEff) ** 8) ** .125;
@@ -5732,6 +5868,8 @@ export class Vehicle {
       yawDeg: (this.yawRate + this.kickVel) * 180 / Math.PI,
       kmh, latG: fyBody / 9.81, lean,
       wheelDeg: this.steerAngleDeg, // true wheel angle, no 1.6x lie
+      wheelDegL: ackermannDeg(s, this.steerAngleDeg).left,
+      wheelDegR: ackermannDeg(s, this.steerAngleDeg).right,
       gear: this.gear, rpm: this.rpm,
       rpmFrac: s.redline > 1 ? clamp(
         (this.rpm - s.idleRpm) / (s.redline - s.idleRpm), 0, 1) : 0,

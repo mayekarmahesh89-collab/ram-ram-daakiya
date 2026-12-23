@@ -394,4 +394,56 @@ console.log(`hud.test lane12 chips: PASS`);
     'single BUILD_LABEL literal in hud.ts', `${lits.length}`);
   ok(/^Drive\d+\+walkfix$/.test(BUILD_LABEL), 'label shape', BUILD_LABEL);
 }
+// Drive71 lane15: coarse-landscape credits vs thumb clusters.
+// Steer clamp(56,15vmin,76) at bottom:14 -> top 90; pedals
+// clamp(60,14vmin,80) at bottom:14 -> top 94. Credits summary
+// (left lane, same x as steer) was bottom:86 in tall landscape,
+// so its bottom 4px (8px vs pedals) sat under the clusters —
+// #touch is z6 like #credits but later in DOM, so it painted
+// over the summary and ate that strip of its tap target. The
+// short-landscape lane already used bottom:96 (Drive49 w11).
+{
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  const land = html.slice(html.indexOf('orientation:landscape){'),
+    html.indexOf('/* Short/landscape'));
+  ok(land.includes('#credits{bottom:calc(96px + env(safe-area-inset-bottom));'),
+    'coarse landscape credits bottom 96');
+  ok(!land.includes('bottom:calc(86px'), 'coarse landscape credits 86 gone');
+  const steerTop = 14 + 76, pedalTop = 14 + 80;
+  ok(96 >= pedalTop + 2 && 96 >= steerTop + 2,
+    'credits lane clears steer/pedal tops', `${steerTop}/${pedalTop}`);
+  ok(86 < steerTop, 'pre-fix overlap premise');
+  // Portrait/short lanes untouched.
+  ok(html.includes('#credits{bottom:calc(254px'), 'portrait credits unchanged');
+  ok(html.includes('max-width:calc(19vw - 16px'), 'short-landscape credits lane unchanged');
+}
+// Drive72 lane11: coarse-landscape credits vs .t-actions row.
+// Both sit at bottom:96; actions (right:14) hold up to 9
+// foot-context buttons (touch.ts TOUCH_CONTEXT_VISIBLE.foot) at
+// 48px + gaps clamp(8,2vmin,14) = 544px worst case, so their
+// left edge is W-558. Credits (left:8, cap 420) reached x=428:
+// overlap below W=986, summary under #touch (z6, later DOM).
+// Cap is now min(420, max(112, 100vw-572-insets)): right edge
+// <= W-564, clear of W-558 at every width where the 112 floor
+// does not bind (W>=684); >=1024 the 420 lane is unchanged.
+{
+  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+  const land = html.slice(html.indexOf('orientation:landscape){'),
+    html.indexOf('/* Short/landscape'));
+  ok(land.includes('max-width:min(420px,max(112px,calc(100vw - 572px'),
+    'landscape credits capped to lane left of actions');
+  const actW = 9 * 48 + 8 * 14; // foot context, max gap
+  for (const W of [700, 800, 844, 900, 1024, 1280]) {
+    const cap = Math.min(420, Math.max(112, W - 572));
+    ok(8 + cap <= W - 14 - actW,
+      `credits clear action row @${W}`, `${8 + cap} vs ${W - 14 - actW}`);
+  }
+  ok(Math.min(420, Math.max(112, 1024 - 572)) === 420,
+    'tablet/desktop credits lane unchanged');
+  ok(8 + 420 > 844 - 14 - actW, 'pre-fix overlap premise @844');
+  // Short-landscape 19vw lane still overrides later in the file.
+  ok(html.indexOf('max-width:calc(19vw - 16px')
+    > html.indexOf('100vw - 572px'),
+    'short-landscape credits lane still wins');
+}
 console.log(`hud.test: ${n} PASS`);

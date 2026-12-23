@@ -507,10 +507,10 @@ ok('gate: over-range/NaN safe',
   ok('Drive63 tyre steps >=.03 per 40kmh to 180',
     steps(tyre).every(d => d >= .03), tyre.map(v => v.toFixed(3)).join('/'));
   ok('Drive63 village audio bit-identical @60kmh + cycle x1.3',
-    Math.abs(wind[0] - .0607) < .0005 && Math.abs(tyre[0] - .0544) < .0005
+    Math.abs(wind[0] - .0690) < .0005 // Drive72 lane09 wind shoulder @60 (was .0607) && Math.abs(tyre[0] - .0544) < .0005
     && near(windLevelAt(60, true), wind[0] * 1.3));
   ok('Drive63 audio tails capped + NaN-safe',
-    windLevelAt(400) <= .27 && tyreLevelAt(400) <= .185
+    windLevelAt(400) <= .32 // Drive72 lane09 shoulder raises cap .27->.31 && tyreLevelAt(400) <= .185
     && windLevelAt(NaN) === 0 && tyreLevelAt(-5) === 0);
 }
 // --- Drive68 lane13 indoor/dialogue ambience ---

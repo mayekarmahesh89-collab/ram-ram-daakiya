@@ -315,7 +315,7 @@ if (ramCycle < 2) throw new Error('Ramesh on the staged cycle: ' + ramCycle);
   const { readFileSync: readW18 } = await import('node:fs');
   const mainW18 = readW18(new URL('../main.ts', import.meta.url), 'utf8');
   for (const need of ['if (opening.enterBlocked(carrying)) {',
-      "say('Pehle Dakghar se parcel uthao — phir cycle pe baitho', true); return; }",
+      "say('Pehle Dakghar se parcel uthao — phir gaadi mein baitho', true); return; }",
       "(opening.beat === 'ramesh' || opening.beat === 'pickup' || opening.beat === 'ride') && parcelNear ? 'parcel'"])
     if (!mainW18.includes(need)) throw new Error('w18 main missing: ' + need);
   // Guard sits inside tryEnter, before any vehicle is claimed.

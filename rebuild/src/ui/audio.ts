@@ -95,7 +95,13 @@ const TYRE_GAIN: Record<VehicleId, number> = {
  * Pure + exported so audio.test.ts gates the real curves. */
 export function windLevelAt(speedKmh: number, cycle = false): number {
   const s = Math.max(0, isFinite(speedKmh) ? speedKmh : 0);
+  // Drive72 lane09 (80 doesn't feel 80): wind at 80 was .096,
+  // barely above 50's .045 in absolute gain. 45-95kmh shoulder
+  // +.04 smoothstepped: 50:.049 80:.123 120:.233, town <=45
+  // bit-identical, highway tail unchanged.
+  const sh = Math.max(0, Math.min(1, (s - 45) / 50));
   return (0.16 * Math.pow(Math.min(1, s / 110), 1.6)
+    + .04 * sh * sh * (3 - 2 * sh)
     + Math.min(.11, .0011 * Math.max(0, s - 90)))
     * (cycle ? 1.3 : 1);
 }
@@ -154,6 +160,20 @@ export function limiterPopRate(kind: VehicleId | null,
   const f = isFinite(rpmFrac) ? rpmFrac : 0;
   const l = isFinite(load) ? load : 0;
   return f > .84 && l > .6 ? 7 : 0;
+}
+
+/** Drive71 lane09: limiter pops rendered at one 750 Hz / .07 for
+ *  every petrol gaadi, though EXHAUST_PROFILES already carries a
+ *  per-kind pop voice (bike thump 320 Hz, sedan near-silent
+ *  700 Hz/.03, auto 750/.12, pickup 900/.09). Ride that table so
+ *  the limiter is identifiable like the overrun is. Bounded by
+ *  the profile values themselves; non-limiter kinds = legacy. */
+export function limiterPopVoice(kind: VehicleId | null):
+    { hz: number; gain: number } {
+  const p = kind ? EXHAUST_PROFILES[kind] : null;
+  return p && p.popHz > 0
+    ? { hz: p.popHz, gain: Math.max(.02, Math.min(.14, p.popGain)) }
+    : { hz: 750, gain: .07 };
 }
 
 /** Drive36 w10 engine load sign. throttle<0 is BOTH service brake
@@ -1137,7 +1157,8 @@ export class GameAudio {
     const limPop = limiterPopRate(vehicleKind, rpmFrac, this.load);
     if (limPop > 0 && stall.gain > 0
         && Math.random() < step * limPop)
-      this.crackle(.7, .07, 750);
+      { const pv = limiterPopVoice(vehicleKind); // lane09 per-gaadi pop
+        this.crackle(.7, pv.gain, pv.hz); }
 
     // Drive9 panel scrape: level set by scrape() each contact substep,
     // decays here so it stops when contact ends.
