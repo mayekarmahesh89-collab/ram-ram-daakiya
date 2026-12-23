@@ -49,6 +49,27 @@
 // (scratch + tone + squelch) is capped by construction <= 0.60
 // pre-master, in line with Drive56's skid bound.
 
+// Drive72 lane06: Ratin "scratching tyre sound not great".
+// Measured offline (numpy replica of this renderer, steady plans):
+// the planned scratch:tone split was fictional in rendered RMS —
+// toneGain is oscillator PEAK, scratchGain multiplies bandpassed
+// pinkish noise at RMS ~0.09-0.15 of its gain, so rendered tone
+// RMS was 2.6x scratch in a tarmac drift and 3.9x in brake-lock
+// (plan says 0.62x / 0.82x). The ear got a pure triangle whistle
+// with hiss under it, regular sine flutter, one coherent pitch,
+// and no broadband tread-scratch layer at all; dirt/mud rendered
+// 3-5x quieter than their plan ratios. Fix is renderer-only
+// (scratchRenderMix below): Q-compensated howl-band gain so
+// scratch RMS actually carries its planned share, a grit band at
+// 2.6x hz (ceiling-scaled: tarmac scratch, dirt gravel, mud
+// ~none), squelch gain calibrated, tone demoted to a detuned
+// minority resonance, and sine flutter/wander replaced by
+// noise-driven irregular AM + pitch jitter (stick-slip is not a
+// tremolo). Plan math/anchors/caps untouched, so Drive71 lane09
+// per-gaadi voice factors (unintegrated at HEAD) compose through
+// unchanged. Timbre UNHEARD in Chrome — levels/spectra measured
+// offline only; ear check owed.
+
 export type ScratchSurface = 'tarmac' | 'dirt' | 'mud';
 export type ScratchMode = 'none' | 'drift' | 'burnout' | 'brakeLock';
 
@@ -106,7 +127,33 @@ export interface TyreScratchInput {
   /** Drive68 lane13: current gear (readout.gear). Launch spin
    *  is a 1st-gear event; absent = legacy low-speed derivation. */
   gear?: number;
+  /** Drive71 lane09: which gaadi's tyres these are (v.id). The
+   *  plan was vehicle-blind: a tractor's lug tyres, a cycle's
+   *  skinny rubber and a truck all howled at the identical
+   *  1534 Hz / gain .424 in the same 60 km/h drift (measured),
+   *  while exhaust identity has been per-vehicle since Drive61.
+   *  Absent/unknown = pickup anchor, bit-identical legacy. */
+  kind?: string;
 }
+
+/** Drive71 lane09 per-vehicle screech identity, factors on the
+ *  pickup anchor (1 = legacy bit-identical). Grounded in tyre
+ *  size/contact patch (SPECS wheelR): big lug/deep-tread rubber
+ *  scrubs low, broad and tone-poor; skinny two-wheeler rubber
+ *  chirps high, thin and quieter. hz/q/gain/tone/flutter. */
+export const SCRATCH_VOICE: Record<string,
+    { hz: number; q: number; gain: number; tone: number;
+      flutter: number }> = {
+  pickup:  { hz: 1,    q: 1,    gain: 1,    tone: 1,    flutter: 1 },
+  sedan:   { hz: 1.06, q: 1.12, gain: .92,  tone: 1.12, flutter: 1.02 },
+  lorry:   { hz: .86,  q: .84,  gain: 1.02, tone: .78,  flutter: .88 },
+  truck:   { hz: .78,  q: .78,  gain: 1.06, tone: .68,  flutter: .82 },
+  tractor: { hz: .56,  q: .58,  gain: .84,  tone: .34,  flutter: .66 },
+  auto:    { hz: .96,  q: .92,  gain: .86,  tone: .88,  flutter: .94 },
+  bike:    { hz: 1.17, q: 1.08, gain: .8,   tone: 1.08, flutter: 1.1 },
+  scooter: { hz: 1.29, q: 1.16, gain: .7,   tone: 1.18, flutter: 1.18 },
+  cycle:   { hz: 1.46, q: 1.3,  gain: .36,  tone: .5,   flutter: 1.3 },
+};
 
 export interface TyreScratchParams {
   mode: ScratchMode;
@@ -170,6 +217,7 @@ const NONE: TyreScratchParams = {
 export function tyreScratchParams(
     input: TyreScratchInput): TyreScratchParams {
   const surf = SURFACE[input.surface] ?? SURFACE.dirt;
+  const voice = SCRATCH_VOICE[input.kind ?? ''] ?? SCRATCH_VOICE.pickup; // lane09
   const load = isFinite(input.loadRatio) ? input.loadRatio : 1;
   // An unloaded/airborne tyre cannot screech, however big the
   // slip angle looks in the air.
@@ -280,19 +328,19 @@ export function tyreScratchParams(
   const hz = Math.exp(w.drift * Math.log(driftHz)
       + w.burnout * Math.log(burnHz)
       + w.brakeLock * Math.log(lockHz))
-    * surf.hz * loadPitch * slipPitch;
+    * surf.hz * loadPitch * slipPitch * voice.hz; // lane09
 
   const q = (w.drift * (2 + 3.2 * intensity) * (1 - 0.35 * deep)
     + w.burnout * (1.1 + 1.2 * intensity)
-    + w.brakeLock * (3 + 3 * intensity)) * surf.q;
+    + w.brakeLock * (3 + 3 * intensity)) * surf.q * voice.q; // lane09
 
   // --- gain split: scratch / tone / squelch, peak-capped ----------
-  const gain = Math.min(0.6,
-    0.5 * Math.pow(intensity, 1.3) * loadGain * surf.gain);
+  const gain = Math.min(0.6, // lane09 voice.gain inside the same cap
+    0.5 * Math.pow(intensity, 1.3) * loadGain * surf.gain * voice.gain);
   const scratchR = (w.drift * 0.62 + w.burnout * 0.82
     + w.brakeLock * 0.55) * surf.scratch;
   const toneR = (w.drift * 0.38 + w.burnout * 0.2
-    + w.brakeLock * 0.45) * surf.tone;
+    + w.brakeLock * 0.45) * surf.tone * voice.tone; // lane09
   const squelchR = surf.squelch
     * (0.5 + 0.5 * Math.max(w.drift, w.burnout));
   const rSum = scratchR + toneR + squelchR;
@@ -304,7 +352,8 @@ export function tyreScratchParams(
   let flutterHz = (w.drift * (22 + 10 * intensity)
     + w.burnout * (34 + 14 * intensity)
     + w.brakeLock * (abs > 0.05 ? 12 : 26))
-    * (1 + .35 * (w.drift + w.burnout) * ramp01(slipMs, 6, 20));
+    * (1 + .35 * (w.drift + w.burnout) * ramp01(slipMs, 6, 20))
+    * voice.flutter; // lane09
   let flutterDepth = (w.drift * 0.28 + w.burnout * 0.18
     + w.brakeLock * (abs > 0.05 ? 0.45 : 0.2)) * intensity;
   if (input.surface === 'mud') {
@@ -391,6 +440,80 @@ export function scratchEnvelopeStep(prev: number, target: number,
 }
 
 // --- WebAudio renderer ----------------------------------------------
+// Drive72 lane06: calibrated render mix. Pure, so the rendered
+// scratch/tone/squelch balance is unit-testable without audio.
+// Calibration (offline replica, 48 kHz, this buffer/biquads):
+//  - howl band unit RMS ~= 0.19/sqrt(Q+0.5); gain below makes
+//    howl RMS ~= 0.30 x scratchGain at any Q (was ~0.09x).
+//  - grit band (Q 0.65) unit RMS ~= 0.19; RMS ~= 0.17 x
+//    scratchGain x ceiling factor (mud ceiling 1500 -> x0.23,
+//    so mud gains no grit howl; dirt 3200 -> x0.49 gravel).
+//  - squelch lowpass unit RMS ~= 0.13; RMS ~= 0.29 x squelchGain.
+//  - tone partials RMS ~= 0.17 x toneGain (was 0.37x): tone is
+//    now ~0.27x scratch RMS in a drift, ~0.36x in brake-lock
+//    (tone-led by plan, minority in render), ~0.11x burnout.
+//  - AM noise (pinkish through lowpass at flutter cutoff) raw
+//    RMS ~= 0.0039*sqrt(cutoffHz); depth gains divide by it so
+//    flutterDepth means RMS modulation fraction, irregularly.
+// Overall mix RMS at steady plans stays within ~0.5 dB of the
+// old renderer on tarmac drift (loudness was not the complaint);
+// dirt/mud rise toward their plan ratios. Rendered peak at the
+// loudest plan (burnout) ~= 0.58 pre-master, inside the 0.60
+// plan cap the old renderer never actually reached (peak 0.34).
+export interface ScratchRenderMix {
+  howlGain: number; howlQ: number;
+  gritGain: number; gritHz: number; gritQ: number;
+  squelchGain: number;
+  /** Tone base gain (peak = toneBase x (1+flutterDepth) at AM
+   *  crest ~ toneGain x 0.62). */
+  toneBase: number;
+  /** Effective stick-slip rate: plan flutter above 30 Hz is
+   *  compressed (burnout plan 51.6 Hz sine tremolo read as a
+   *  buzz, not stick-slip; renders ~37.6 Hz irregular). */
+  flutterHz: number;
+  amCutoffHz: number;
+  toneAmDepth: number; scratchAmDepth: number;
+  gritAmDepth: number; squelchAmDepth: number;
+  /** RMS pitch jitter / slow wander, Hz at the fundamental. */
+  jitterDepthHz: number; wanderDepthHz: number;
+}
+
+export function scratchRenderMix(p: TyreScratchParams):
+    ScratchRenderMix {
+  const fin = (x: number, d: number) => isFinite(x) ? x : d;
+  const sg = Math.max(0, fin(p.scratchGain, 0));
+  const tg = Math.max(0, fin(p.toneGain, 0));
+  const sq = Math.max(0, fin(p.squelchGain, 0));
+  const hz = Math.max(80, fin(p.hz, 800));
+  const ceil = Math.max(400, fin(p.ceilingHz, 6500));
+  const fd = Math.max(0, Math.min(0.5, fin(p.flutterDepth, 0)));
+  const howlQ = Math.max(0.9, Math.min(3,
+    fin(p.q, 2) * 0.5)); // broader than plan Q: rubber, not alarm
+  const howlGain = sg * 1.58 * Math.sqrt(howlQ + 0.5);
+  const gritHz = Math.min(Math.max(hz * 2.6, 900),
+    Math.max(950, ceil * 0.75));
+  const gritGain = sg * 0.88
+    * Math.max(0.12, Math.min(1, ceil / 6500));
+  const squelchGain = sq * 2.2;
+  const toneBase = tg * 0.62 / (1 + fd);
+  const fl = Math.max(0, fin(p.flutterHz, 24));
+  const flutterHz = fl <= 30 ? fl : 30 + (fl - 30) * 0.35;
+  const amCutoffHz = Math.max(4, flutterHz * 1.6);
+  const amRms = 0.0039 * Math.sqrt(amCutoffHz);
+  const audible = Math.min(1, Math.max(0, fin(p.gain, 0)) * 4);
+  return {
+    howlGain, howlQ, gritGain, gritHz, gritQ: 0.65,
+    squelchGain, toneBase, flutterHz, amCutoffHz,
+    toneAmDepth: toneBase * fd * 0.8 / amRms,
+    scratchAmDepth: howlGain * fd * 0.2475 / amRms,
+    gritAmDepth: gritGain * fd * 0.2475 / amRms,
+    squelchAmDepth: squelchGain * fd * 0.3 / amRms,
+    jitterDepthHz: hz * 0.008
+      * (0.4 + 0.6 * Math.max(0, Math.min(1,
+        fin(p.intensity, 0)))) * audible / amRms,
+    wanderDepthHz: hz * 0.02 * audible / 0.003,
+  };
+}
 
 /** Continuous procedural voice. Construct once (on the ducked
  *  bus, beside the existing skid nodes), call update() per frame
@@ -402,15 +525,21 @@ export class TyreScratchVoice {
   private oscs: OscillatorNode[] = [];
   private scratchFilter: BiquadFilterNode;
   private scratchGain: GainNode;
+  private gritFilter: BiquadFilterNode;
+  private gritGain: GainNode;
   private squelchFilter: BiquadFilterNode;
   private squelchGain: GainNode;
   private toneGain: GainNode;
   private toneOsc: OscillatorNode[] = [];
-  private flutter: OscillatorNode;
-  private flutterDepth: GainNode;
+  private amFilter: BiquadFilterNode;
+  private amToneDepth: GainNode;
+  private amScratchDepth: GainNode;
+  private amGritDepth: GainNode;
+  private amSquelchDepth: GainNode;
+  private jitterDepth: GainNode;
+  private wanderDepth: GainNode;
   private ceiling: BiquadFilterNode;
   private panner: StereoPannerNode;
-  private wanderDepth: GainNode;
   private prevGain = 0;
   private disposed = false;
 
@@ -434,93 +563,109 @@ export class TyreScratchVoice {
     this.ceiling.type = 'lowpass';
     this.ceiling.frequency.value = 6500;
     this.ceiling.Q.value = 0.5;
-    // Gentle tanh glue: rounds stick-slip peaks instead of
-    // letting them spike into the master limiter.
+    // Gentle tanh glue, near-unity at small signal (Drive72:
+    // the old tanh(1.4x)/tanh(1.4) boosted small signals x1.58,
+    // so rendered levels never matched the plan either way).
     const shaper = ctx.createWaveShaper();
     const curve = new Float32Array(257);
     for (let i = 0; i < curve.length; i++) {
       const x = i / (curve.length - 1) * 2 - 1;
-      curve[i] = Math.tanh(1.4 * x) / Math.tanh(1.4);
+      curve[i] = Math.tanh(1.1 * x) / 1.1;
     }
     shaper.curve = curve;
     this.panner = ctx.createStereoPanner();
     this.ceiling.connect(shaper).connect(this.panner)
       .connect(destination);
 
-    this.scratchFilter = ctx.createBiquadFilter();
-    this.scratchFilter.type = 'bandpass';
-    this.scratchFilter.frequency.value = 900;
-    this.scratchFilter.Q.value = 2;
-    this.scratchGain = ctx.createGain();
-    this.scratchGain.gain.value = 0;
-    this.scratchFilter.connect(this.scratchGain)
-      .connect(this.ceiling);
+    const band = (type: BiquadFilterType, hz: number,
+        q: number): [BiquadFilterNode, GainNode] => {
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = hz; f.Q.value = q;
+      const g = ctx.createGain(); g.gain.value = 0;
+      f.connect(g).connect(this.ceiling);
+      return [f, g];
+    };
+    [this.scratchFilter, this.scratchGain] =
+      band('bandpass', 900, 2);
+    // Drive72 grit band: broadband tread scratch above the howl.
+    [this.gritFilter, this.gritGain] = band('bandpass', 2400, 0.65);
+    [this.squelchFilter, this.squelchGain] =
+      band('lowpass', 380, 1.4);
 
-    this.squelchFilter = ctx.createBiquadFilter();
-    this.squelchFilter.type = 'lowpass';
-    this.squelchFilter.frequency.value = 380;
-    this.squelchFilter.Q.value = 1.4;
-    this.squelchGain = ctx.createGain();
-    this.squelchGain.gain.value = 0;
-    this.squelchFilter.connect(this.squelchGain)
-      .connect(this.ceiling);
+    // Irregular stick-slip AM + pitch jitter + slow wander, all
+    // noise-driven (Drive72: replaces sine flutter/wander LFOs,
+    // whose regularity read as tremolo/alarm). Fed from the
+    // squelch noise feed, decorrelated from the scratch feed.
+    this.amFilter = ctx.createBiquadFilter();
+    this.amFilter.type = 'lowpass';
+    this.amFilter.frequency.value = 40;
+    this.amFilter.Q.value = 0.5;
+    const depth = (from: AudioNode, to: AudioParam): GainNode => {
+      const g = ctx.createGain(); g.gain.value = 0;
+      from.connect(g).connect(to);
+      return g;
+    };
+    this.toneGain = ctx.createGain();
+    this.toneGain.gain.value = 0;
+    this.toneGain.connect(this.ceiling);
+    this.amToneDepth = depth(this.amFilter, this.toneGain.gain);
+    this.amScratchDepth =
+      depth(this.amFilter, this.scratchGain.gain);
+    this.amGritDepth = depth(this.amFilter, this.gritGain.gain);
+    this.amSquelchDepth =
+      depth(this.amFilter, this.squelchGain.gain);
+    this.jitterDepth =
+      depth(this.amFilter, this.scratchFilter.frequency);
+    const wanderFilter = ctx.createBiquadFilter();
+    wanderFilter.type = 'lowpass';
+    wanderFilter.frequency.value = 0.6;
+    wanderFilter.Q.value = 0.5;
+    this.wanderDepth =
+      depth(wanderFilter, this.scratchFilter.frequency);
 
-    // Two decorrelated noise feeds: scratch band + squelch band
-    // get different playback rates and loop offsets.
+    // Two decorrelated noise feeds: scratch+grit share one (their
+    // bands barely overlap), squelch+AM+wander the other.
     const rates = [0.97, 1.031];
     for (let i = 0; i < 2; i++) {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
       src.playbackRate.value = rates[i];
-      src.connect(i === 0 ? this.scratchFilter
-        : this.squelchFilter);
+      if (i === 0) {
+        src.connect(this.scratchFilter);
+        src.connect(this.gritFilter);
+      } else {
+        src.connect(this.squelchFilter);
+        src.connect(this.amFilter);
+        src.connect(wanderFilter);
+      }
       src.start(0, Math.random() * 4);
       this.sources.push(src);
     }
 
-    // Stick-slip tonal partials hz / hz*2.02 (Drive43 ratio),
-    // flutter-AM'd; base normalised so tone peak = toneGain.
-    this.toneGain = ctx.createGain();
-    this.toneGain.gain.value = 0;
-    this.toneGain.connect(this.ceiling);
-    const partials = [1 / 1.45, 0.45 / 1.45];
-    for (let i = 0; i < 2; i++) {
+    // Stick-slip resonance partials (Drive72): detuned
+    // fundamental pair (beating ~0.7% — two contact patches,
+    // never one pure whistle) + 2.02 + quiet 3.01, weights
+    // normalised so tone peak = toneBase x (1+flutterDepth).
+    const ratios = [1, 1.007, 2.02, 3.01];
+    const weights = [0.58, 0.34, 0.3, 0.12];
+    const wSum = weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < ratios.length; i++) {
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
-      osc.frequency.value = 900 * (i === 0 ? 1 : 2.02);
+      osc.frequency.value = 900 * ratios[i];
       const og = ctx.createGain();
-      og.gain.value = partials[i];
+      og.gain.value = weights[i] / wSum;
       osc.connect(og).connect(this.toneGain);
+      // Pitch jitter/wander ride the fundamental pair in Hz;
+      // upper partials keep their ratio to the plan hz.
+      if (i < 2) {
+        this.jitterDepth.connect(osc.frequency);
+        this.wanderDepth.connect(osc.frequency);
+      }
       osc.start();
       this.toneOsc.push(osc);
       this.oscs.push(osc);
-    }
-    this.flutter = ctx.createOscillator();
-    this.flutter.type = 'sine';
-    this.flutter.frequency.value = 24;
-    this.flutterDepth = ctx.createGain();
-    this.flutterDepth.gain.value = 0;
-    this.flutter.connect(this.flutterDepth)
-      .connect(this.toneGain.gain);
-    this.flutter.start();
-    this.oscs.push(this.flutter);
-
-    // Wander: two incommensurate slow LFOs summed onto the
-    // scratch filter frequency — the band breathes +-4% so a
-    // sustained drift never sits on one harsh resonant pitch.
-    this.wanderDepth = ctx.createGain();
-    this.wanderDepth.gain.value = 0;
-    this.wanderDepth.connect(this.scratchFilter.frequency);
-    for (const hz of [0.13, 0.071]) {
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = hz;
-      const d = ctx.createGain();
-      d.gain.value = 0.5;
-      lfo.connect(d).connect(this.wanderDepth);
-      lfo.start();
-      this.oscs.push(lfo);
     }
   }
 
@@ -530,30 +675,40 @@ export class TyreScratchVoice {
     const gainTau = p.gain > this.prevGain
       ? p.attackTau : p.releaseTau;
     this.prevGain = p.gain;
-    this.scratchGain.gain.setTargetAtTime(p.scratchGain, t,
+    const m = scratchRenderMix(p);
+    this.scratchGain.gain.setTargetAtTime(m.howlGain, t, gainTau);
+    this.gritGain.gain.setTargetAtTime(m.gritGain, t, gainTau);
+    this.squelchGain.gain.setTargetAtTime(m.squelchGain, t,
       gainTau);
-    this.squelchGain.gain.setTargetAtTime(p.squelchGain, t,
+    this.toneGain.gain.setTargetAtTime(m.toneBase, t, gainTau);
+    this.amFilter.frequency.setTargetAtTime(m.amCutoffHz, t,
+      p.pitchTau);
+    this.amToneDepth.gain.setTargetAtTime(m.toneAmDepth, t,
       gainTau);
-    // Tone peak (base + flutter) = toneGain exactly, as Drive56.
-    const depth = Math.min(0.5, Math.max(0, p.flutterDepth));
-    const base = p.toneGain / (1 + depth);
-    this.toneGain.gain.setTargetAtTime(base, t, gainTau);
-    this.flutterDepth.gain.setTargetAtTime(base * depth, t,
+    this.amScratchDepth.gain.setTargetAtTime(m.scratchAmDepth, t,
       gainTau);
-    this.flutter.frequency.setTargetAtTime(p.flutterHz, t,
+    this.amGritDepth.gain.setTargetAtTime(m.gritAmDepth, t,
+      gainTau);
+    this.amSquelchDepth.gain.setTargetAtTime(m.squelchAmDepth, t,
+      gainTau);
+    this.jitterDepth.gain.setTargetAtTime(m.jitterDepthHz, t,
+      p.pitchTau);
+    this.wanderDepth.gain.setTargetAtTime(m.wanderDepthHz, t,
       p.pitchTau);
     this.scratchFilter.frequency.setTargetAtTime(p.hz, t,
       p.pitchTau);
-    this.scratchFilter.Q.setTargetAtTime(p.q, t, p.pitchTau);
+    this.scratchFilter.Q.setTargetAtTime(m.howlQ, t, p.pitchTau);
+    this.gritFilter.frequency.setTargetAtTime(m.gritHz, t,
+      p.pitchTau);
+    this.gritFilter.Q.setTargetAtTime(m.gritQ, t, p.pitchTau);
     this.squelchFilter.frequency.setTargetAtTime(p.squelchHz, t,
       p.pitchTau);
     this.ceiling.frequency.setTargetAtTime(p.ceilingHz, t,
       p.pitchTau);
-    this.wanderDepth.gain.setTargetAtTime(p.hz * 0.04, t,
-      p.pitchTau);
+    const ratios = [1, 1.007, 2.02, 3.01];
     for (let i = 0; i < this.toneOsc.length; i++)
       this.toneOsc[i].frequency.setTargetAtTime(
-        p.hz * (i === 0 ? 1 : 2.02), t, p.pitchTau);
+        p.hz * ratios[i], t, p.pitchTau);
     this.panner.pan.setTargetAtTime(
       Math.max(-0.65, Math.min(0.65, isFinite(pan) ? pan : 0)),
       t, 0.05);

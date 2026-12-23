@@ -257,7 +257,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PROFILES } from './entities.ts';
 import { circleContact, type ColliderRegistry } from './colliders.ts';
-import { insideDakghar } from './dakghar.ts'; // Drive32 interior keep-out
+import { insideDakghar, insideHaveli } from './dakghar.ts'; // Drive32 + Drive74 interior keep-outs
 import { footfallCrossings } from '../ui/stepAudio.ts'; // Drive37 X09
 import { AnimalLife, relativeBearing } from './animalLife.ts'; // Drive38 A05
 import { compactInstances, cameraFrustum, shadowFrustum, sphereLive } from './faunaCull.ts'; // Drive57 w09
@@ -337,8 +337,15 @@ const SPEC: Record<Species, Spec> = {
     body: 0xd8cfc0, belly: 0xcabfa8, dark: 0x8a6a4a, horn: 0xb09a78, mark: 0x9a6b45,
     profile: 'animal-immovable', graze: 1.05, grazeDrop: .48, walk: .6, flee: 0, r: .95, capHalf: .56, capR: .40,
     mass: 450, react: .8, dodgeSpd: 1.5, lossCap: .35, shorHit: 12, izzatHit: -3,
-    // w03 re-home: (-9,40) inside haveli plinth, (13,46) inside house-a-ne
-    homes: [[-8, 39.5], [-6, 37], [13, 44], [-25.5, 46]] }, // Drive32: [-20,44] was INSIDE Dakghar
+    // w03 re-home: (-9,40) inside haveli plinth, (13,46) inside house-a-ne.
+    // Drive74: that re-home landed at (-8,39.5)/(-6,37) — still inside
+    // the haveli hall (inner x[-9.65,5.65] z[34.85,41.15]), so cow-0/1
+    // spawned and lived indoors (Drive73 tester frame 01: cow in the
+    // room, hero teleport (-2,37) stock-pushed out through the back
+    // wall to z34.1). New homes: west grazing strip between the
+    // flooded field (east edge x-15) and haveli west wall (x-10),
+    // south of the Dakghar, clear of the chaupal sightline.
+    homes: [[-12, 32], [-11, 27], [13, 44], [-25.5, 46]] }, // Drive32: [-20,44] was INSIDE Dakghar
   horse: { n: 2, len: 2.35, h: 1.62, leg: .92, neck: .72, head: .60,
     body: 0x74452a, belly: 0x9c6f42, dark: 0x2b1d14, horn: 0x2b1d14, mark: 0xe9ddc6,
     // Drive38 A01: graze = neck-chain angle (shader hardcodes 1.38,
@@ -358,7 +365,10 @@ const SPEC: Record<Species, Spec> = {
     // Drive52 w04 grazeDrop .24->.292: shorter face, graze nose held
     profile: 'animal-scatter', graze: 1.08, grazeDrop: .292, walk: .7, flee: 3.8, r: .42, capHalf: .23, capR: .22,
     mass: 38, react: .85, dodgeSpd: 3.6, lossCap: .08, shorHit: 5, izzatHit: -1,
-    homes: [[4, 48], [6, 50], [-4, 52], [10, 34], [-11.5, 48], [2, 36]] },
+    // Drive74: spare home [2,36] was inside the haveli hall (unused
+    // at n=5, a trap if n rises); [7,35] is east of the haveli east
+    // wall (x6), west of the johad edge (x11).
+    homes: [[4, 48], [6, 50], [-4, 52], [10, 34], [-11.5, 48], [7, 35]] },
   // Drive35: measured .86m tall / 1.32m long on a .56m-withers dog.
   dog: { n: 4, len: .74, h: .56, leg: .34, neck: .20, head: .27,
     body: 0xa87c50, belly: 0xd8c0a0, dark: 0x4a3423, horn: 0x4a3423, mark: 0x5a3d26,
@@ -370,6 +380,12 @@ const SPEC: Record<Species, Spec> = {
     // w03 re-home: (9,49) inside house-a-ne, (-2,42) on haveli door-step
     homes: [[-2, 43], [5, 44], [-21, 52.8], [7, 49], [-8, 55]] } }; // Drive32: [-16,47] was INSIDE Dakghar (dog on counter run, Drive31 shot)
 const SPECIES = Object.keys(SPEC) as Species[];
+/** Drive74: every SPEC home incl. spares beyond n, for the audit
+ *  test — a spare inside a building is a trap if n ever rises
+ *  (goat [2,36] was inside the haveli hall). */
+export const ANIMAL_HOMES: Record<Species, [number, number][]> =
+  Object.fromEntries(SPECIES.map(sp => [sp, SPEC[sp].homes])) as
+    Record<Species, [number, number][]>;
 type State = 'graze' | 'idle' | 'walk' | 'flee' | 'look' | 'eat' | 'dodge' | 'down'; // w16 dodge + Drive61 wB crush-down
 /** Drive61 wB planted-body brace: stock anchors through its legs,
  *  small stock is a free body. See sim/crush.ts. */
@@ -2631,6 +2647,15 @@ export class Animals {
         ? 1 - a.rideLandT / LAND_RECOVER : -1,
       pitch: jumpPitch(a.rideVy, a.rideAirT > 0,
         a.rideAirT, a.rideLandT) }; }
+  /** Drive71 lane03 residual: barrel bob at the RENDERED phase
+   *  (a.phase after step(), exact writeMatrices inputs). Main
+   *  translates hero group by (this - bodyBobUsed) after step()
+   *  to close divergence frames (air crawl, herd scrub, 144Hz
+   *  no-substep frames where ridePose is stale). */
+  rideBodyBobNow(id: string): number | null {
+    const a = this.animals.find(q => q.id === id && q.ridden);
+    return a ? horseBodyBob(a.spd, a.phase, a.life.pose.breath)
+      : null; }
   /** Look up at the player (opening beat / approach). Pinned-safe. */
   notice(id: string): boolean {
     const a = this.animals.find(q => q.id === id); if (!a) return false;
@@ -2658,6 +2683,19 @@ export class Animals {
     // separation pushes land here: exit south to the apron.
     if (insideDakghar(a.x, a.z)) { a.x = Math.max(-19.5, Math.min(-16.5, a.x));
       a.z = 48.55; a.tx = a.x; a.tz = 50.5; if (a.state === 'walk') a.state = 'idle'; }
+    // Drive74: same law for the haveli hall. It had neither half:
+    // cow homes were inside (cow-0/1 lived indoors, Drive73 frame
+    // 01) and anything following the hero through the 1.76m darwaza
+    // stayed in — wall resolve cannot eject an animal standing in
+    // open hall. Exit south through the darwaza column to the
+    // veranda (z42.55, between columns x-3.25/-0.75), target the
+    // chabutra. Pinned staged poses exempt above, as Dakghar.
+    // Ridden horse exempt: the player chose to ride through the
+    // darwaza (walls still block in the real registry); ejecting
+    // horse+rider to the veranda mid-gallop is a pop, and it broke
+    // horseRide's fence-clip route through the hall footprint.
+    if (insideHaveli(a.x, a.z) && !a.ridden) { a.x = Math.max(-2.9, Math.min(-1.1, a.x));
+      a.z = 42.55; a.tx = a.x; a.tz = 44.5; if (a.state === 'walk') a.state = 'idle'; }
     if (!this.registry) return;
     const s = SPEC[a.sp];
     for (let pass = 0; pass < 2; pass++)
@@ -3235,7 +3273,10 @@ export class Animals {
           const nz = a.z + Math.cos(a.yaw) * speed * turnF * dt;
           // Drive32: threshold stop — dog waits at the Dakghar door
           // instead of following the hero in to the counter.
-          if (insideDakghar(nx, nz) && !insideDakghar(a.x, a.z)) {
+          // Drive74: haveli darwaza likewise (dog home is the
+          // chabutra (-2,43), 1.7m from the threshold).
+          if ((insideDakghar(nx, nz) && !insideDakghar(a.x, a.z))
+              || (insideHaveli(nx, nz) && !insideHaveli(a.x, a.z))) {
             speed = 0; a.curSpd = 0;
             a.state = a.sp === 'dog' ? 'idle' : 'graze'; a.t = 2.5;
             a.tx = a.x; a.tz = a.z;

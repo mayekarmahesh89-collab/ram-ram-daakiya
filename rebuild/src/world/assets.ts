@@ -685,6 +685,44 @@ export const PAINT_VARIANTS: Record<string, [number, number, number][]> = {
   lorry:   [[1, 1, 1], [.86, .90, .78], [1.08, .86, .68]],
   bike:    [[1, 1, 1], [1.14, .78, .70], [.90, .96, .80]],
 };
+/** Drive72 lane04 Digiboy paint rescue (measured on the GLBs, UV-
+ *  sampled palette texel medians x baseColorFactor x COLOR_0):
+ *  - sedan shell texel is 84% (176,174,166) pale greige with a
+ *    (191,142,64) taxi-ochre stripe/sign; the driver-door prim is
+ *    the same two cells (44/56 by vertex, grey by area). The car
+ *    read as a grey slab (Ratin: "looks very shit"). Multiply
+ *    BOTH body prims by the linear texel ratio ochre/greige
+ *    (1.20,.64,.135): shell and door become taxi ochre together,
+ *    the stripe deepens to burnt orange and still reads.
+ *  - bike body_paint texel (29,24,19) near-black: tank, panels,
+ *    seat, frame and tyres were one black blob. A multiply cannot
+ *    lift near-black, so paint prims drop the palette map and take
+ *    a set rusty-maroon (hero-matched theme; variants still
+ *    multiply on top, vertex colours keep the baked shading).
+ *  Lorry body/door texels already match — untouched. */
+export function paintFix(id: string, meshName: string):
+    { mul?: [number, number, number]; set?: number } | null {
+  if (id === 'sedan' && /body_paint/.test(meshName))
+    return { mul: [1.20, .64, .135] };
+  if (id === 'bike' && /body_paint/.test(meshName))
+    return { set: 0x8a3b2a };
+  return null;
+}
+/** Drive72 lane04 lamp lens colour by material name. Digiboy lamp
+ *  materials ship grey-cream base (.702,.684,.63) with the hue only
+ *  in COLOR_0, which the lamp-merge bake drops — tail/turn lenses
+ *  rendered grey and glowed grey. Name the hue explicitly; the
+ *  pickup's already-coloured lenses land on the same hues. */
+export function lampColour(name: string):
+    { color: number; emissive: number } | null {
+  const n = name.toLowerCase();
+  if (/rear|brake/.test(n)) return { color: 0x7a1208, emissive: 0xd81a08 };
+  if (/turnsignal|indicator/.test(n))
+    return { color: 0x8a4a08, emissive: 0xe07a10 };
+  if (/reverse/.test(n)) return { color: 0xd8d4c8, emissive: 0xf0ead8 };
+  if (/head|front/.test(n)) return { color: 0xd8d0b8, emissive: 0xffe9b8 };
+  return null;
+}
 export function paintVariantMul(id: string, variant: number): [number, number, number] {
   const list = PAINT_VARIANTS[id] ?? [[1, 1, 1]];
   return list[((variant % list.length) + list.length) % list.length];
@@ -793,8 +831,9 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
       meshCount.set(mat.uuid, (meshCount.get(mat.uuid) ?? 0) + 1);
   });
   const clones = new Map<string, THREE.MeshStandardMaterial>();
-  const treated = (src: THREE.Material, kind: Treatment) => {
-    const key = src.uuid + ':' + kind;
+  const treated = (src: THREE.Material, kind: Treatment, meshName = '') => {
+    const fix = kind === 'paint' ? paintFix(id, meshName) : null;
+    const key = src.uuid + ':' + kind + (fix ? ':fix' : '');
     let mat = clones.get(key);
     if (mat) return mat;
     const std = src as THREE.MeshStandardMaterial;
@@ -802,6 +841,11 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
       const phys = physicalFrom(std);
       phys.color.multiply(new THREE.Color(kind === 'bed' ? (spec.bedTint ?? spec.tint) : spec.tint));
       phys.color.multiply(new THREE.Color(vmul[0], vmul[1], vmul[2])); // B33 variant tint-multiply
+      if (fix?.mul) phys.color.multiply(new THREE.Color(...fix.mul)); // Drive72 lane04 sedan shell->door ochre
+      if (fix?.set !== undefined) { // Drive72 lane04 bike near-black palette
+        phys.map = null; phys.color.setHex(fix.set);
+        phys.color.multiply(new THREE.Color(vmul[0], vmul[1], vmul[2]));
+      }
       phys.metalness = spec.metalness;
       phys.roughness = kind === 'bed' ? Math.min(.68, spec.roughness + .18) : spec.roughness;
       phys.clearcoat = kind === 'bed' ? spec.clearcoat * .35 : spec.clearcoat;
@@ -903,7 +947,9 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
         // via userData.lamps; colour kept as the emissive colour.
         mat.metalness = .1;
         mat.roughness = .22;
-        mat.emissive.copy(mat.color);
+        const lc = lampColour(mat.name); // Drive72 lane04 grey-lens fix
+        if (lc) { mat.color.setHex(lc.color); mat.emissive.setHex(lc.emissive); }
+        else mat.emissive.copy(mat.color);
         mat.emissiveIntensity = /rear_lights/i.test(mat.name) ? .18 : 0;
       } else if (kind === 'lampLens') {
         mat.metalness = .1;
@@ -1035,11 +1081,11 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
     if (Array.isArray(mesh.material)) {
       mesh.material = mesh.material.map(mat => {
         const kind = (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial ? classify(mat) : null;
-        return kind ? treated(mat, kind) : mat;
+        return kind ? treated(mat, kind, mesh.name) : mat;
       });
     } else if ((mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
       const kind = classify(mesh.material);
-      if (kind) mesh.material = treated(mesh.material, kind);
+      if (kind) mesh.material = treated(mesh.material, kind, mesh.name);
     }
   });
   // Drive30 w02: modelled lamp prims merge into ONE draw. A pickup paid
@@ -3044,7 +3090,8 @@ export function personMesh(url: string, name = ''): Person {
       return t * t * (3 - 2 * t);
     };
     type Leg = { up: string; mid: string; foot: string;
-      target: THREE.Vector3; pole: THREE.Vector3; w: number };
+      target: THREE.Vector3; pole: THREE.Vector3; w: number;
+      lift: number };
     const legs: Leg[] = [];
     let pelvisDrop = 0;
     // exact skinned sole-low per side (see header)
@@ -3107,15 +3154,27 @@ export function personMesh(url: string, name = ''): Person {
       const corr = Math.max(-.04, Math.min(.04, -contactW * soleDist));
       const target = _gv.clone().addScaledVector(_gUp, corr);
       target.x = plant.targetX; target.z = plant.targetZ;
+      // Drive71 lane02: lifted adjustment step (heroFootplant
+      // gather arc). Sole is measured from the pure clip pose
+      // each frame, so raising the IK target cannot feed back
+      // into the latch bands. Arbitrated below so both feet
+      // never lift at once (a hop): the smaller step keeps its
+      // XZ gather but stays grounded.
+      if (plant.lift > 0) target.addScaledVector(_gUp, plant.lift);
       const knee = bones[pre + 'Leg']!.getWorldPosition(new THREE.Vector3());
       const reachLen = hip.distanceTo(knee) + knee.distanceTo(_gv);
       pelvisDrop = Math.max(pelvisDrop,
         Math.min(.012, hip.distanceTo(target) - reachLen + .003));
       legs.push({ up: pre + 'UpLeg', mid: pre + 'Leg', foot: pre + 'Foot',
-        target,
+        target, lift: plant.lift,
         pole: knee.addScaledVector(_gFwd, .25), w: 1 });
     }
     if (!legs.length) return;
+    if (legs.length === 2 && legs[0].lift > .004 && legs[1].lift > .004) {
+      const small = legs[0].lift < legs[1].lift ? legs[0] : legs[1];
+      small.target.addScaledVector(_gUp, -small.lift);
+      small.lift = 0;
+    }
     for (const name of ['Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot',
         'RightUpLeg', 'RightLeg', 'RightFoot']) {
       const b = bones[name]; if (!b) continue;

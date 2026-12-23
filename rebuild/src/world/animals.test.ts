@@ -11,8 +11,10 @@ import { Animals, grassBundleGeometry, GRASS_CARRIERS,
   BOVINE_HEAD_COUNTER, SMALL_STOCK_HEAD_COUNTER, smallStockBodyRoll, bovineBodyRoll,
   gaitBob, gaitAmpStep, gaitRateScale, herdSeparation,
   herdShare, separationCapSpeed, gripTurnCap, hornFleeDir, TURN_GRIP,
-  smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing }
+  smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing,
+  ANIMAL_HOMES }
   from './animals.ts';
+import { insideHaveli, insideDakghar } from './dakghar.ts';
 import { ColliderRegistry, circleContact } from './colliders.ts';
 import { capsuleContact } from './horseRide.ts';
 import { themeGradeHex } from './theme.ts';
@@ -251,6 +253,42 @@ ok('release resumes wander', c.release('buffalo-0') &&
       .every(o => isFinite(o.x) && isFinite(o.z)));
   if (fails) process.exit(1);
   console.log('animals Drive32 tests PASS');
+}
+
+// --- Drive74: no animal inside the haveli (Drive73 tester frame 01:
+// cow in the room, hero teleport (-2,37) pushed out to (-2,34.1)) ---
+{
+  // Every SPEC home incl. spares beyond n: cow [-8,39.5]/[-6,37]
+  // and goat spare [2,36] were inside the hall (inner faces
+  // x[-9.65,5.65] z[34.85,41.15]).
+  const badHomes = Object.entries(ANIMAL_HOMES).flatMap(([sp, hs]) =>
+    hs.filter(([x, z]) => insideHaveli(x, z) || insideDakghar(x, z))
+      .map(([x, z]) => `${sp}@${x},${z}`));
+  ok('Drive74 every animal home outside haveli+dakghar',
+    badHomes.length === 0, badHomes.join(' '));
+  const h = new Animals({ seed: 74001 });
+  ok('Drive74 no animal spawns inside haveli',
+    h.snapshot().every(o => !insideHaveli(o.x, o.z)),
+    h.snapshot().filter(o => insideHaveli(o.x, o.z))
+      .map(o => `${o.id}@${o.x.toFixed(1)},${o.z.toFixed(1)}`).join(' '));
+  // Hero stands at the tester teleport point inside the hall for
+  // 60s: dogs trot to the darwaza and wait, stock grazes west,
+  // nobody crosses the threshold (was: cow-0/1 already inside).
+  run(h, 60, { x: -2, z: 37, speed: 0, onFoot: true });
+  ok('Drive74 no animal enters haveli after hero (60s inside)',
+    h.snapshot().every(o => !insideHaveli(o.x, o.z)),
+    h.snapshot().filter(o => insideHaveli(o.x, o.z))
+      .map(o => `${o.id}@${o.x.toFixed(1)},${o.z.toFixed(1)}`).join(' '));
+  // Stock capsule + hero r.35 must clear the teleport point, or
+  // heroFinalResolve shoves the hero into the back wall again.
+  const stockNear = h.colliders().filter(c => c.r >= .9
+    && Math.hypot(c.x + 2, c.z - 37) < c.capHalf + c.capR + .35);
+  ok('Drive74 no stock capsule reaches hero point (-2,37)',
+    stockNear.length === 0, stockNear.map(c => c.id).join(' '));
+  ok('Drive74 animals finite after haveli threshold stops',
+    h.snapshot().every(o => isFinite(o.x) && isFinite(o.z)));
+  if (fails) process.exit(1);
+  console.log('animals Drive74 haveli tests PASS');
 }
 
 // --- Drive32 w16: hit / dodge / scold (cow/horse/goat/dog) ---
