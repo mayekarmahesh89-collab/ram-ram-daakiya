@@ -56,12 +56,13 @@ export function defaultSettings(reducedMotionDefault = false): Settings {
 const clamp = (v: unknown, lo: number, hi: number, dflt: number) =>
   typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt;
 const RESERVED = new Set(['Escape', 'Enter', 'NumpadEnter', 'Tab', 'KeyQ',
-  'KeyV', 'KeyG', 'KeyL', 'KeyJ', 'KeyR', 'ArrowUp', 'ArrowDown',
+  'KeyV', 'KeyG', 'KeyL', 'KeyJ', 'KeyR', 'KeyB', 'KeyC', // Drive63 lane01: B darwaza / C jhuko+camera-back are fixed verbs, not actions — remap must not steal them
+  'ArrowUp', 'ArrowDown',
   'ArrowLeft', 'ArrowRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4',
-  'Digit5', 'Digit6']); // + J diary / R tow fixed verbs (Drive28)
+  'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9']); // + J diary / R tow (Drive28/59)
 export function isBindable(code: unknown): code is string {
   return typeof code === 'string' && !RESERVED.has(code) &&
-    /^(Key[A-Z]|Space|ShiftLeft|ShiftRight|Digit[07-9]|Semicolon|Quote|Comma|Period|Slash|BracketLeft|BracketRight|Backslash|Minus|Equal|Backquote)$/.test(code);
+    /^(Key[A-Z]|Space|ShiftLeft|ShiftRight|Digit0|Semicolon|Quote|Comma|Period|Slash|BracketLeft|BracketRight|Backslash|Minus|Equal|Backquote)$/.test(code);
 }
 /** Any of the three legacy shapes (or junk) -> unified Settings.
  *  Never throws; no wipe: every recognised field survives. */

@@ -256,7 +256,7 @@ if (ramCycle < 2) throw new Error('Ramesh on the staged cycle: ' + ramCycle);
       "talk: bindingLabel(settings, 'talk')",
       "const enterLbl = () => COARSE ? 'E' : bindingLabel(settings, 'enter')",
       "const exitLbl = () => COARSE ? 'F' : bindingLabel(settings, 'exit')",
-      "tap + enterLbl() + ' — '", "tap + exitLbl() + ' — utar",
+      "enterPrompt(enterLbl()", "tap + exitLbl() + ' — utar", // Drive59 w03 prompt=E via fleet.enterPrompt
       "'💬 ' + bindingLabel(settings, 'talk') + ' — '",
       "bindingLabel(settings, 'mute')"])
     if (!main.includes(need)) throw new Error('w13 main missing: ' + need);

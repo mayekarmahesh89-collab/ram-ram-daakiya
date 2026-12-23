@@ -47,15 +47,25 @@ ok(r.swappedWith === 'back' && r.settings.keys.forward === 'KeyS'
   && r.settings.keys.back === 'KeyW', 'swap on conflict');
 ok(remapKey(d, 'forward', 'KeyJ') === null && remapKey(d, 'forward', 'Digit3') === null
   && !isBindable('Escape') && isBindable('KeyP'), 'reserved refused');
+// Drive63 lane01 (lane03 P1-6): B darwaza / C jhuko+camera-back are
+// fixed verbs — binding any action onto them used to kill them silently.
+ok(!isBindable('KeyB') && !isBindable('KeyC')
+  && remapKey(d, 'forward', 'KeyB') === null
+  && remapKey(d, 'horn', 'KeyC') === null, 'B/C reserved refused');
+const legacyBC = normalizeSettings({ keys: { forward: 'KeyB', horn: 'KeyC' } });
+ok(legacyBC.keys.forward === 'KeyW' && legacyBC.keys.horn === 'KeyH'
+  && canonicalCode(legacyBC, 'KeyB') === 'KeyB'
+  && canonicalCode(legacyBC, 'KeyC') === 'KeyC',
+  'legacy B/C bindings stripped to defaults, B/C pass through');
 // canonical: bound, dead default, ShiftRight alias lifecycle, passthrough
 const remapped = remapKey(d, 'forward', 'KeyI')!.settings;
 ok(canonicalCode(remapped, 'KeyI') === 'KeyW', 'bound -> canonical');
 ok(canonicalCode(remapped, 'KeyW') === null, 'moved-away W dead');
 ok(canonicalCode(d, 'ShiftRight') === 'ShiftLeft', 'both Shifts default');
-const noShift = remapKey(d, 'strongBrake', 'KeyB')!.settings;
+const noShift = remapKey(d, 'strongBrake', 'KeyP')!.settings; // Drive63: KeyB reserved now
 ok(canonicalCode(noShift, 'ShiftRight') === null
   && canonicalCode(noShift, 'ShiftLeft') === null
-  && canonicalCode(noShift, 'KeyB') === 'ShiftLeft', 'Shift alias dies with binding');
+  && canonicalCode(noShift, 'KeyP') === 'ShiftLeft', 'Shift alias dies with binding');
 ok(canonicalCode(d, 'Digit3') === 'Digit3' && canonicalCode(d, 'ArrowUp') === 'ArrowUp',
   'reserved/arrows pass through');
 // metrics / palette / motion

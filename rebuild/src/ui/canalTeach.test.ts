@@ -53,7 +53,7 @@ const settle = (t: CanalTeach, c: any, s = 2) => {
   console.log('turn line:', line);
   assert.match(line!, /3-point/);
   assert.match(line!, /W\+A aage, phir S\+D peeche/);
-  assert.match(line!, /seedha kinara nahi chadhegi/);
+  assert.match(line!, /bahut der mein chadh sakti hai, tedha mod jaldi hai/);
   assert.ok(!/halki race/.test(line!), 'legs are full-throttle keys, no halki race');
   // Mirror: nose already swung the other way -> W+D / S+A.
   const line2 = settle(t, CTX({ heading: -.6 }));
@@ -85,13 +85,11 @@ const settle = (t: CanalTeach, c: any, s = 2) => {
   assert.equal(out, null, 'dry + mud-free retires the lesson');
 }
 
-// Drive44 w18 per-vehicle wording (w06 escape matrix, gate0
-// pins): pickup/tractor straight full-throttle climbs out from
-// a canal-centre stop (~17 s / ~13 s), truck straight stays
-// stuck. So pickup/tractor hear straight-first, hedged, with
-// the 3-point fallback in the same line — never the false law
-// "seedha kinara nahi chadhegi"; truck keeps seedha-nahi +
-// 3-point first; unknown id conservatively keeps seedha-nahi.
+// Per-vehicle wording (gate0 escape matrix): pickup/tractor
+// straight climbs ~6-9 s attempt; Drive58 w06 truck straight
+// climbs only after ~18 s sustained full race. Pickup/tractor
+// hear straight-first hedged; truck/unknown hear diagonal-
+// first with slow straight named — never "nahi chadhegi".
 {
   for (const id of ['pickup', 'tractor']) {
     const t = new CanalTeach();
@@ -119,22 +117,22 @@ const settle = (t: CanalTeach, c: any, s = 2) => {
   const tc = new CanalTeach();
   assert.match(settle(tc, CTX({ id: 'tractor', coarse: true }))!,
     /▲ full race dabaye rakho/);
-  // Truck: seedha-nahi + 3-point first, no straight-first try,
-  // exit stage keeps the seedha prohibition.
+  // Truck: Drive63 lane12 low-range torque, centre-straight
+  // 6.28s measured — straight-first like pickup/tractor.
   const tt = new CanalTeach();
   const truck = settle(tt, CTX({ id: 'truck' }));
   console.log('truck turn line:', truck);
-  assert.match(truck!, /seedha kinara nahi chadhegi/);
+  assert.match(truck!, /pehle seedha kinara try karo: W full race dabaye rakho/);
+  assert.ok(!/nahi chadhegi/.test(truck!), 'truck straight possible');
   assert.match(truck!, /3-point mod karo/);
   assert.match(truck!, /W\+A aage, phir S\+D peeche/);
-  assert.ok(!/pehle seedha kinara try karo/.test(truck!),
-    'truck must not be taught straight-first');
   const truckExit = settle(tt, CTX({ id: 'truck', heading: 1.3,
     depthM: .3, speedKmh: 4 }), .1);
-  assert.match(truckExit!, /seedha mat modo/);
-  // Unknown/no id: conservative seedha-nahi (legacy ctx shape).
+  assert.ok(!/seedha ghumaya toh phir der lagegi/.test(truckExit!),
+    'truck exit drops seedha prohibition');
+  // Unknown/no id: diagonal-first slow-straight (legacy shape).
   const tu = new CanalTeach();
-  assert.match(settle(tu, CTX())!, /seedha kinara nahi chadhegi/);
+  assert.match(settle(tu, CTX())!, /bahut der mein chadh sakti hai/);
 }
 
 // No false promises / no nagging.

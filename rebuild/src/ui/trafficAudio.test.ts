@@ -48,8 +48,12 @@ ok('rpm monotonic in road speed, reverse knock uses |speed|',
   && trafficRpm('pickup', -10) === trafficRpm('pickup', 10));
 ok('rpm capped under redline however hard knocked',
   trafficRpm('auto', 42) <= 950 + 0.75 * (4600 - 950));
+// Drive61 wD anchor change: tractor firing 2 -> 1.5 (3-cyl diesel)
+// and auto 1 -> 0.5 (single 4-stroke) in the shared exhaust table,
+// so cruise fundamentals drop (tractor ~43 -> ~33 Hz, auto ~46 ->
+// ~23 Hz; harmonics/putter carry the pitch). Bands moved with them.
 for (const [kind, cruise, lo, hi] of [
-  ['auto', 7, 40, 55], ['scooter', 9, 65, 95], ['tractor', 5.5, 38, 55],
+  ['auto', 7, 18, 30], ['scooter', 9, 65, 95], ['tractor', 5.5, 27, 40],
   ['pickup', 10, 55, 80], ['truck', 8, 60, 90],
 ] as const) {
   const plan = trafficVoicePlan(

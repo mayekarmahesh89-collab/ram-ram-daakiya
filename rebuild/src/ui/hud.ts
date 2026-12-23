@@ -12,9 +12,18 @@
 //  - driving HUD <= 3 lines: top / objective / gauges. Gear+rpm
 //    fold into the top line; hint + msg are transient overlays the
 //    caller appends (hint fades, msg expires) — not counted lines.
+// Drive70 lane16 stale-label guard: THE single source for the HUD
+// build label. Integrator bumps this one line per drive; main.ts
+// must pass BUILD_LABEL, never a literal (hud.test.ts enforces:
+// a literal buried in main.ts is how a stale drive ships).
+export const BUILD_LABEL = 'Drive70+walkfix';
+
 export interface HudState {
   onFoot: boolean; vehicleId: string; kmh: number;
   gear: number | string; rpm: number; rpmFrac: number; showGear: boolean;
+  shifting?: boolean; // Drive68 lane08: gear digit/rpm flash mid-shift
+  maxKmh?: number; // Drive69 lane09: per-gaadi top for speed bar
+  limiter?: boolean; // Drive69 lane09: rev-limiter cut live
   arrowDeg: number; carrying: boolean; urgent: boolean;
   parcelKind: '' | 'fragile' | 'heavy';
   targetName: string; targetIsDoor: boolean; distM: number;
@@ -29,6 +38,9 @@ export interface HudState {
   loadError: string; debugLine: string; // '' = omit
   buildLabel?: string; // caller-owned version proof; ''/absent = omit
   colourblindSafe?: boolean; // w82 colourblind HUD palette
+  crouch01?: number; // Drive68 lane12: persistent jhuke chip (was toast-only)
+  air01?: number; // Drive68 lane12: airborne chip (jump state readable)
+  camLabel?: string; // Drive68 lane12: live camera view, ''/absent = omit
 
 }
 
@@ -73,15 +85,40 @@ export function hudHtml(s: HudState): string {
       + 'Deliver: ' + esc(s.targetName)
       + (s.targetIsDoor ? ' (darwaza)' : ' se baat karo') + timer
     : 'Parcel uthao — Dakghar';
+  // Drive69 lane09 shift light: rpm bar alone read the same at
+  // 60% and at the limiter. >=.92 frac (or a live limiter cut)
+  // turns the gear cluster red — the upshift/limiter cue a real
+  // cluster gives, synced to the sim bounce via s.limiter.
+  const redline = clamp(s.rpmFrac, 0, 1) >= .92 || !!s.limiter;
   const gear = s.showGear
-    ? `<span class="hud-gear">${esc(String(s.gear))}<span class="hud-rpm">` +
+    ? `<span class="hud-gear${s.shifting ? ' hud-gear-shift' : ''}${redline ? ' hud-redline' : ''}">${esc(String(s.gear))}<span class="hud-rpm">` +
       `<i style="width:${(clamp(s.rpmFrac, 0, 1) * 100).toFixed(0)}%"></i></span>` +
       `<small>${Math.max(0, Math.round(fin(s.rpm)))} rpm</small></span>`
     : '';
+  // Drive69 lane09 speed bar: the number alone was the same
+  // visual weight at 8 and 160 km/h (80 vs 800 complaint).
+  // Bar fills toward THIS gaadi's top (maxKmh from SPECS via
+  // main; 180 fallback = pickup highway scale), hot past 80%
+  // of top so a tractor at 30/34 reads flat-out, not slow.
+  const speedMax = fin(s.maxKmh ?? 180) > 10 ? fin(s.maxKmh ?? 180) : 180;
+  const speedFrac = clamp(Math.max(0, fin(s.kmh)) / speedMax, 0, 1);
+  const speedBar = s.onFoot ? ''
+    : `<span class="hud-speedbar${speedFrac >= .8 ? ' hud-speed-hot' : ''}"><i style="width:${(speedFrac * 100).toFixed(0)}%"></i></span>`;
   const label = s.buildLabel ? ' · ' + esc(s.buildLabel) : '';
-  return `<div class="hud-top"><span class="hud-mode">${s.onFoot ? 'On foot' : esc(s.vehicleId)}${label}</span>` +
+  // Drive68 lane12: state chips in the mode line. Crouch was a
+  // one-shot toast ('Jhuk gaye') with no persistent cue and an
+  // unexplained 0.95 m/s cap minutes later (Drive67 lane13 §5);
+  // airborne had no cue at all; the live camera view was a fading
+  // toast. Air outranks crouch (a jump stands you up, amount is
+  // still decaying). Chips are short: hud-top wraps on mobile.
+  const cam = s.camLabel ? ' · cam ' + esc(s.camLabel) : '';
+  const chip = (s.onFoot
+    ? clamp(s.air01 ?? 0, 0, 1) > .5 ? ' · hawa mein'
+      : clamp(s.crouch01 ?? 0, 0, 1) > .5 ? ' · jhuke hue · C khade' : ''
+    : '') + cam;
+  return `<div class="hud-top"><span class="hud-mode">${s.onFoot ? 'On foot' : esc(s.vehicleId)}${chip}${label}</span>` +
     gear +
-    `<span class="hud-speed">${Math.max(0, fin(s.kmh)).toFixed(0)}<small> km/h</small></span></div>` +
+    `<span class="hud-speed">${Math.max(0, fin(s.kmh)).toFixed(0)}<small> km/h</small>${speedBar}</span></div>` +
     `<div class="hud-obj"><span class="hud-arrow" style="transform:rotate(${fin(s.arrowDeg).toFixed(0)}deg)">↑</span>` +
     `<span>${objective} · ${Math.max(0, Math.round(fin(s.distM)))}m</span>` +
     `<span class="hud-meta">₹${Math.max(0, Math.round(fin(s.rupees)))}${s.rank ? ' · ' + esc(s.rank) : ''}` +

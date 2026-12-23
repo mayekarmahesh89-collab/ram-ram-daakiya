@@ -31,9 +31,10 @@
 // scooter 9, tractor 5.5, pickup 10 m/s) and SPECS idle/redline —
 // idle putter when braked to a stop for the hero, cruise pitch at
 // cruise, capped well under redline (traffic is never flooring it).
-// Firing/wave/harmonic/putter/filter anchors mirror audio.ts
-// PROFILES (the player's own voice) scaled for distance; idle/
-// redline come from SPECS so they cannot drift (Drive24 w17 rule).
+// Firing/wave/harmonic/putter/filter anchors come from the shared
+// exhaustProfiles table (Drive61 wD; were hand-mirrored copies of
+// audio.ts PROFILES); idle/redline come from SPECS so they cannot
+// drift (Drive24 w17 rule).
 // Drive32 w51 (w39 flag 1): idle fundamentals (19.5-36 Hz) sit
 // below laptop-speaker rolloff with most idle energy <60 Hz, so
 // the voice also mirrors the player harm[1] 3rd-harmonic tap +
@@ -41,6 +42,7 @@
 // to no tap + 6 Hz at cruise) so the w39-balanced pass-by level
 // is unchanged. Replica proof in hidden_files/drive32/w51/.
 import { SPECS, type VehicleId } from '../sim/vehicles.ts';
+import { EXHAUST_PROFILES, exhaustVoicePlan } from './exhaustProfiles.ts';
 import { spatialize, type Listener } from './soundscape.ts';
 
 export const TRAFFIC_VOICE_COUNT = 4; // = main TRAFFIC_MAX
@@ -61,39 +63,28 @@ export interface TrafficSource {
 }
 
 interface TrafficProfile {
-  firing: number; wave: OscillatorType; harm: number;
-  harm3: number; // player PROFILES harm[1] (w51 idle tap)
-  putter: number;
   peak: number; // pre-master gain at d=0, cruise effort, exposure 1
   knee: number; // spatialize distance knee, m
   cruiseRef: number; // m/s traffic cruise (main spawn table)
   rpmFracCruise: number; // rpmFrac at cruiseRef
-  filterIdle: number; filterMax: number;
 }
 
 // Peak law: louder than placed ambience (<=0.12, soundscape) because
 // a gaadi passing 4 m from the hero IS the loudest thing in the
 // village, quieter than the player's own engine at load (~0.45).
 // Diesel tractor/truck carry furthest (knee), scooter least.
+// Identity (firing/wave/harm/putter/lope/filter/exhaust band) is
+// NOT duplicated here any more: EXHAUST_PROFILES owns it (wD).
 const TRAFFIC_PROFILES: Record<VehicleId, TrafficProfile> = {
-  pickup: { firing: 2, wave: 'sawtooth', harm: 0.45, harm3: 0.22, putter: 0.08,
-    peak: 0.30, knee: 14, cruiseRef: 10, rpmFracCruise: 0.28,
-    filterIdle: 500, filterMax: 2600 },
-  cycle: { firing: 1, wave: 'sine', harm: 0, harm3: 0, putter: 0,
-    peak: 0, knee: 8, cruiseRef: 5, rpmFracCruise: 0,
-    filterIdle: 400, filterMax: 400 }, // no engine; traffic never cycles
-  tractor: { firing: 2, wave: 'sawtooth', harm: 0.7, harm3: 0.45, putter: 0.55,
-    peak: 0.34, knee: 16, cruiseRef: 5.5, rpmFracCruise: 0.42,
-    filterIdle: 260, filterMax: 750 },
-  scooter: { firing: 1, wave: 'square', harm: 0.25, harm3: 0.4, putter: 0.22,
-    peak: 0.22, knee: 11, cruiseRef: 9, rpmFracCruise: 0.55,
-    filterIdle: 700, filterMax: 3400 },
-  auto: { firing: 1, wave: 'sawtooth', harm: 0.55, harm3: 0.35, putter: 0.5,
-    peak: 0.28, knee: 13, cruiseRef: 7, rpmFracCruise: 0.5,
-    filterIdle: 450, filterMax: 1800 },
-  truck: { firing: 3, wave: 'sawtooth', harm: 0.65, harm3: 0.4, putter: 0.18,
-    peak: 0.36, knee: 17, cruiseRef: 8, rpmFracCruise: 0.45,
-    filterIdle: 240, filterMax: 950 },
+  pickup: { peak: 0.30, knee: 14, cruiseRef: 10, rpmFracCruise: 0.28 },
+  cycle: { peak: 0, knee: 8, cruiseRef: 5, rpmFracCruise: 0 },
+  tractor: { peak: 0.34, knee: 16, cruiseRef: 5.5, rpmFracCruise: 0.42 },
+  scooter: { peak: 0.22, knee: 11, cruiseRef: 9, rpmFracCruise: 0.55 },
+  auto: { peak: 0.28, knee: 13, cruiseRef: 7, rpmFracCruise: 0.5 },
+  truck: { peak: 0.36, knee: 17, cruiseRef: 8, rpmFracCruise: 0.45 },
+  sedan: { peak: 0.28, knee: 14, cruiseRef: 10, rpmFracCruise: 0.30 },
+  lorry: { peak: 0.34, knee: 16, cruiseRef: 7, rpmFracCruise: 0.48 },
+  bike: { peak: 0.24, knee: 11, cruiseRef: 9, rpmFracCruise: 0.45 },
 };
 
 const clamp = (x: number, lo: number, hi: number): number =>
@@ -132,6 +123,7 @@ export interface TrafficVoicePlan {
   rpm: number; fundamental: number; harmHz: number;
   harm3Hz: number; harm3Gain: number; highpassHz: number;
   putterHz: number; putterDepth: number;
+  lopeHz: number; lopeDepth: number; // Drive61 wD uneven thump
   filterHz: number; noiseGain: number; noiseHz: number;
 }
 
@@ -155,12 +147,16 @@ export function trafficVoicePlan(
   const gain = sp.gain * effort * clamp01(exposure);
   const doppler = dopplerRatio(listener, lvx, lvz, src.x, src.z, src.vx, src.vz);
   const rpm = trafficRpm(src.kind, src.roadSpeed);
-  const fundamental = Math.max(16, (rpm / 60) * p.firing) * doppler;
+  const ep = EXHAUST_PROFILES[src.kind];
+  const fundamental = Math.max(16, (rpm / 60) * ep.firing) * doppler;
   const spec = SPECS[src.kind];
   const rpmFrac = spec.redline > spec.idleRpm
     ? (rpm - spec.idleRpm) / (spec.redline - spec.idleRpm) : 0;
-  const baseFilter = p.filterIdle
-    + (p.filterMax - p.filterIdle) * clamp01(rpmFrac * 0.7 + load * 0.45);
+  // Shared identity plan: same filter/putter/lope/exhaust band the
+  // player voice renders for this kind (wD).
+  const xplan = exhaustVoicePlan(src.kind, { rpmFrac, load,
+    accel: isFinite(accel) ? accel : 0 }); // Drive68 lane13 pull
+  const baseFilter = xplan.filterHz;
   // Air absorption: highs die with distance (hornBack law, gentler),
   // so approach brightens and departure muffles even at equal gain.
   const airCap = clamp(3800 - sp.dist * 38, 650, 3800);
@@ -176,16 +172,23 @@ export function trafficVoicePlan(
     gain, pan: sp.pan, dist: sp.dist, doppler, rpm,
     fundamental, harmHz: fundamental * 2,
     harm3Hz: fundamental * 3,
-    harm3Gain: p.harm3 * idleWeight,
+    harm3Gain: ep.harm[1] * idleWeight,
     highpassHz: 6 + 29 * idleWeight,
     // Putter AM rate doppler-shifts with the carrier (it is part of
     // the emitted waveform), depth mirrors the player voice.
-    putterHz: Math.max(4, (rpm / 60) * p.firing) * doppler,
-    putterDepth: p.putter * 0.5,
+    putterHz: Math.max(4, (rpm / 60) * ep.firing) * doppler,
+    // Full plan depth (was halved): a passing tractor/auto now
+    // chugs like the player's own, easing with rpm in the plan.
+    putterDepth: xplan.putterDepth,
+    lopeHz: Math.max(2, (rpm / 60) * ep.firing) * doppler / 2,
+    lopeDepth: xplan.lopeDepth,
     filterHz: Math.min(baseFilter, airCap),
     // Tyre/exhaust whoosh inside the voice gain: the pass-by body.
     noiseGain: 0.55 * Math.pow(speedFrac, 1.2),
-    noiseHz: clamp(650 + speed * 55, 650, 1800) * doppler,
+    // Exhaust band per kind (nasal auto high, diesel low), opening
+    // with speed; was one 650+55*speed law for every gaadi (wD).
+    noiseHz: clamp(xplan.exhaustHz * (1.1 + 0.7 * speedFrac),
+      240, 2200) * doppler,
   };
 }
 
@@ -197,6 +200,7 @@ interface Voice {
   filter: BiquadFilterNode; highpass: BiquadFilterNode;
   putterGain: GainNode;
   putterLfo: OscillatorNode; putterDepth: GainNode;
+  lopeLfo: OscillatorNode; lopeDepth: GainNode; // Drive61 wD
   noiseGain: GainNode; noiseFilter: BiquadFilterNode;
   gain: GainNode; pan: StereoPannerNode;
 }
@@ -229,6 +233,9 @@ export class TrafficEngineVoices {
       const putterLfo = ctx.createOscillator(); putterLfo.type = 'sine';
       const putterDepth = ctx.createGain(); putterDepth.gain.value = 0;
       putterLfo.connect(putterDepth).connect(putterGain.gain);
+      const lopeLfo = ctx.createOscillator(); lopeLfo.type = 'sine';
+      const lopeDepth = ctx.createGain(); lopeDepth.gain.value = 0;
+      lopeLfo.connect(lopeDepth).connect(putterGain.gain);
       const noiseSrc = ctx.createBufferSource();
       noiseSrc.buffer = noiseBuf; noiseSrc.loop = true;
       const noiseFilter = ctx.createBiquadFilter();
@@ -243,14 +250,15 @@ export class TrafficEngineVoices {
       filter.connect(putterGain).connect(highpass).connect(gain);
       noiseSrc.connect(noiseFilter).connect(noiseGain).connect(gain);
       gain.connect(pan).connect(dest);
-      osc.start(); harmOsc.start(); harm3Osc.start(); putterLfo.start();
+      osc.start(); harmOsc.start(); harm3Osc.start(); putterLfo.start(); lopeLfo.start();
       // Random loop offset per voice (Drive24 w17 decorrelation).
       noiseSrc.start(0, Math.random() * 2);
       this.voices.push({
         key: null, kind: null, lastRoadSpeed: 0, accelSm: 0, lastGain: 0,
         osc, harmOsc, harmGain, harm3Osc, harm3Gain,
         filter, highpass, putterGain, putterLfo,
-        putterDepth, noiseGain, noiseFilter, gain, pan,
+        putterDepth, lopeLfo, lopeDepth,
+        noiseGain, noiseFilter, gain, pan,
       });
     }
   }
@@ -295,9 +303,9 @@ export class TrafficEngineVoices {
       const t = v.osc.context.currentTime;
       if (v.kind !== s.kind) {
         v.kind = s.kind;
-        const wave = TRAFFIC_PROFILES[s.kind].wave;
+        const wave = EXHAUST_PROFILES[s.kind].wave;
         v.osc.type = wave; v.harmOsc.type = wave; v.harm3Osc.type = wave;
-        v.harmGain.gain.setTargetAtTime(TRAFFIC_PROFILES[s.kind].harm, t, 0.05);
+        v.harmGain.gain.setTargetAtTime(EXHAUST_PROFILES[s.kind].harm[0], t, 0.05);
       }
       const audible = plan.gain >= TRAFFIC_AUDIBLE_GAIN;
       v.lastGain = audible ? plan.gain : 0;
@@ -314,7 +322,10 @@ export class TrafficEngineVoices {
       v.highpass.frequency.setTargetAtTime(plan.highpassHz, t, 0.06);
       v.putterLfo.frequency.setTargetAtTime(plan.putterHz, t, 0.045);
       v.putterDepth.gain.setTargetAtTime(plan.putterDepth, t, 0.06);
-      v.putterGain.gain.setTargetAtTime(1 - plan.putterDepth, t, 0.06);
+      v.lopeLfo.frequency.setTargetAtTime(plan.lopeHz, t, 0.045);
+      v.lopeDepth.gain.setTargetAtTime(plan.lopeDepth, t, 0.06);
+      v.putterGain.gain.setTargetAtTime(
+        1 - plan.putterDepth - plan.lopeDepth, t, 0.06);
       v.filter.frequency.setTargetAtTime(plan.filterHz, t, 0.06);
       v.noiseGain.gain.setTargetAtTime(plan.noiseGain, t, 0.06);
       v.noiseFilter.frequency.setTargetAtTime(plan.noiseHz, t, 0.045);

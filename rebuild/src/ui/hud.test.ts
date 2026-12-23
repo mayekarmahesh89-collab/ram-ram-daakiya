@@ -2,7 +2,7 @@
 // Run: node --experimental-strip-types src/ui/hud.test.ts
 // @ts-ignore node builtin in test
 import { readFileSync } from 'node:fs';
-import { hudHtml, type HudState } from './hud.ts';
+import { hudHtml, BUILD_LABEL, type HudState } from './hud.ts';
 
 let n = 0;
 const ok = (c: boolean, label: string, extra = '') => {
@@ -16,10 +16,10 @@ const base: HudState = {
   rupees: 120, izzat: 10, shor: 5, rank: '', streak: 0,
   brakeFade: 0, hint: 'W chalao', hintOpacity: .9, showHint: true,
   msg: '', msgOpacity: 1, loadError: '', debugLine: '',
-  buildLabel: 'Drive57+walkfix',
+  buildLabel: BUILD_LABEL,
 };
 const h = hudHtml(base);
-ok(h.includes('Drive57+walkfix'), 'caller build label');
+ok(h.includes(BUILD_LABEL), 'caller build label');
 ok(!hudHtml({ ...base, buildLabel: undefined }).includes('Drive'),
   'no hardcoded stale drive label');
 ok(h.includes('Deliver: Amro se baat karo · 42m'), 'objective', h);
@@ -353,3 +353,45 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
     ok(W - 16 >= .94 * W, `zero-inset cap never binds @${W}`);
 }
 console.log(`hud.test: PASS (${n} checks)`);
+
+// Drive68 lane12: crouch/air/cam chips (Drive67 lane13 §5 fix).
+{
+  const foot = { ...base, onFoot: true };
+  ok(hudHtml({ ...foot, crouch01: 1 }).includes('jhuke hue · C khade'),
+    'crouch chip persistent with stand verb');
+  ok(!hudHtml({ ...foot, crouch01: .4 }).includes('jhuke'),
+    'no crouch chip below half amount');
+  ok(!hudHtml(foot).includes('jhuke'), 'no crouch chip standing');
+  ok(hudHtml({ ...foot, air01: 1, crouch01: 1 }).includes('hawa mein')
+    && !hudHtml({ ...foot, air01: 1, crouch01: 1 }).includes('jhuke'),
+    'air chip outranks decaying crouch');
+  ok(hudHtml({ ...base, camLabel: 'driver seat' })
+    .includes('cam driver seat'), 'driving cam chip');
+  ok(hudHtml({ ...foot, camLabel: 'paas' }).includes('cam paas')
+    && hudHtml({ ...foot, crouch01: 1, camLabel: 'paas' })
+      .includes('jhuke hue'), 'foot cam chip composes with crouch');
+  ok(!hudHtml(base).includes('cam '), 'no cam chip when label absent');
+  ok(!hudHtml({ ...base, camLabel: '<b>x</b>' }).includes('<b>x</b>'),
+    'cam label escaped');
+  ok(!/NaN/.test(hudHtml({ ...foot, crouch01: NaN, air01: NaN })),
+    'chip amounts finite-clamped');
+  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  ok(main.includes('crouch01: onFoot') && main.includes('air01: onFoot')
+    && main.includes('camLabel: onFoot'), 'main feeds chips live state');
+}
+console.log(`hud.test lane12 chips: PASS`);
+
+// Drive70 lane16 stale-label guard: BUILD_LABEL in hud.ts is the
+// only DriveNN label literal in shipped src; main.ts passes the
+// const. A second literal = a label that can go stale silently.
+{
+  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  const hud = readFileSync(new URL('./hud.ts', import.meta.url), 'utf8');
+  ok(main.includes('buildLabel: BUILD_LABEL'), 'main passes BUILD_LABEL');
+  ok(!/['"`]Drive\d/.test(main), 'no DriveNN literal in main.ts');
+  const lits = hud.match(/['"`]Drive\d+\+walkfix['"`]/g) ?? [];
+  ok(lits.length === 1 && hud.includes(`BUILD_LABEL = ${lits[0]}`),
+    'single BUILD_LABEL literal in hud.ts', `${lits.length}`);
+  ok(/^Drive\d+\+walkfix$/.test(BUILD_LABEL), 'label shape', BUILD_LABEL);
+}
+console.log(`hud.test: ${n} PASS`);

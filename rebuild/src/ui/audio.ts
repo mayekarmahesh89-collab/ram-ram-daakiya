@@ -1,4 +1,6 @@
 import { TrafficEngineVoices, type TrafficSource } from './trafficAudio.ts'; // Drive32 w28
+import { EXHAUST_PROFILES, exhaustVoicePlan } from './exhaustProfiles.ts'; // Drive61 wD
+import { TyreScratchVoice, type TyreScratchParams } from './tyreScratch.ts'; // Drive61 wC
 // Procedural WebAudio engine/vehicle sound. No assets, no AudioContext
 // until resume() is called from a user gesture (autoplay policy + Ratin
 // should never get blasted on page load). Master gain is deliberately
@@ -21,69 +23,26 @@ import { footstepSpec, varyStep, animalStepSpec, distanceLowpassHz,
   voicePitchMul, AUDIBLE_FLOOR, newStepBudget, stepBudgetTry,
   type StepBudget } from './stepAudio.ts'; // Drive37 X09; Drive43 voicePitchMul wired; Drive49 w09 budget
 
+// Drive61 wD: engine/exhaust identity lives in exhaustProfiles.ts
+// (shared with trafficAudio so player/NPC voices cannot drift);
+// only the horn stays local to the player voice.
 interface Profile {
-  // Drive24 W17: idle/redline derived from sim SPECS (were duplicated
-  // here and guaranteed to drift); dead `gears` field deleted.
-  /** Oscillator fundamental = rpm/60 * firing (cylinders/2 for 4-stroke). */
-  firing: number;
-  wave: OscillatorType;
-  /** Drive24 W17: 2nd/3rd partial gains. Idle fundamentals of the
-   *  tractor/auto/truck (16-30 Hz) are below laptop-speaker rolloff;
-   *  harmonics carry the pitch in the 60-400 Hz band that reproduces. */
-  harm: [number, number];
-  subWave: OscillatorType;
-  subRatio: number; // sub oscillator freq / fundamental
-  subGain: number;
-  filterIdle: number; // lowpass Hz at idle
-  filterMax: number; // lowpass Hz at max rpm + full load
-  engineGain: number; // peak, before master
-  noiseGain: number; // exhaust/intake noise at full load
-  putter: number; // 0..1 amplitude-modulation depth (single-cylinder chug)
-  spoolS: number; // RPM smoothing time constant, seconds
+  firing: number; wave: OscillatorType; harm: [number, number];
+  subWave: OscillatorType; subRatio: number; subGain: number;
+  filterIdle: number; filterMax: number;
+  engineGain: number; noiseGain: number;
+  putter: number; spoolS: number;
   hornHz: [number, number]; // dual-tone horn (second may equal first)
 }
-
-const PROFILES: Record<VehicleId, Profile> = {
-  // Petrol 4-cyl: mid growl, 6 gears (sim SPECS), classic dual-tone horn.
-  pickup: {
-    firing: 2, wave: 'sawtooth', harm: [0.45, 0.22], subWave: 'square', subRatio: 0.5, subGain: 0.35,
-    filterIdle: 500, filterMax: 2600, engineGain: 0.5, noiseGain: 0.1,
-    putter: 0.08, spoolS: 0.03, hornHz: [440, 554], // drive9 spool .09->.03: smeared gear pitch-drop
-  },
-  // No engine at all — profile values unused except horn (bell).
-  cycle: {
-    firing: 1, wave: 'sine', harm: [0, 0], subWave: 'sine', subRatio: 1, subGain: 0,
-    filterIdle: 400, filterMax: 400, engineGain: 0, noiseGain: 0,
-    putter: 0, spoolS: 0.1, hornHz: [2093, 2093],
-  },
-  // Low diesel putter: slow spool, deep fundamental, strong chug AM,
-  // muffled filter that barely opens. Direct drive feel, no gear steps
-  // pronounced enough to hear over the putter.
-  tractor: {
-    firing: 2, wave: 'sawtooth', harm: [0.7, 0.45], subWave: 'sine', subRatio: 0.5, subGain: 0.35, // Drive24 sub .7->.35: 11Hz inaudible, was pumping compressor
-    filterIdle: 260, filterMax: 750, engineGain: 0.65, noiseGain: 0.11, // Drive32 v04: open stack was quietest exhaust (.06 < truck .12)
-    putter: 0.55, spoolS: 0.11, /* Drive24 halved: double-smoothing smear */ hornHz: [330, 415],
-  },
-  // CVT single: revs jump with throttle and hang there, buzzy square,
-  // bright filter. No gear steps — that IS the scooter sound.
-  scooter: {
-    firing: 1, wave: 'square', harm: [0.25, 0.4], subWave: 'sawtooth', subRatio: 2, subGain: 0.18,
-    filterIdle: 700, filterMax: 3400, engineGain: 0.34, noiseGain: 0.08,
-    putter: 0.22, spoolS: 0.04, hornHz: [660, 660], // Drive34: was .11 = tractor-lazy, contradicting 'scooter snaps' above; CVT sim rpm already lags (rate 6/3)
-  },
-  // Auto-rickshaw single-cylinder: nasal putter, strong chug, mid filter.
-  auto: {
-    firing: 1, wave: 'sawtooth', harm: [0.55, 0.35], subWave: 'square', subRatio: 0.5, subGain: 0.3,
-    filterIdle: 450, filterMax: 1800, engineGain: 0.46, noiseGain: 0.09,
-    putter: 0.5, spoolS: 0.07, /* Drive24 halved (see tractor) */ hornHz: [554, 554],
-  },
-  // Big diesel: lowest idle, 5 gears (sim SPECS), deep sub, slow spool, air-horn lows.
-  truck: {
-    firing: 3, wave: 'sawtooth', harm: [0.65, 0.4], subWave: 'sine', subRatio: 0.5, subGain: 0.35, // Drive24 sub .8->.35 (see tractor)
-    filterIdle: 240, filterMax: 950, engineGain: 0.6, noiseGain: 0.12,
-    putter: 0.18, spoolS: 0.1, /* Drive24 halved (see tractor) */ hornHz: [370, 440],
-  },
+const HORN_HZ: Record<VehicleId, [number, number]> = {
+  pickup: [440, 554], cycle: [2093, 2093], tractor: [330, 415],
+  scooter: [660, 660], auto: [554, 554], truck: [370, 440],
+  sedan: [440, 554], lorry: [370, 466], bike: [700, 700],
 };
+const PROFILES = Object.fromEntries(
+  (Object.keys(HORN_HZ) as VehicleId[]).map(k => [k, {
+    ...EXHAUST_PROFILES[k], hornHz: HORN_HZ[k],
+  }])) as unknown as Record<VehicleId, Profile>;
 
 const MASTER_GAIN = 0.18;
 
@@ -122,7 +81,80 @@ const clamp01 = (x: number): number => Math.max(0, Math.min(1, x));
 // roar, scooter tyre whispers); pickup anchor 1 = Drive24 level.
 const TYRE_GAIN: Record<VehicleId, number> = {
   pickup: 1, cycle: 0, tractor: 1.35, scooter: 0.55, auto: 0.8, truck: 1.45,
+  sedan: 0.9, lorry: 1.2, bike: 0.7,
 };
+
+/** Drive63 lane08 speed-cue audio curves (Ratin: 80 vs 800 sound
+ * the same). The old wind/tyre gains saturated at 160km/h and
+ * their per-40kmh steps shrank (wind +.050 then +.020, tyre
+ * +.023 then +.011 across 100/140/180). Village curve (<90kmh)
+ * is bit-identical; above 90 a linear highway tail (soft-capped)
+ * keeps every 40kmh step audible: wind .148/.215/.259 and tyre
+ * base .109/.143/.177 at 100/140/180. Filter corners already
+ * rose linearly with speed (350+14/kmh, 800+9/kmh) and stay.
+ * Pure + exported so audio.test.ts gates the real curves. */
+export function windLevelAt(speedKmh: number, cycle = false): number {
+  const s = Math.max(0, isFinite(speedKmh) ? speedKmh : 0);
+  return (0.16 * Math.pow(Math.min(1, s / 110), 1.6)
+    + Math.min(.11, .0011 * Math.max(0, s - 90)))
+    * (cycle ? 1.3 : 1);
+}
+/** Drive68 lane08 wind buffeting: steady-state wind was a fixed
+ *  gain+filter per kmh, so 80 vs 160 differed only in loudness —
+ *  a volume knob, not airflow. Real open-window/cycle wind gusts:
+ *  depth grows past 50km/h (0 village, ~7% @80, 15% @120, 22%
+ *  @160+, cycle x1.3 capped 28%), two incommensurate gust rates
+ *  (1.7/4.3Hz) so it never pulses metronomically. Multiplier on
+ *  windLevelAt; mean ~1, bounded [1-depth, 1+depth]. */
+/** Drive70 lane09 open-air wind factor: only the cycle got the
+ * x1.3 open-air multiplier, so a bike/scooter rider sitting IN
+ * the airflow heard exactly the enclosed sedan's wind at the
+ * same kmh, and the open-station tractor / open-side auto too.
+ * Enclosed pickup/sedan/truck/lorry stay 1 (bit-identical);
+ * cycle keeps its 1.3. Buffet depth follows the same openness. */
+export function windOpenFactor(kind: VehicleId | null): number {
+  switch (kind) {
+    case 'cycle': return 1.3;
+    case 'bike': return 1.35;
+    case 'scooter': return 1.25;
+    case 'tractor': return 1.15;
+    case 'auto': return 1.1;
+    default: return 1;
+  }
+}
+export function windBuffet(speedKmh: number, tS: number,
+    cycle = false): number {
+  const s = Math.max(0, isFinite(speedKmh) ? speedKmh : 0);
+  const t = isFinite(tS) ? tS : 0;
+  const depth = Math.min(cycle ? .28 : .22,
+    Math.max(0, (s - 50) / 110) * .22 * (cycle ? 1.3 : 1));
+  if (depth <= 0) return 1;
+  return 1 + depth * (.6 * Math.sin(t * 2 * Math.PI * 1.7)
+    + .4 * Math.sin(t * 2 * Math.PI * 4.3 + 1.3));
+}
+export function tyreLevelAt(speedKmh: number): number {
+  const s = Math.max(0, isFinite(speedKmh) ? speedKmh : 0);
+  return 0.1 * Math.pow(Math.min(1, s / 90), 1.5)
+    + Math.min(.085, .00085 * Math.max(0, s - 90));
+}
+
+/** Drive69 lane09 limiter crackle: held on the rev limiter
+ * (sim rpm bounce, vehicles LIMITER_HZ) a petrol gaadi pops
+ * unburnt fuel through the exhaust on each cut; diesels govern
+ * clean (no pops — their cue is the slow rpm thump alone) and
+ * the CVT scooter/cycle have no stepped limiter. Rate only;
+ * render reuses crackle() under the same stall gate as overrun
+ * pops, gain small so the Drive57 peak bound is not the story
+ * (transient, under the engine stack it punctuates). */
+export function limiterPopRate(kind: VehicleId | null,
+    rpmFrac: number, load: number): number {
+  if (!kind || kind === 'cycle' || kind === 'scooter'
+      || kind === 'tractor' || kind === 'truck' || kind === 'lorry')
+    return 0;
+  const f = isFinite(rpmFrac) ? rpmFrac : 0;
+  const l = isFinite(load) ? load : 0;
+  return f > .84 && l > .6 ? 7 : 0;
+}
 
 /** Drive36 w10 engine load sign. throttle<0 is BOTH service brake
  *  (forward) and reverse demand; |throttle| (Drive32 v04b) made
@@ -213,13 +245,23 @@ export function stallEventPlan(event: string,
  *  load + speed, not speed alone. Parked idling tractor no longer
  *  gets on-foot ambience; cycle at 32 keeps village audible. */
 export function ambienceExposure(kind: VehicleId | null,
-    kmh: number, load: number): number {
-  if (!kind) return 1;
+    kmh: number, load: number, indoor = 0, duck = 1): number {
+  const wall = 1 - 0.65 * clamp01(isFinite(indoor) ? indoor : 0); // Drive68 lane13
+  const dk = clamp01(isFinite(duck) ? duck : 1);
+  // Drive67 lane14: on foot is not always stationary — riding
+  // keeps onFoot=true in main (v mirrors the horse), so a gallop
+  // got full on-foot ambience and (update() on-foot branch) no
+  // wind at all. Walk/run speeds (<=15 km/h) keep exposure 1
+  // exactly; above that it ducks like the cycle law, floored .3.
+  if (!kind) {
+    const k = Math.abs(isFinite(kmh) ? kmh : 0);
+    return (k <= 15 ? 1 : Math.max(0.3, 1 - (k - 15) / 75)) * wall * dk;
+  }
   const k = Math.abs(isFinite(kmh) ? kmh : 0);
   const l = clamp01(isFinite(load) ? load : 0);
-  if (kind === 'cycle') return Math.max(0.35, 1 - k / 70);
+  if (kind === 'cycle') return Math.max(0.35, 1 - k / 70) * wall * dk;
   return Math.max(0.1, Math.min(0.75,
-    0.75 - 0.55 * clamp01(k / 55) - 0.2 * l));
+    0.75 - 0.55 * clamp01(k / 55) - 0.2 * l)) * wall * dk;
 }
 
 /** Drive36 w10 wet splash voice plan: level = max per-tyre spray
@@ -318,7 +360,7 @@ export function skidToneRenderMix(toneGain: number, level: number,
  *  gaadi. Cycle value is an estimate (no w02 measurement). */
 export const LOCK_SLIP: Record<VehicleId, number> = {
   pickup: 0.75, cycle: 0.60, tractor: 0.41, scooter: 0.51,
-  auto: 0.59, truck: 0.64,
+  auto: 0.59, truck: 0.64, sedan: 0.72, lorry: 0.62, bike: 0.55,
 };
 const ramp01 = (x: number, a: number, b: number): number =>
   Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -353,7 +395,8 @@ export function brakeVoiceParams(kind: VehicleId | null, pedal: number,
     kmh: number, warn01 = 0, heat = 0, absPulse = 0):
     { gain: number; hz: number; abs: number } {
   const baseHz: Record<VehicleId, number> = { pickup: 3200, cycle: 3400,
-    tractor: 1500, scooter: 3000, auto: 1600, truck: 1800 };
+    tractor: 1500, scooter: 3000, auto: 1600, truck: 1800,
+    sedan: 3200, lorry: 1900, bike: 3000 };
   if (!kind || !isFinite(pedal) || pedal <= 0.12)
     return { gain: 0, hz: kind ? baseHz[kind] : 3000, abs: 0 };
   const k = Math.abs(isFinite(kmh) ? kmh : 0);
@@ -478,6 +521,7 @@ export function shiftClunkPlan(kind: VehicleId | null,
     // [gain, thudHz, clickHz]
     pickup: [0.10, 150, 1900], auto: [0.11, 135, 1650],
     tractor: [0.17, 95, 1150], truck: [0.16, 88, 1050],
+    sedan: [0.09, 155, 2000], lorry: [0.15, 100, 1200], bike: [0.08, 180, 2400],
   };
   const [g, thud, click] = base[kind];
   const l = clamp01(isFinite(load) ? load : 0);
@@ -579,6 +623,58 @@ export function splashEntryPlan(prevWet: number, wet: number,
   return { gain: 0.08 + 0.13 * t, hz: 1100 + 900 * t };
 }
 
+/** Drive70 lane15 impact material plan. crash() was material-blind:
+ *  a villager/animal hit, a brick wall, a wooden fence and a
+ *  vehicle-vehicle hit all rendered the same panel crunch +
+ *  metallic ring partials (s>.35) — hitting a person rang like
+ *  sheet metal. Pure plan: 'metal' reproduces the legacy numbers
+ *  exactly (vehicle callers unchanged); body = soft low thud, no
+ *  ring, duller/shorter crunch; masonry = deep thud + gritty
+ *  low crunch, no ring; wood = hollow knock (higher thud, short
+ *  crunch, no ring). strength is post-distance 0..1. */
+export type ImpactMaterial = 'metal' | 'masonry' | 'body' | 'wood';
+export interface ImpactPlan {
+  thudHz: number; thudEndHz: number; thudGain: number;
+  crunchHz: number; crunchEndHz: number; crunchGain: number;
+  crunchDecayS: number; ringGain: number; duck: number;
+}
+export function impactPlan(material: ImpactMaterial,
+    strength: number): ImpactPlan {
+  const s = clamp01(isFinite(strength) ? strength : 0);
+  switch (material) {
+    case 'body': return {
+      thudHz: 82 + s * 30, thudEndHz: 34, thudGain: 0.22 + s * 0.42,
+      crunchHz: 420 + s * 500, crunchEndHz: 160,
+      crunchGain: 0.05 + s * 0.20, crunchDecayS: 0.12 + s * 0.08,
+      ringGain: 0, duck: 0.25 + s * 0.45 };
+    case 'masonry': return {
+      thudHz: 96 + s * 36, thudEndHz: 32, thudGain: 0.28 + s * 0.58,
+      crunchHz: 620 + s * 800, crunchEndHz: 180,
+      crunchGain: 0.14 + s * 0.46, crunchDecayS: 0.22 + s * 0.18,
+      ringGain: 0, duck: 0.35 + s * 0.6 };
+    case 'wood': return {
+      thudHz: 170 + s * 70, thudEndHz: 72, thudGain: 0.18 + s * 0.34,
+      crunchHz: 1100 + s * 900, crunchEndHz: 320,
+      crunchGain: 0.08 + s * 0.30, crunchDecayS: 0.10 + s * 0.08,
+      ringGain: 0, duck: 0.28 + s * 0.5 };
+    default: return { // metal = legacy crash() numbers, exact
+      thudHz: 110 + s * 50, thudEndHz: 38, thudGain: 0.25 + s * 0.55,
+      crunchHz: 900 + s * 1600, crunchEndHz: 240,
+      crunchGain: 0.12 + s * 0.5, crunchDecayS: 0.2 + s * 0.18,
+      ringGain: s > 0.35 ? 0.035 * s : 0, duck: 0.35 + s * 0.6 };
+  }
+}
+/** Drive70 lane15 scrape timbre: wall rub (masonry) is gritty and
+ *  low, panel-on-panel (metal) harsh and high. scrape() stored
+ *  only level, so both rendered the same 1500-2900 Hz band. */
+export function scrapeFilterHz(material: ImpactMaterial,
+    level: number): number {
+  const l = clamp01(isFinite(level) ? level : 0);
+  return material === 'masonry' ? 800 + l * 700
+    : material === 'wood' ? 1000 + l * 800
+    : 1500 + l * 1400; // metal/body legacy
+}
+
 export class GameAudio {
   private ctx: AudioContext | null = null;
   // Drive28 B58 bus split: `master` is now the SFX bus (every existing
@@ -593,6 +689,8 @@ export class GameAudio {
   private settings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
   private listener: Listener = { x: -18, z: 50, heading: 0 };
   private dusk = 0; // day-cycle hook (0 = late afternoon today)
+  private indoor = 0; // Drive68 lane13 walls 0..1 (setListener)
+  private ambDuck = 1; // lane13 dialogue duck (setListener)
   private muted = false;
   private pendingBell = false; // Drive30 w01 opening bell before first gesture
   private kind: VehicleId | null = null;
@@ -612,6 +710,13 @@ export class GameAudio {
   private engineGain: GainNode | null = null;
   private exhaustGain: GainNode | null = null;
   private exhaustFilter: BiquadFilterNode | null = null;
+  // Drive61 wD identity layers: lope AM, turbo whistle, intake bark.
+  private lopeLfo: OscillatorNode | null = null;
+  private lopeDepth: GainNode | null = null;
+  private turboOsc: OscillatorNode | null = null;
+  private turboGain: GainNode | null = null;
+  private intakeGain: GainNode | null = null;
+  private intakeFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   private chainGain: GainNode | null = null;
@@ -619,6 +724,7 @@ export class GameAudio {
   private chainDepth: GainNode | null = null;
   private chainFilter: BiquadFilterNode | null = null;
   private skidGain: GainNode | null = null;
+  private scratchVoice: TyreScratchVoice | null = null; // Drive61 wC
   private skidFilter: BiquadFilterNode | null = null;
   private skidLevel = 0;
   // Drive43 screech variety: stick-slip tonal partials + flutter,
@@ -637,6 +743,7 @@ export class GameAudio {
   private scrapeFilter: BiquadFilterNode | null = null;
   private scrapePan: StereoPannerNode | null = null; // Drive25 W10-B
   private scrapeLevel = 0;
+  private scrapeMaterial: ImpactMaterial = 'metal'; // lane15
   private rumbleGain: GainNode | null = null;
   private rumbleFilter: BiquadFilterNode | null = null;
   private rumbleLevel = 0; private rumbleRough = 0;
@@ -700,9 +807,12 @@ export class GameAudio {
 
   /** Drive28 B58: listener pose for placed ambience + dusk 0..1 for
    *  the crickets/owl layer (stub until the day cycle lands). */
-  setListener(x: number, z: number, heading: number, dusk = 0): void {
+  setListener(x: number, z: number, heading: number, dusk = 0,
+      indoor = 0, duck = 1): void { // Drive68 lane13 walls/dialogue
     this.listener = { x, z, heading };
     this.dusk = Math.max(0, Math.min(1, isFinite(dusk) ? dusk : 0));
+    this.indoor = clamp01(isFinite(indoor) ? indoor : 0);
+    this.ambDuck = clamp01(isFinite(duck) ? duck : 1);
   }
 
   /** Drive28 B58 dialogue voice-blip, pitched per speaker. */
@@ -796,7 +906,11 @@ export class GameAudio {
    */
   update(vehicleKind: VehicleId | null, speedKmh: number, throttle: number, dt: number,
          simRpmFrac = -1, shifting = false, loadExtra = 0,
-         stallRpmScale = 1): void {
+         stallRpmScale = 1, gear = 1, accel = NaN): void {
+    // Drive64 lane17 gear; Drive68 lane13 accel (travel-direction
+    // m/s^2, NaN = neutral) feeds the exhaust pull law — the
+    // player voice was the only engine not accel-matched
+    // (traffic voices already derived load from accel).
     // Drive32 v04 loadExtra: grade/lug soot load (sim/exhaust dark)
     // so exhaust noise barks uphill, not only with pedal position.
     // Drive16: seated 1-6 switch carried the old vehicle's smoothed
@@ -829,7 +943,8 @@ export class GameAudio {
     // and freezing the scheduler made unmute resume mid-gust with
     // stale timers. Events rendered while muted are inaudible.
     this.soundscape?.update(this.listener, dt,
-      ambienceExposure(vehicleKind, speedKmh, this.load), // w10 load-aware
+      ambienceExposure(vehicleKind, speedKmh, this.load,
+        this.indoor, this.ambDuck), // w10 load-aware; lane13 walls
       this.dusk);
     const t = this.ctx.currentTime;
     const tc = 0.04; // param smoothing; avoids zipper noise at 60 Hz calls
@@ -837,9 +952,19 @@ export class GameAudio {
 
     if (!vehicleKind) {
       this.engineGain.gain.setTargetAtTime(0, t, 0.08);
-      this.windGain?.gain.setTargetAtTime(0, t, 0.1);
+      // Drive67 lane14: wind follows ground speed on foot too
+      // (main passes v.speed, which mirrors the horse while
+      // riding — a gallop was windless). Exposed-rider factor
+      // matches the cycle's x1.3; walk speed stays near-silent
+      // (windLevelAt(6,true) ~.002), gallop ~57 km/h ~.073.
+      this.windGain?.gain.setTargetAtTime(
+        windLevelAt(speed, true), t, 0.1);
+      this.windFilter?.frequency.setTargetAtTime(
+        350 + speed * 14, t, tc);
       this.chainGain?.gain.setTargetAtTime(0, t, 0.08);
       this.exhaustGain?.gain.setTargetAtTime(0, t, 0.08);
+      this.turboGain?.gain.setTargetAtTime(0, t, 0.08); // wD
+      this.intakeGain?.gain.setTargetAtTime(0, t, 0.08); // wD
       this.setSkid(0); this.scrapeLevel = 0; this.setRumble(0, 0, 0);
       // Drive24: setRumble is store-only now; update() is sole writer,
       // so the on-foot branch must zero the gains itself.
@@ -940,15 +1065,25 @@ export class GameAudio {
       this.harmOsc[i].frequency.setTargetAtTime(fundamental * (i + 2), t, tcF);
       this.harmGain[i]?.gain.setTargetAtTime(mix.harm[i], t, tc); // w08
     }
-    this.engineFilter?.frequency.setTargetAtTime(
-      p.filterIdle + (p.filterMax - p.filterIdle) * clamp01(rpmFrac * 0.7 + this.load * 0.45)
-        + this.overrun * 500, // Drive24 overrun bark on lift-off
-      t, tc,
-    );
+    // Drive61 wD: one plan drives filter/putter/lope/exhaust/
+    // intake/turbo/pops/chain per kind (fundamental stays on the
+    // smoothed rpm so crank sweep, wander and shift step hold).
+    // Drive64 lane17: gear was a dead plan input (tested in
+    // exhaustProfiles.test, never passed): higher gear now
+    // closes the note per the plan law (filter/exhaust x
+    // 1-.035/gear) on top of the rpm step. Cycle/scooter gear 1.
+    const plan = exhaustVoicePlan(vehicleKind, {
+      rpmFrac, load: this.load, overrun: this.overrun, gear, accel,
+      speedKmh: speed, pedalling: throttle > 0.05,
+      braking: throttle < -0.05,
+    });
+    // Overrun filter move is per style now: petrol opens, diesel
+    // closes down (was a generic +500 Hz for everything).
+    this.engineFilter?.frequency.setTargetAtTime(plan.filterHz, t, tc);
     // Idle is audible but quiet; load is what makes it bark.
     const engineLevel = vehicleKind === 'cycle'
       ? 0
-      : p.engineGain * (0.45 + 0.55 * Math.max(this.load, rpmFrac * 0.6))
+      : plan.engineLevel
         * (shifting ? this.shiftGain : 1) // w10 clutch dip / kickdown blip
         * stall.gain // w17 stalled = silent, cranking = churn
         * (this.crankT > 0 ? 0.35 + 0.65 * (1 - this.crankT / this.crankDur) : 1);
@@ -957,38 +1092,58 @@ export class GameAudio {
     // Putter AM: chug at firing rate; depth from profile. On the cycle the
     // same LFO ticks the chain when coasting (freewheel), silent pedalling.
     const putterHz = vehicleKind === 'cycle'
-      ? 4 + speed * 0.55
+      ? Math.max(1, plan.chainRateHz) // pedal clicks / freewheel ratchet
       // Drive24 W17: chug at firing rate (comment always said so; code
       // ran at rpm/60, half-rate on tractor/pickup, third on truck).
       : Math.max(4, (this.rpm / 60) * p.firing) * crankF;
     this.putterLfo?.frequency.setTargetAtTime(putterHz, t, tc);
-    const depth = vehicleKind === 'cycle'
-      ? (throttle > 0.05 ? 0.05 : throttle < -0.05 ? 0.15 : 0.4) // w10 braking != freewheel
-      : p.putter * 0.5;
+    // Drive61 wD: putter depth rendered in full (was halved, which
+    // flattened the chug), easing with rpm in the plan; lope adds
+    // half-rate unevenness. Base = 1-depth-lope so AM peaks at 1.
+    const depth = vehicleKind === 'cycle' ? plan.chainDepth
+      : plan.putterDepth;
+    const lope = vehicleKind === 'cycle' ? 0 : plan.lopeDepth;
     this.putterDepth?.gain.setTargetAtTime(depth, t, tc);
-    this.putterGain?.gain.setTargetAtTime(1 - depth, t, tc);
+    this.lopeLfo?.frequency.setTargetAtTime(
+      Math.max(1, putterHz / 2), t, tc);
+    this.lopeDepth?.gain.setTargetAtTime(lope, t, tc);
+    this.putterGain?.gain.setTargetAtTime(1 - depth - lope, t, tc);
     this.chainDepth?.gain.setTargetAtTime(depth, t, tc);
     this.chainAm?.gain.setTargetAtTime(1 - depth, t, tc);
 
-    // Exhaust noise rides load + rpm.
+    // Drive61 wD exhaust identity: per-kind band centre/Q (was one
+    // 300+fundamental*6 law for all), intake bark carved from the
+    // same noise budget, diesel turbo whistle under load. All ride
+    // the shift dip/blip and stall scaling like the engine stack.
+    const voiceScale = (shifting ? this.shiftGain : 1) * stall.gain;
     this.exhaustGain?.gain.setTargetAtTime(
-      vehicleKind === 'cycle' ? 0
-        : (p.noiseGain * (0.3 + this.load) * (0.4 + rpmFrac) + this.overrun * 0.05)
-          * (shifting ? this.shiftGain : 1) * stall.gain, // w10 dip/blip; w17 stall
-      t, tc,
-    );
-    // Drive24 W17 overrun crackle: sparse short band bursts on lift-off.
-    // Drive32 v04: diesel tractor lift-off does not petrol-crackle.
-    if (this.overrun > 0.3 && vehicleKind !== 'cycle' && stall.gain > 0
-        && vehicleKind !== 'tractor' && Math.random() < step * 16)
-      this.crackle(this.overrun);
-    this.exhaustFilter?.frequency.setTargetAtTime(300 + fundamental * 6, t, tc);
+      plan.exhaustGain * voiceScale, t, tc);
+    this.exhaustFilter?.frequency.setTargetAtTime(plan.exhaustHz, t, tc);
+    if (this.exhaustFilter) this.exhaustFilter.Q.value = plan.exhaustQ;
+    this.intakeGain?.gain.setTargetAtTime(
+      plan.intakeGain * voiceScale, t, tc);
+    this.intakeFilter?.frequency.setTargetAtTime(
+      Math.max(200, plan.intakeHz), t, tc);
+    this.turboGain?.gain.setTargetAtTime(
+      plan.turboGain * voiceScale, t, 0.09); // spool lag, not zipper
+    this.turboOsc?.frequency.setTargetAtTime(plan.turboHz, t, 0.09);
+    // Overrun pops per style: scooter burbles hard, pickup crackles
+    // lightly, bike thumps low, diesels/cycle popRate 0 (silent).
+    if (plan.popRate > 0 && stall.gain > 0
+        && Math.random() < step * plan.popRate)
+      this.crackle(this.overrun, plan.popGain, plan.popHz);
+    // Drive69 lane09: limiter pops ride the rpm bounce (petrol
+    // only, see limiterPopRate); pitch chop is the sim's.
+    const limPop = limiterPopRate(vehicleKind, rpmFrac, this.load);
+    if (limPop > 0 && stall.gain > 0
+        && Math.random() < step * limPop)
+      this.crackle(.7, .07, 750);
 
     // Drive9 panel scrape: level set by scrape() each contact substep,
     // decays here so it stops when contact ends.
     this.scrapeLevel *= Math.exp(-step * 7);
     this.scrapeGain?.gain.setTargetAtTime(this.scrapeLevel * 0.14, t, 0.03);
-    this.scrapeFilter?.frequency.setTargetAtTime(1500 + this.scrapeLevel * 1400, t, 0.03);
+    this.scrapeFilter?.frequency.setTargetAtTime(scrapeFilterHz(this.scrapeMaterial, this.scrapeLevel), t, 0.03); // lane15
 
     // Drive10 surface rumble: lowpassed noise, level/roughness set per
     // frame by setRumble() from the surface model (field > dirt > grass).
@@ -996,9 +1151,9 @@ export class GameAudio {
     this.rumbleFilter?.frequency.setTargetAtTime(90 + this.rumbleRough * 260 + speed * 2.2, t, 0.06);
 
     // --- Wind / tyre: every vehicle, grows with speed squared-ish ---
-    const windLevel = (0.16 * Math.pow(Math.min(1, speed / 110), 1.6) /* Million W17 absolute kmh, not top-speed fraction (w10 kept) */
-      + 0.05 * Math.pow(clamp01((speed - 90) / 70), 1.5)) // w10 highway term: no 110 plateau
-      * (vehicleKind === 'cycle' ? 1.3 : 1);
+    const windOpen = windOpenFactor(vehicleKind); // Drive70 lane09
+    const windLevel = windLevelAt(speed) * windOpen
+      * windBuffet(speed, t, windOpen > 1.05); // Drive63 tail + Drive68 buffeting + Drive70 open-air /* Million W17 absolute kmh, not top-speed fraction (w10 kept) */
     this.windGain?.gain.setTargetAtTime(windLevel, t, tc);
     this.windFilter?.frequency.setTargetAtTime(350 + speed * 14, t, tc);
 
@@ -1007,8 +1162,7 @@ export class GameAudio {
     // the surface voice. tyreLevel = tarmac-ness from setRumble().
     const tyre = vehicleKind === 'cycle' ? 0
       : this.tyreLevel * TYRE_GAIN[vehicleKind]
-        * (0.1 * Math.pow(Math.min(1, speed / 90), 1.5)
-          + 0.04 * clamp01((speed - 90) / 70)); // w10 per-gaadi + highway
+        * tyreLevelAt(speed); // Drive63 tail
     this.tyreGain?.gain.setTargetAtTime(tyre, t, tc);
     this.tyreFilter?.frequency.setTargetAtTime(800 + speed * 9, t, tc);
     // Drive36 w10 wet splash (level stored by setWet from spray).
@@ -1036,11 +1190,8 @@ export class GameAudio {
     }
 
     // --- Cycle chain: metallic band noise, louder pedalling under load ---
-    const chainLevel = vehicleKind === 'cycle'
-      ? clamp01(speed / 32) * (0.05 + 0.1 * this.load)
-      : 0;
-    this.chainGain?.gain.setTargetAtTime(chainLevel, t, tc);
-    this.chainFilter?.frequency.setTargetAtTime(2400 + speed * 45, t, tc);
+    this.chainGain?.gain.setTargetAtTime(plan.chainGain, t, tc);
+    this.chainFilter?.frequency.setTargetAtTime(plan.chainHz, t, tc);
   }
 
   /** Drive32 w18 hold-to-honk: hornStart on press, hornStop on
@@ -1131,6 +1282,7 @@ export class GameAudio {
   /** Tyre skid level 0..1 (drift slip / handbrake / hard cornering).
    *  Call every frame; bandpassed noise whose pitch rides the level.
    *  Stored pre-build so the first frames after resume() are correct. */
+  setTyreScratch(p: TyreScratchParams, pan: number) { this.scratchVoice?.update(p, pan); } // Drive61 wC
   setSkid(level: number, dt = 1 / 60, muffle = 1, pan = 0,
       absPulse = 0): void { // Drive21 envelope; w18 muffle; Drive43 pan+ABS
     // Gate first (see skidAudibleLevel): main sends ~0 for normal
@@ -1388,17 +1540,18 @@ export class GameAudio {
     this.wetLevel = next;
   }
 
-  /** Drive24 W17 overrun crackle burst (exhaust pop on lift-off). */
-  private crackle(strength: number): void {
+  /** Overrun pop burst; rate/gain/band per kind from the plan
+   *  (Drive61 wD; was one generic crackle for every petrol gaadi). */
+  private crackle(strength: number, popGain = 0.1, popHz = 900): void {
     if (!this.ctx || !this.noiseBuf) return;
     const ctx = this.ctx, t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuf;
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass'; bp.Q.value = 1.4;
-    bp.frequency.value = 700 + Math.random() * 900;
+    bp.frequency.value = popHz * (0.8 + Math.random() * 0.5);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.1 * strength, t);
+    g.gain.setValueAtTime(popGain * (0.6 + 0.4 * strength), t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
     src.connect(bp).connect(g).connect(this.bus ?? this.master!);
     src.start(t, Math.random() * 1.5); src.stop(t + 0.07);
@@ -1414,9 +1567,11 @@ export class GameAudio {
    *  own rub (dist 0) always wins over a distant NPC scrape. The
    *  pan node sits on the ducked bus (continuous voice, W17), NOT
    *  master. */
-  scrape(level: number, dist = 0, pan = 0): void {
+  scrape(level: number, dist = 0, pan = 0,
+      material: ImpactMaterial = 'metal'): void {
     const d = isFinite(dist) ? Math.max(0, dist) : Infinity;
     const l = clamp01(isFinite(level) ? level : 0) / (1 + (d / 18) * (d / 18));
+    if (l >= this.scrapeLevel) this.scrapeMaterial = material; // lane15 loudest owns timbre
     if (l >= this.scrapeLevel && this.scrapePan)
       this.scrapePan.pan.value = Math.max(-.8, Math.min(.8, isFinite(pan) ? pan : 0));
     this.scrapeLevel = Math.max(this.scrapeLevel, l);
@@ -1436,7 +1591,8 @@ export class GameAudio {
    *  NPC crash (post-gain ~.2) no longer silently swallows the
    *  player's own hit 50 ms later; equal/weaker repeats stay
    *  rate-limited. Defaults: existing callers unchanged. */
-  crash(strength: number, dist = 0, pan = 0): void {
+  crash(strength: number, dist = 0, pan = 0,
+      material: ImpactMaterial = 'metal'): void { // lane15
     if (!this.ctx || !this.master || this.muted) return;
     const d = isFinite(dist) ? Math.max(0, dist) : Infinity;
     const s = clamp01(isFinite(strength) ? strength : 0) / (1 + (d / 18) * (d / 18));
@@ -1444,7 +1600,8 @@ export class GameAudio {
     const t = this.ctx.currentTime;
     if (t - this.lastCrashAt < 0.09 && s <= this.lastCrashS + .25) return;
     this.lastCrashAt = t; this.lastCrashS = s;
-    this.duck(0.35 + s * 0.6); // drive10: mix ducks under the hit
+    const plan = impactPlan(material, s); // lane15 material voice
+    this.duck(plan.duck); // drive10: mix ducks under the hit
     const out = this.ctx.createStereoPanner();
     out.pan.value = Math.max(-.8, Math.min(.8, isFinite(pan) ? pan : 0));
     out.connect(this.master);
@@ -1452,9 +1609,9 @@ export class GameAudio {
     const osc = this.ctx.createOscillator();
     const oGain = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(110 + s * 50, t);
-    osc.frequency.exponentialRampToValueAtTime(38, t + 0.22);
-    oGain.gain.setValueAtTime(0.25 + s * 0.55, t);
+    osc.frequency.setValueAtTime(plan.thudHz, t);
+    osc.frequency.exponentialRampToValueAtTime(plan.thudEndHz, t + 0.22);
+    oGain.gain.setValueAtTime(plan.thudGain, t);
     oGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
     osc.connect(oGain).connect(out);
     osc.start(t); osc.stop(t + 0.3);
@@ -1464,22 +1621,22 @@ export class GameAudio {
       src.buffer = this.noiseBuf;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass'; bp.Q.value = 0.8;
-      bp.frequency.setValueAtTime(900 + s * 1600, t);
-      bp.frequency.exponentialRampToValueAtTime(240, t + 0.18 + s * 0.15);
+      bp.frequency.setValueAtTime(plan.crunchHz, t);
+      bp.frequency.exponentialRampToValueAtTime(plan.crunchEndHz, t + 0.18 + s * 0.15);
       const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(0.12 + s * 0.5, t);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2 + s * 0.18);
+      nGain.gain.setValueAtTime(plan.crunchGain, t);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, t + plan.crunchDecayS);
       src.connect(bp).connect(nGain).connect(out);
       src.start(t, Math.random() * 1.5);
       src.stop(t + 0.45);
     }
     // Metallic ring only when it's a real hit, not a parking tap.
-    if (s > 0.35) for (const hz of [1240, 1870, 2630]) {
+    if (plan.ringGain > 0) for (const hz of [1240, 1870, 2630]) { // lane15 metal only
       const m = this.ctx.createOscillator();
       const mGain = this.ctx.createGain();
       m.type = 'square';
       m.frequency.value = hz * (0.94 + Math.random() * 0.12);
-      mGain.gain.setValueAtTime(0.035 * s, t);
+      mGain.gain.setValueAtTime(plan.ringGain, t);
       mGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
       m.connect(mGain).connect(out);
       m.start(t); m.stop(t + 0.2);
@@ -1719,7 +1876,8 @@ export class GameAudio {
     if (!this.ctx || !this.ambGain) return;
     const t = this.ctx.currentTime;
     this.ambT += Math.max(0, dt);
-    const exposure = ambienceExposure(kind, kmh, this.load); // w10 one law, load-aware
+    const exposure = ambienceExposure(kind, kmh, this.load,
+      this.indoor, this.ambDuck); // w10 one law; lane13 walls/duck
     const gust = 0.65 + 0.35 * Math.sin(this.ambT * 0.37) * Math.sin(this.ambT * 0.11 + 1.7);
     this.ambGain.gain.setTargetAtTime(0.055 * exposure, t, 0.4);
     this.leafGain?.gain.setTargetAtTime(0.05 * exposure * gust, t, 0.5);
@@ -1804,7 +1962,9 @@ export class GameAudio {
       : species === 'chicken' ? 0.07 : 0.055;
     const sp = spatialize(this.listener, x, z, knee, peak);
     if (sp.gain < AUDIBLE_FLOOR) return;
-    const ctx = this.ctx, t = ctx.currentTime + 0.03, vol = sp.gain;
+    const ctx = this.ctx, t = ctx.currentTime + 0.03;
+    const vol = sp.gain * (1 - 0.65 * this.indoor)
+      * this.ambDuck; // lane13: real birds muffle through walls too
     const pan = ctx.createStereoPanner(); pan.pan.value = sp.pan;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass'; lp.frequency.value = distanceLowpassHz(sp.dist);
@@ -2028,6 +2188,30 @@ export class GameAudio {
     this.exhaustGain.gain.value = 0;
     noise().connect(this.exhaustFilter).connect(this.exhaustGain).connect(this.bus);
 
+    // Drive61 wD: lope AM (half firing rate into putterGain),
+    // intake bark band, turbo whistle sine. Gains start 0 and are
+    // plan-driven in update(); peak counted in plan.peakBound.
+    this.lopeLfo = ctx.createOscillator();
+    this.lopeLfo.type = 'sine';
+    this.lopeDepth = ctx.createGain();
+    this.lopeDepth.gain.value = 0;
+    this.lopeLfo.connect(this.lopeDepth).connect(this.putterGain.gain);
+    this.lopeLfo.start();
+    this.intakeFilter = ctx.createBiquadFilter();
+    this.intakeFilter.type = 'bandpass';
+    this.intakeFilter.Q.value = 0.9;
+    this.intakeFilter.frequency.value = 900;
+    this.intakeGain = ctx.createGain();
+    this.intakeGain.gain.value = 0;
+    noise().connect(this.intakeFilter).connect(this.intakeGain).connect(this.bus);
+    this.turboOsc = ctx.createOscillator();
+    this.turboOsc.type = 'sine';
+    this.turboOsc.frequency.value = 3000;
+    this.turboGain = ctx.createGain();
+    this.turboGain.gain.value = 0;
+    this.turboOsc.connect(this.turboGain).connect(this.bus);
+    this.turboOsc.start();
+
     // Wind/tyre noise.
     this.windFilter = ctx.createBiquadFilter();
     this.windFilter.type = 'bandpass';
@@ -2081,6 +2265,7 @@ export class GameAudio {
     this.skidGain.gain.value = Math.pow(this.skidLevel, 1.35) * 0.48; // Drive24: match runtime formula (was stale *0.16)
     this.skidPan = ctx.createStereoPanner();
     this.skidPan.connect(this.bus);
+    this.scratchVoice = new TyreScratchVoice(ctx, this.bus); // Drive61 wC
     noise().connect(this.skidFilter).connect(this.skidGain).connect(this.skidPan);
     this.skidToneGain = ctx.createGain();
     this.skidToneGain.gain.value = 0;

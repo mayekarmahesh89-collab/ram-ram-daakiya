@@ -9,13 +9,15 @@
 // grade-impossible for every heavy class — Drive44 w06's escape
 // matrix disproved that as a law: from a canal-centre stop,
 // pickup and tractor DO climb straight out at full throttle
-// (~17 s / ~13 s, crank + own ruts; pinned in gate0), while
-// truck straight stays stuck and needs the diagonal (~34 s).
-// So the wording is per-vehicle (Drive44 w18, ctx.id):
-// pickup/tractor are taught straight-first, hedged ("chadh
-// sakti hai, pakka nahi" — entry position/depth vary, and if
-// she stops the 3-point is right there in the same line);
-// truck keeps "seedha kinara nahi chadhegi" + 3-point first.
+// (~16 s / ~13 s total, crank + own ruts; pinned in gate0).
+// Drive58 w06 harsh-torque claw: truck straight now also
+// climbs, but only after ~18 s of sustained full race
+// (total ~25 s; before, stuck at 70 s) — diagonal (~33 s
+// total incl. turn, attempt far shorter) stays the taught
+// first move for truck. Wording is per-vehicle (ctx.id):
+// pickup/tractor straight-first, hedged ("chadh sakti hai,
+// pakka nahi"); truck diagonal-first, straight named as the
+// slow harsh fallback, never "nahi chadhegi".
 // Worse, the bogged prompt rarely even fires in the canal (sinkage
 // relief keeps stall state 'running' through most of the builder
 // probe), and say() toasts vanish in 4 s — too short to learn a
@@ -53,8 +55,8 @@ export interface CanalTeachCtx {
   /** pickup/tractor/truck — the classes skill can extract */
   heavy: boolean;
   /** vehicle id: pickup/tractor get straight-first hedged
-   *  wording, truck (and unknown id, conservatively) keeps
-   *  "seedha kinara nahi chadhegi" — Drive44 w06/w18. */
+   *  wording; truck/unknown get diagonal-first with the slow
+   *  harsh straight fallback named (Drive58 w06). */
   id?: string;
   x: number; heading: number; // rad, atan2(vx, vz) convention
   depthM: number;             // waterDepthAt centre
@@ -455,16 +457,16 @@ export class CanalTeach {
     const back = c.coarse ? '▼' : c.backLabel;
     const left = c.coarse ? '◀' : c.leftLabel;
     const right = c.coarse ? '▶' : c.rightLabel;
-    // Drive44 w18 per-vehicle truth (w06 escape matrix): pickup/
-    // tractor straight full-throttle climbs out from a centre
-    // stop, truck straight does not. Teach the former
-    // straight-first but hedged, with the 3-point as the
-    // fallback in the same line; truck keeps seedha-nahi.
-    const straightFirst = c.id === 'pickup' || c.id === 'tractor';
+    // Per-vehicle truth (gate0 escape matrix): pickup/tractor
+    // straight climbs in ~5-9 s attempt; Drive63 lane12 low-range
+    // bank torque: truck centre-straight 14.47s -> 6.28s, so truck
+    // is straight-first too. Unknown heavies keep diagonal-first.
+    const straightFirst = c.id === 'pickup' || c.id === 'tractor'
+      || c.id === 'truck';
     if (this.stage === 'exit')
       return 'Ab naak tedhi hai — ' + fwd
         + ' dabaye kinare par tedha (diagonal) chadho'
-        + (straightFirst ? '' : ', seedha mat modo') + '\n'
+        + (straightFirst ? '' : ', seedha ghumaya toh phir der lagegi') + '\n'
         + 'Phir ruk jaaye toh wahi 3-point mod dobara';
     const dir = canalTurnDir(c.heading, c.x);
     const fwdSteer = dir > 0 ? left : right;
@@ -473,10 +475,17 @@ export class CanalTeach {
       + revSteer
       + ' peeche — har baar ~1m ya rukne tak, naak nahar ke saath tedhi hone tak';
     if (straightFirst)
+      // Drive68 lane07: sustained full reverse also backs out
+      // the entry bank (slower than forward torque, gate0 +
+      // drive68CanalReverse pins) — teach it as the second
+      // option, diagonal still the fallback.
       return 'Nahar mein phas gayi — pehle seedha kinara try karo: '
         + fwd + ' full race dabaye rakho, chadh sakti hai, pakka nahi. '
+        + 'Ya ' + back + ' full dabaye rakho — peeche bhi nikal '
+        + 'sakti hai, der lagegi. '
         + 'Ruk jaaye toh 3-point mod karo:\n' + legs;
-    return 'Nahar mein phas gayi — seedha kinara nahi chadhegi. '
-      + '3-point mod karo:\n' + legs;
+    return 'Nahar mein phas gayi — seedha ' + fwd
+      + ' full race dabaye rakho toh bahut der mein chadh sakti hai, '
+      + 'tedha mod jaldi hai. 3-point mod karo:\n' + legs;
   }
 }

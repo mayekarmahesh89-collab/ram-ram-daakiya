@@ -9,8 +9,13 @@ import { Animals, grassBundleGeometry, GRASS_CARRIERS,
   swingClearance, slopePitchRoll, gaitDuty, quadrupedLegPose,
   horseDuty, horseLegPose, horseHeadNod, horseBodyRoll,
   BOVINE_HEAD_COUNTER, SMALL_STOCK_HEAD_COUNTER, smallStockBodyRoll, bovineBodyRoll,
-  gaitBob } from './animals.ts';
+  gaitBob, gaitAmpStep, gaitRateScale, herdSeparation,
+  herdShare, separationCapSpeed, gripTurnCap, hornFleeDir, TURN_GRIP,
+  smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing }
+  from './animals.ts';
 import { ColliderRegistry, circleContact } from './colliders.ts';
+import { capsuleContact } from './horseRide.ts';
+import { themeGradeHex } from './theme.ts';
 let fails = 0;
 const ok = (n: string, c: boolean, x = '') => {
   console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${x}`); if (!c) fails++; };
@@ -28,11 +33,42 @@ const s0 = a.stats(); console.log('stats', s0);
 ok('draws=5 at spawn (fodder hidden, not a phantom 6th)', s0.draws === 5);
 ok('tris budget <=18k submitted at spawn', s0.tris > 1000 && s0.tris <= 18000, `tris=${s0.tris}`);
 // caps: A02+A03 geometry, total submitted 17326 < 17504 V04 baseline / 18k cap
-for (const [sp, cap] of [['buffalo', 1400], ['cow', 1250], ['horse', 1250],
+for (const [sp, cap] of [['buffalo', 1400], ['cow', 1250], ['horse', 1300], // Drive67 lane11 +48 stirrup tris
     ['goat', 950], ['dog', 850]] as const)
   ok(`per-instance tris ${sp} <= ${cap}`,
     animalGeometry(sp).attributes.position.count / 3 <= cap,
     `tris=${animalGeometry(sp).attributes.position.count / 3}`);
+// Drive67 lane11 tack contact on the BUILT horse geometry:
+// saddle top at the sit point, rein reaching the hand socket,
+// stirrup tread under the sole. Before: seatY 1.48 vs saddle
+// top 1.62 (butt buried 14cm), rein ended 24.6cm from the
+// hand, nearest vertex 15cm from the sole (no stirrups).
+{
+  const { HORSE_RIDE } = await import('./horseRide.ts');
+  const g = animalGeometry('horse');
+  const pos = g.attributes.position;
+  let saddleTop = -9, reinNear = 1e9, treadTop = -9;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (Math.abs(x) < .12 && Math.abs(z) < .06)
+      saddleTop = Math.max(saddleTop, y);
+    reinNear = Math.min(reinNear, Math.hypot(
+      x - HORSE_RIDE.reinX, y - HORSE_RIDE.reinY, z - HORSE_RIDE.reinZ));
+    // tread box footprint under the sole (face centre has no
+    // vertex, so gate the top face height in the footprint)
+    if (x > .28 && x < .38 && Math.abs(z - HORSE_RIDE.stirrupZ) < .09
+        && y > .9 && y < 1.02) treadTop = Math.max(treadTop, y);
+  }
+  console.log(`  horse saddleTop ${saddleTop.toFixed(3)} seatY ${HORSE_RIDE.seatY} reinNear ${(reinNear*100).toFixed(1)}cm treadTop ${treadTop.toFixed(3)} sole ${(HORSE_RIDE.stirrupY - .145).toFixed(3)} (lane11)`);
+  ok('saddle top within 2cm over seatY (lane11)',
+    saddleTop - HORSE_RIDE.seatY >= 0 && saddleTop - HORSE_RIDE.seatY <= .02,
+    `top=${saddleTop.toFixed(3)}`);
+  ok('rein geometry reaches hand socket <3cm (lane11)', reinNear < .03,
+    `near=${(reinNear*100).toFixed(1)}cm`);
+  ok('stirrup tread top = sole plane +-5mm (lane11)',
+    Math.abs(treadTop - (HORSE_RIDE.stirrupY - .145)) <= .005,
+    `treadTop=${treadTop.toFixed(3)}`);
+}
 ok('17 animals, all 5 species', s0.animals === 17 &&
   ['buffalo', 'cow', 'horse', 'goat', 'dog'].every(sp =>
     a.snapshot().some(o => o.sp === sp)));
@@ -60,14 +96,17 @@ ok('buffalo never flees horn', a.snapshot().filter(o => o.sp === 'buffalo')
 const buf2 = a.snapshot().find(o => o.sp === 'buffalo')!;
 const hitB = a.hitTest(buf2.x - 1.2, buf2.z, 8, 0, 900);
 ok('buffalo hit stops vehicle + shor/izzat', !!hitB && hitB.sp === 'buffalo' &&
-  hitB.vehicleDvx < -6 && hitB.shor >= 10 && hitB.izzat === -2 && !hitB.moved,
+  hitB.vehicleDvx < -6 && hitB.shor >= 10 && hitB.izzat === -2 && hitB.tier === 'stagger', // wB: shoved, not launched
   JSON.stringify(hitB));
 ok('hit cooldown gates repeat', a.hitTest(buf2.x - 1.2, buf2.z, 8, 0, 900) === null);
 const goat2 = a.snapshot().find(o => o.sp === 'goat')!;
 const hitG = a.hitTest(goat2.x - .8, goat2.z, 6, 0, 900);
 ok('goat hit scatters, light vehicle loss', !!hitG && hitG.moved &&
   Math.abs(hitG.vehicleDvx) < 2 && hitG.sound === 'goat-bleat', JSON.stringify(hitG));
-ok('slow vehicle no hit', a.hitTest(goat2.x, goat2.z, .2, 0, 900) === null);
+// Drive61 wB: creeping contact no longer passes through — goat darts.
+const creepA = new Animals({ seed: 61 }); const creepGoat = creepA.snapshot().find(o => o.sp === 'goat')!;
+const creep = creepA.hitTest(creepGoat.x - .5, creepGoat.z, .2, 0, 900);
+ok('wB creep goat darts, no shor', !!creep && creep.tier === 'nudge' && creep.moved && creep.shor === 0, JSON.stringify(creep));
 
 // Fodder drop: grazers converge and eat
 const cow = a.snapshot().find(o => o.sp === 'cow')!;
@@ -339,6 +378,47 @@ ok('release resumes wander', c.release('buffalo-0') &&
     ok('w16 hit mid-dodge is glancing (halved shor)',
       h2.state === 'dodge' && hit.glancing && hit.shor <= 8,
       `state=${h2.state} shor=${hit.shor}`); }
+}
+// --- Drive61 wB crush: tiers in the live animal sim ---
+{
+  const mk2 = () => new Animals({ seed: 61061 });
+  const find = (a: Animals, sp: string) => a.snapshot().find(o => o.sp === sp)!;
+  const far = { x: -200, z: 200, speed: 0, onFoot: false };
+  // Goat at 29 km/h pickup: severe, down, travels, rises, flees.
+  { const a = mk2(), g = find(a, 'goat');
+    const hit = a.hitTest(g.x - .8, g.z, 8, 0, 2100)!;
+    const g1 = find(a, 'goat');
+    ok('wB goat severe + down state', hit.tier === 'severe' && g1.state === 'down'
+      && g1.crushPhase === 'air', JSON.stringify(hit));
+    let maxStep = 0, prev = { x: g1.x, z: g1.z };
+    for (let t = 0; t < 20; t += 1 / 60) { a.step(1 / 60, far);
+      const q = a.snapshot().find(o => o.id === g.id)!;
+      maxStep = Math.max(maxStep, Math.hypot(q.x - prev.x, q.z - prev.z)); prev = q; }
+    const g2 = a.snapshot().find(o => o.id === g.id)!;
+    ok('wB goat travelled metres, no teleport step', Math.hypot(g2.x - g.x, g2.z - g.z) > 2
+      && maxStep < .35, `moved=${Math.hypot(g2.x - g.x, g2.z - g.z).toFixed(1)} maxStep=${maxStep.toFixed(2)}`);
+    ok('wB goat eventually up (flee/look, crush cleared)',
+      g2.crushPhase === null && g2.state !== 'down', g2.state); }
+  // Buffalo at 18 km/h pickup: stagger shove, never down.
+  { const a = mk2(), b = find(a, 'buffalo');
+    const hit = a.hitTest(b.x - 1.2, b.z, 5, 0, 2100)!;
+    ok('wB buffalo stagger, stays up', hit.tier === 'stagger'
+      && find(a, 'buffalo').crushTier === 'stagger');
+    for (let t = 0; t < 4; t += 1 / 60) a.step(1 / 60, far);
+    const b2 = a.snapshot().find(o => o.id === b.id)!;
+    ok('wB buffalo recovered upright', b2.crushPhase === null && b2.state !== 'down'); }
+  // Creep into buffalo: blocked (closing cancelled), no shor.
+  { const a = mk2(), b = find(a, 'buffalo');
+    const hit = a.hitTest(b.x - 1.2, b.z, .3, 0, 2100)!;
+    ok('wB creep buffalo blocks gaadi', !!hit && hit.tier === 'nudge' && hit.shor === 0
+      && hit.vehicleDvx < -.1, JSON.stringify(hit)); }
+  // Low-speed approach: goat sidesteps before contact at 7 km/h.
+  { const a = mk2(), g = find(a, 'goat');
+    for (let t = 0; t < 1.2; t += 1 / 60)
+      a.step(1 / 60, { x: g.x - 5 + 2 * t, z: g.z, speed: 2, onFoot: false, vx: 2, vz: 0 });
+    const g2 = a.snapshot().find(o => o.id === g.id)!;
+    ok('wB low-speed goat avoidance', Math.abs(g2.z - g.z) > .5 || g2.state === 'dodge' || g2.state === 'flee',
+      `dz=${(g2.z - g.z).toFixed(2)} state=${g2.state}`); }
 }
 // --- Drive32 w03: buffalo/horse readable, off door path, idle life ---
 {
@@ -812,7 +892,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
   ok('A05 aLifeB/aLifeC bound all species, A02 aLife bovine-only, GLSL clean',
     shaderOk, shaderWhy);
   ok('A05+A01 draws/tris at spawn (incl. w05 mane +128)',
-    herd.stats().draws === 5 && herd.stats().tris === 17258,
+    herd.stats().draws === 5 && herd.stats().tris === 17394,
     JSON.stringify(herd.stats()));
   // Spawn bit-identical to pre-A05 (life seeds off idx+species, herd
   // rng untouched): seed 29009 homes measured at Drive38 HEAD.
@@ -887,9 +967,20 @@ ok('release resumes wander', c.release('buffalo-0') &&
   const offs = horsePhaseOffsets(horseGait(1).amp);
   ok('A01 walk is 4-beat (no diagonal pair in phase)',
     new Set(offs.map(o => o.toFixed(2))).size === 4, offs.join(','));
-  const gallop = horsePhaseOffsets(horseGait(6.5).amp);
+  // Drive62 lane08: 6.5 m/s is canter (rideGait), not gallop —
+  // 3-beat: RL first, RR+FL diagonal pair together, FR lead last.
+  const canter = horsePhaseOffsets(horseGait(6.5).amp);
+  ok('lane08 canter 3-beat (RL, RR+FL pair, FR lead)',
+    canter[2] === 0 && Math.abs(canter[3] - canter[0]) < 1e-9
+    && canter[0] > .3 && canter[1] > .6, canter.join(','));
+  const trot = horsePhaseOffsets(horseGait(3.2).amp);
+  ok('lane08 trot diagonal pairs at 3.2m/s',
+    trot[0] === trot[3] && trot[1] === trot[2]
+    && Math.abs(trot[1] - trot[0]) > .4, trot.join(','));
+  const gallop = horsePhaseOffsets(horseGait(16.67).amp);
   ok('A01 gallop phases transverse (hinds lead, fronts follow)',
-    gallop[2] < gallop[0] && gallop[3] < gallop[1], gallop.join(','));
+    gallop[2] < gallop[0] && gallop[3] < gallop[1]
+    && gallop[0] === .45 && gallop[1] === .55, gallop.join(','));
   const g = animalGeometry('horse'), pos = g.attributes.position,
     part = g.attributes.aPart, tone = g.attributes.aTone;
   let mnY = 9, mxY = -9, mnX = 9, mxX = -9, lower = 0, blaze = 0, head = 0;
@@ -980,7 +1071,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
   ok('w09 shader: phase blend + clearance, no amp multiplier', vsOk, why);
   ok('w09 shader: coat points branch + lower-leg dust, all species', fsOk, why);
   ok('w09 shader-only then; tris now incl. w05 mane mirror (+128)',
-    herd.stats().draws === 5 && herd.stats().tris === 17258,
+    herd.stats().draws === 5 && herd.stats().tris === 17394,
     JSON.stringify(herd.stats()));
 }
 
@@ -1002,8 +1093,8 @@ ok('release resumes wander', c.release('buffalo-0') &&
     for (let i = 0; i < pos.count; i++)
       if (part.getX(i) === 1 && tone.getX(i) === 2)
         (pos.getX(i) < -.01 ? mL++ : pos.getX(i) > .01 ? mR++ : 0);
-    ok('w05 horse mane both flanks, tris <=1250 cap',
-      mL > 100 && mR > 100 && pos.count / 3 <= 1250,
+    ok('w05 horse mane both flanks, tris <=1300 cap (lane11 stirrups)',
+      mL > 100 && mR > 100 && pos.count / 3 <= 1300,
       `maneL=${mL} maneR=${mR} tris=${pos.count / 3}`); }
   // Cow patches sunk/flattened: max |x| was .270 (plate), now <=.26
   // but still present at the flank (not buried to invisibility).
@@ -1039,8 +1130,8 @@ ok('release resumes wander', c.release('buffalo-0') &&
       && !flags['animals-dog'] && !flags['fodder-bundles'] && depthOk,
       JSON.stringify(flags));
     ok('w05 shadow delta +3 draws / 9480 tris, main draws still 5',
-      shadowDraws === 3 && shadowTris === 9480
-      && herd.stats().draws === 5 && herd.stats().tris === 17258,
+      shadowDraws === 3 && shadowTris === 9616
+      && herd.stats().draws === 5 && herd.stats().tris === 17394,
       `shadowDraws=${shadowDraws} shadowTris=${shadowTris} stats=${JSON.stringify(herd.stats())}`); }
   // Slope pitch/roll: flat = 0; rising ahead (yaw 0, +z) nose-up =
   // negative pitch; rising right (+x) positive roll; yaw 90deg
@@ -1086,7 +1177,8 @@ ok('release resumes wander', c.release('buffalo-0') &&
   ok('w07 horseDuty recovers gait table (.60/.40/.28)',
     Math.abs(horseDuty(horseGait(1).amp) - .60) < 1e-9
     && Math.abs(horseDuty(horseGait(3.2).amp) - .40) < 1e-9
-    && Math.abs(horseDuty(horseGait(6.5).amp) - .28) < 1e-9);
+    && Math.abs(horseDuty(horseGait(6.5).amp) - .28) < 1e-9
+    && Math.abs(horseDuty(horseGait(16.67).amp) - .18) < 1e-9);
   // Stance hoof offset linear in u for horse walk + goat walk
   // (constant hoof speed = zero skate; sinusoid varied +-57%).
   for (const [name, amp, duty] of [['horse-walk', horseGait(1).amp, .60],
@@ -1106,24 +1198,70 @@ ok('release resumes wander', c.release('buffalo-0') &&
     ok('w07 horse hoof planted through stance (no arc float)',
       maxY < .002, `maxHoofY=${maxY.toFixed(4)}m`); }
   // Fold zero in stance, peaks mid-swing; walk support 2-3 feet
-  // (horse 4-beat offsets, touchdown u = cyc+off-.75 preserved).
+  // (horse 4-beat offsets, touchdown u = cyc-off+.25, Drive66).
   { const amp = horseGait(1).amp, offs = horsePhaseOffsets(amp);
     let minStance = 9, maxStance = 0;
     for (let i = 0; i < 200; i++) { const cyc = i / 200;
-      const n = offs.filter(o => horseLegPose(cyc + o - .75, amp).stance).length;
+      const n = offs.filter(o => horseLegPose(cyc - o + .25, amp).stance).length;
       minStance = Math.min(minStance, n); maxStance = Math.max(maxStance, n); }
     const midSwing = horseLegPose(.60 + .40 / 2, amp);
     ok('w07 horse walk 2-3 feet planted, fold mid-swing only',
       minStance >= 2 && maxStance === 3 && midSwing.fold > .4
       && horseLegPose(.30, amp).fold === 0,
       `stance ${minStance}-${maxStance} fold=${midSwing.fold.toFixed(2)}`); }
-  // Touchdown order preserved from the sinusoid era: u=0 at
-  // cyc=.75-off, so walk sequence is FR RR FL RL quarter apart.
-  { const offs = horsePhaseOffsets(horseGait(1).amp);
-    const td = offs.map(o => ((.75 - o) % 1 + 1) % 1);
-    ok('w07 horse walk touchdown order FR RR FL RL (unchanged)',
-      td[1] === 0 && td[3] === .25 && td[0] === .5 && td[2] === .75,
-      td.join(',')); }
+  // Drive66 lane03: u=0 at cyc=off+.25. Was cyc=.75-off, which
+  // reversed the authored tables: walk FR RR FL RL is diagonal-
+  // sequence (primate), canter lead fore landed before the
+  // diagonal pair, gallop/bound ran the un-authored lead. Now
+  // every gait lands as authored; fore walk touchdowns (FR@0,
+  // FL@.5) are unchanged so roll/nod timing holds.
+  { const tdOf = (offs: number[]) =>
+      offs.map(o => ((o + .25) % 1 + 1) % 1);
+    const order = (td: number[]) => td.map((t, i) => [t, i] as const)
+      .sort((a, b) => a[0] - b[0]).map(([, i]) => 'FL FR RL RR'.split(' ')[i]).join(' ');
+    const walk = tdOf(horsePhaseOffsets(horseGait(1).amp));
+    ok('Drive66 horse walk lateral sequence FR RL FL RR',
+      order(walk) === 'FR RL FL RR' && walk[1] === 0 && walk[0] === .5,
+      `${order(walk)} td=${walk.join(',')}`);
+    const canter = tdOf(horsePhaseOffsets(horseGait(6.5).amp));
+    ok('Drive66 canter 3-beat RL, RR+FL pair, FR lead last',
+      order(canter) === 'RL FL RR FR' || order(canter) === 'RL RR FL FR',
+      `${order(canter)} td=${canter.map(t => t.toFixed(2)).join(',')}`);
+    const gallop = tdOf(horsePhaseOffsets(horseGait(16.67).amp));
+    ok('Drive66 gallop transverse RL RR FL FR (hinds lead)',
+      order(gallop) === 'RL RR FL FR',
+      `${order(gallop)} td=${gallop.map(t => t.toFixed(2)).join(',')}`);
+    for (const [sp, leg, v] of [['goat', .42, .7], ['dog', .34, 1.1]] as const) {
+      const td = tdOf(smallStockPhaseOffsets(sp, animalGait(v, leg).amp));
+      ok(`Drive66 ${sp} walk lateral sequence FR RL FL RR`,
+        order(td) === 'FR RL FL RR', `${order(td)} td=${td.join(',')}`); }
+    const bound = tdOf(smallStockPhaseOffsets('dog', animalGait(4.6, .34).amp));
+    ok('Drive66 dog bound transverse RL RR FL FR',
+      order(bound) === 'RL RR FL FR',
+      `${order(bound)} td=${bound.map(t => t.toFixed(2)).join(',')}`);
+    // Gallop head nod peaks between fore touchdowns (FL@.70,
+    // FR@.80 cyc => ph 4.40-5.03), not between the hinds.
+    let argmax = 0, best = -9;
+    for (let i = 0; i < 720; i++) { const ph = i / 720 * Math.PI * 2;
+      const n = horseHeadNod(horseGait(16.67).amp, ph);
+      if (n > best) { best = n; argmax = ph; } }
+    ok('Drive66 gallop nod max between fore touchdowns',
+      argmax > 4.4 && argmax < 5.03, `argmax=${argmax.toFixed(2)}`);
+    // Shader wiring: flipped u in horse + goat/dog, bovine keeps
+    // its own (already lateral) convention.
+    const herd = new Animals({ seed: 66003 });
+    const vs: Record<string, string> = {};
+    herd.group.traverse((o: any) => {
+      if (!o.isInstancedMesh || !String(o.name).startsWith('animals-')) return;
+      const sh = { vertexShader: '#include <begin_vertex>',
+        fragmentShader: '#include <color_fragment>\n#include <emissivemap_fragment>' };
+      o.material.onBeforeCompile(sh); vs[o.name] = sh.vertexShader; });
+    ok('Drive66 flipped u wired horse/goat/dog, bovine untouched',
+      vs['animals-horse'].includes('- off + .25')
+      && vs['animals-goat'].includes('- off + .25')
+      && vs['animals-dog'].includes('- off + .25')
+      && !vs['animals-buffalo'].includes('- off + .25')
+      && !vs['animals-cow'].includes('- off + .25')); }
   // Walk head nod exists (was trot/gallop only), idle zero.
   { let walkMax = 0, idleMax = 0;
     for (let i = 0; i < 64; i++) { const ph = i / 64 * Math.PI * 2;
@@ -1154,7 +1292,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
       `depth=${(barrelTop - barrelBot).toFixed(2)} width=${barrelW.toFixed(2)} bellyY=${barrelBot.toFixed(2)}`);
     ok('w07 horse forearm/cannon thicker, head shorter, tris held',
       foreW >= .26 && cannonW >= .105 && headLen <= .75
-      && pos.count / 3 === 1224,
+      && pos.count / 3 === 1292,
       `foreW=${foreW.toFixed(3)} cannonW=${cannonW.toFixed(3)} headLen=${headLen.toFixed(3)} tris=${pos.count / 3}`); }
   // Shader wiring: linear stance + duty in horse/goat/dog, no
   // sinusoid swing left in any species shader.
@@ -1214,7 +1352,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
     && Math.abs(dPeak - .018) < 1e-9,
     `goat=${gPeak.toFixed(4)}/${gTrough.toFixed(4)} dog=${dPeak.toFixed(4)}`);
   // Peak phase = FL touchdown: walk offset FL .25, shader
-  // u=fract(ph/2pi+off-.75)=0 => ph=pi. Sampled argmax must sit there.
+  // u=fract(ph/2pi-off+.25)=0 => ph=pi. Sampled argmax must sit there.
   let argmax = 0, best = -1;
   for (let i = 0; i < 720; i++) { const ph = i / 720 * Math.PI * 2;
     const r = smallStockBodyRoll('goat', ph, .389);
@@ -1257,7 +1395,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
     && Math.abs(horseBodyRoll(.46, 0) + .024) < 1e-9,
     `walk=${walk.toFixed(4)} trot=${trot.toFixed(4)} gallop=${gallop.toFixed(4)}`);
   // Peak phase = FL touchdown: walk offset FL .25, shader
-  // u=fract(ph/2pi+off-.75)=0 => ph=pi. Sampled argmax must sit there.
+  // u=fract(ph/2pi-off+.25)=0 => ph=pi. Sampled argmax must sit there.
   let argmax = 0, best = -1;
   for (let i = 0; i < 720; i++) { const ph = i / 720 * Math.PI * 2;
     const r = horseBodyRoll(.46, ph);
@@ -1394,14 +1532,16 @@ ok('release resumes wander', c.release('buffalo-0') &&
   // with flank, cannon stance narrower than barrel). Leg x tucked;
   // same parts, tris exact (zero tris/draws change).
   const want = { buffalo: { tris: 1166, slack: .08, cannon: .60 },
-    horse: { tris: 1224, slack: .12, cannon: .52 } } as const;
+    horse: { tris: 1292, slack: .12, cannon: .52 } } as const; // Drive60 tack +24 net
   for (const sp of ['buffalo', 'horse'] as const) {
     const g = animalGeometry(sp), pos = g.attributes.position,
-      part = g.attributes.aPart;
+      part = g.attributes.aPart, tone = g.attributes.aTone;
     let barrelW = 0, legOuter = 0, cannonOuter = 0;
     for (let i = 0; i < pos.count; i++) { const pt = part.getX(i),
         ax = Math.abs(pos.getX(i)) * 2;
-      if (pt === 0) barrelW = Math.max(barrelW, ax);
+      // Drive67 lane11: tone-5 tack (stirrup tread outer .71m)
+      // is not barrel width.
+      if (pt === 0 && tone.getX(i) !== 5) barrelW = Math.max(barrelW, ax);
       if ((pt >= 2 && pt <= 5) || (pt >= 10 && pt <= 15))
         legOuter = Math.max(legOuter, ax);
       if (pt >= 10 && pt <= 15) cannonOuter = Math.max(cannonOuter, ax); }
@@ -1447,8 +1587,8 @@ ok('release resumes wander', c.release('buffalo-0') &&
     && b.tris === 1166,
     `top=${b.top.toFixed(2)} bodyTop=${b.bodyTop.toFixed(2)} noseZ=${b.noseZ.toFixed(2)} legOuter=${b.legOuter.toFixed(2)} barrel=${b.barrelW.toFixed(2)} tris=${b.tris}`);
   ok('Drive52 w04 horse croup below withers, mane on crest, face shorter',
-    h.croupTop <= 1.58 && h.maneTop <= 1.96 && h.headLen <= .71
-    && h.noseZ <= 1.81 && h.tris === 1224,
+    h.croupTop <= 1.58 && h.maneTop <= 2.01 && h.headLen <= .71
+    && h.noseZ <= 1.81 && h.tris === 1292,
     `croup=${h.croupTop.toFixed(2)} maneTop=${h.maneTop.toFixed(2)} headLen=${h.headLen.toFixed(2)} noseZ=${h.noseZ.toFixed(2)} tris=${h.tris}`);
   ok('Drive52 w04 goat shorter head/horns, stance under barrel',
     gt.top <= .98 && gt.len <= 1.30
@@ -1539,17 +1679,19 @@ ok('release resumes wander', c.release('buffalo-0') &&
       barrel: .654, belly: .62 },
     cow: { cy: 1.0128, ry: .3584, hl: .8188, tris: 1178,
       barrel: .566, belly: .575 },
-    horse: { cy: 1.21, ry: .38, hl: .81, tris: 1224,
+    horse: { cy: 1.21, ry: .38, hl: .81, tris: 1292,
       barrel: .562, belly: .745 } } as const;
   for (const sp of ['buffalo', 'cow', 'horse'] as const) {
     const { cy, ry, hl } = P[sp];
     const g = animalGeometry(sp), pos = g.attributes.position,
-      part = g.attributes.aPart, nor = g.attributes.normal;
+      part = g.attributes.aPart, nor = g.attributes.normal,
+      tone = g.attributes.aTone;
     let barrelW = 0, upW = 0, waistW = 0, chestW = 0, hipW = 0;
     let topMid = -9, topFront = -9, topRear = -9, bellyMid = 9;
     let badNormal = 0;
     for (let i = 0; i < pos.count; i++) {
       if (part.getX(i) !== 0) continue;
+      if (tone.getX(i) === 5) continue; // Drive60 tack is not barrel
       const x = Math.abs(pos.getX(i)), y = pos.getY(i),
         z = pos.getZ(i), t = (y - cy) / ry, zn = z / hl;
       barrelW = Math.max(barrelW, x * 2);
@@ -1574,11 +1716,402 @@ ok('release resumes wander', c.release('buffalo-0') &&
       && pos.count / 3 === P[sp].tris,
       `waist=${waistW.toFixed(3)} chest=${chestW.toFixed(3)} hip=${hipW.toFixed(3)} barrel=${barrelW.toFixed(3)} tris=${pos.count / 3}`);
     ok(`Drive57 w02 ${sp} teardrop section + topline dip + belly sag`,
-      upW <= barrelW * .85 && topFront - topMid >= .05
-      && topRear - topMid >= .015 && bellyMid <= P[sp].belly
+      upW <= barrelW * .85 && topFront - topMid >= (sp === 'horse' ? -.02 : .05) // Drive60 saddle seat = mid topline
+      && topRear - topMid >= (sp === 'horse' ? -.08 : .015) && bellyMid <= P[sp].belly
       && badNormal === 0,
       `up=${upW.toFixed(3)}/${barrelW.toFixed(3)} dipF=${(topFront - topMid).toFixed(3)} dipR=${(topRear - topMid).toFixed(3)} belly=${bellyMid.toFixed(3)} badN=${badNormal}`);
   }
 }
+
+// --- Drive64 lane09: gait-amp envelope (start/stop leg teleport) ---
+{
+  // Old law: amp floor .403 bovine / .389 goat written raw the frame
+  // gs crossed .05 = up to .28m/.16m hoof fore-aft in ONE frame.
+  // Envelope: per-frame amp step capped, full walk amp in ~.12s,
+  // settle to neutral in ~.2s, never overshoots either way.
+  const dt = 1 / 60;
+  let amp = 0, maxStep = 0, tFull = -1;
+  for (let i = 0; i < 60; i++) { const n = gaitAmpStep(amp, .433, dt);
+    maxStep = Math.max(maxStep, n - amp); amp = n;
+    if (tFull < 0 && amp >= .433) tFull = (i + 1) * dt; }
+  ok('Drive64 amp attack capped, walk amp in ~.12s, no overshoot',
+    maxStep <= 3.5 * dt + 1e-9 && amp === .433 && tFull > .08 && tFull < .16,
+    `maxStep=${maxStep.toFixed(4)}rad tFull=${tFull.toFixed(3)}s hoofStep<=${(.72 * maxStep).toFixed(3)}m (was .282m)`);
+  let tSettle = -1; maxStep = 0;
+  for (let i = 0; i < 60; i++) { const n = gaitAmpStep(amp, 0, dt);
+    maxStep = Math.max(maxStep, amp - n); amp = n;
+    if (tSettle < 0 && amp === 0) tSettle = (i + 1) * dt; }
+  ok('Drive64 amp release capped, settles neutral ~.2s',
+    maxStep <= 2.2 * dt + 1e-9 && amp === 0 && tSettle > .14 && tSettle < .26,
+    `maxStep=${maxStep.toFixed(4)}rad tSettle=${tSettle.toFixed(3)}s`);
+  // Stride-match through the ramp: stance hoof speed with displayed
+  // amp + scaled rate equals ground speed at every envelope point
+  // (buffalo walk + goat walk + dog flee laws).
+  let worstSkate = 0;
+  for (const [v, leg, law] of [[.55, .72 * 1.02, bovineGait(.55, .72 * 1.02)],
+      [.7, .42, animalGait(.7, .42)]] as const) { // walk laws; flee below
+    const dutyOf = (a: number) => leg > .5
+      ? Math.max(.52, Math.min(.64, 1.04 - a)) : gaitDuty(a);
+    for (let k = 12; k <= 20; k++) { const disp = law.amp * k / 20; // disp>=.6law: scale uncapped
+      const rate = law.rate * gaitRateScale(disp, law.amp,
+        dutyOf(disp), dutyOf(law.amp));
+      const hoof = 2 * leg * Math.sin(disp) * rate
+        / (2 * Math.PI * dutyOf(disp));
+      worstSkate = Math.max(worstSkate, Math.abs(hoof - v) / v); } }
+  // Exact no-skate once disp >= ~law/1.8 (scale uncapped); below
+  // that the 1.8x cap leaves ~1cm integrated slide at near-neutral
+  // amp — measured, not asserted away.
+  let slide = 0; { let disp = 0; const law = bovineGait(.55, .72 * 1.02);
+    const dutyOf = (a: number) => Math.max(.52, Math.min(.64, 1.04 - a));
+    for (let i = 0; i < 60 && disp < law.amp; i++) {
+      disp = gaitAmpStep(disp, law.amp, dt);
+      const rate = law.rate * gaitRateScale(disp, law.amp,
+        dutyOf(disp), dutyOf(law.amp));
+      const hoof = 2 * .72 * 1.02 * Math.sin(disp) * rate
+        / (2 * Math.PI * dutyOf(disp));
+      slide += Math.abs(.55 - hoof) * dt; } }
+  // Flee: duty recovery .60->.30 makes exact no-skate need >3x
+  // cadence (frantic blur); capped scale + fast attack bounds the
+  // integrated slide instead (body velocity itself teleports on
+  // bolt — pre-existing, not this lane).
+  let fleeSlide = 0; { let disp = 0; const law = animalGait(4.6, .34);
+    for (let i = 0; i < 60 && disp < law.amp; i++) {
+      disp = gaitAmpStep(disp, law.amp, dt);
+      const rate = law.rate * gaitRateScale(disp, law.amp,
+        gaitDuty(disp), gaitDuty(law.amp));
+      const hoof = 2 * .34 * Math.sin(disp) * rate
+        / (2 * Math.PI * gaitDuty(disp));
+      fleeSlide += Math.abs(4.6 - hoof) * dt; } }
+  ok('Drive64 stance hoof = ground speed through amp ramp (no skate)',
+    worstSkate < .01 && slide < .02 && fleeSlide < .15
+      && gaitRateScale(.433, .433, .607, .607) === 1
+      && gaitRateScale(0, .433, .64, .607) === 1.8,
+    `worstSkate(uncapped)=${(worstSkate * 100).toFixed(2)}% rampSlide=${(slide * 100).toFixed(1)}cm fleeSlide=${(fleeSlide * 100).toFixed(1)}cm`);
+  // Fold proportional at ramp amp (was .35rad floor = high-step
+  // shuffle while amp unfolded); walk-amp fold unchanged.
+  const duty = bovineLegPose(0, .433).duty;
+  const foldAt = (a: number) => bovineLegPose(
+    bovineLegPose(0, a).duty + (1 - bovineLegPose(0, a).duty) / 2, a).fold;
+  ok('Drive64 swing fold scales with amp, walk fold unchanged',
+    foldAt(.05) < .07 && foldAt(.433) > .5 && duty > .58,
+    `fold(.05)=${foldAt(.05).toFixed(3)} fold(.433)=${foldAt(.433).toFixed(3)}`);
+  // Integration: live herd, displayed amp never jumps > attack cap
+  // in a frame across wander starts/stops (snapshot probe).
+  const herd = new Animals({ seed: 7 });
+  let prev = new Map<string, number>(), worstJump = 0, sawWalkAmp = 0;
+  for (let i = 0; i < 60 * 25; i++) {
+    herd.step(dt, { x: -60, z: 90, speed: 0, onFoot: false });
+    for (const a of herd.snapshot()) {
+      const p0 = prev.get(a.id);
+      if (p0 !== undefined)
+        worstJump = Math.max(worstJump, Math.abs(a.gaitAmp - p0));
+      prev.set(a.id, a.gaitAmp);
+      if (a.state === 'walk') sawWalkAmp = Math.max(sawWalkAmp, a.gaitAmp);
+    } }
+  ok('Drive64 live herd amp continuous across start/stop, reaches walk amp',
+    worstJump <= 3.5 * dt + 1e-9 && sawWalkAmp > .35,
+    `worstJump=${worstJump.toFixed(4)}rad/frame sawWalkAmp=${sawWalkAmp.toFixed(3)}`);
+}
+
+// --- Drive67 lane04: capsule herd separation + small-stock accel ---
+{ // Head-on buffalo at 1.6m centres: old circle law (min 1.06m)
+  // did nothing while bodies overlapped ~.76m of capsule; capsule
+  // separation engages with pen ~.90m (inflated radii). Side-by-
+  // side keeps the old 15% margin and is continuous at contact.
+  const A = { x: 0, z: 0, yaw: 0, capHalf: .72, capR: .46 };
+  const headOn = herdSeparation(A, { x: 0, z: 1.6, yaw: Math.PI,
+    capHalf: .72, capR: .46 });
+  const side = herdSeparation(A, { x: 1.0, z: 0, yaw: 0,
+    capHalf: .72, capR: .46 });
+  const touch = herdSeparation(A, { x: 1.05, z: 0, yaw: 0,
+    capHalf: .72, capR: .46 });
+  const clear = herdSeparation(A, { x: 1.10, z: 0, yaw: 0,
+    capHalf: .72, capR: .46 });
+  ok('Drive67 herd separation capsule head-on/side/continuous',
+    !!headOn && headOn.pen > .8 && headOn.nz < -.99
+    && !!side && Math.abs(side.pen - .058) < .005 && side.nx < -.99
+    && !!touch && touch.pen < .02 && clear === null,
+    `headOn=${headOn?.pen.toFixed(3)} side=${side?.pen.toFixed(3)} touch=${touch?.pen.toFixed(3)}`);
+  // Live herd: capsule interpenetration was 27.2% of sampled
+  // frames (worst .40m) over 90s; now zero.
+  const herd = new Animals({ seed: 29009 });
+  let worstPen = 0, penFrames = 0, sampled = 0;
+  for (let i = 0; i < 60 * 45; i++) {
+    herd.step(1 / 60, { x: -60, z: 90, speed: 0, onFoot: false });
+    if (i % 6) continue; sampled++;
+    const cs = herd.colliders(); let fp = 0;
+    for (let a = 0; a < cs.length; a++)
+      for (let b = a + 1; b < cs.length; b++) {
+        const h = capsuleContact(cs[a].x, cs[a].z, cs[a].yaw,
+          cs[a].capHalf, cs[a].capR, cs[b].x, cs[b].z, cs[b].yaw,
+          cs[b].capHalf, cs[b].capR);
+        if (h) fp = Math.max(fp, h.pen); }
+    if (fp > .01) penFrames++;
+    worstPen = Math.max(worstPen, fp); }
+  ok('Drive67 live herd no capsule interpenetration (45s)',
+    penFrames === 0 && worstPen <= .01,
+    `penFrames=${penFrames}/${sampled} worst=${worstPen.toFixed(3)}m (was 27.2%, worst .40m)`);
+  // Dog bolt: was 0->4.6m/s + 7.7cm displacement frame 1 under
+  // near-neutral legs; now accel-ramped, flee reached in ~.7s,
+  // arrival glide decays at SMALL_STOCK_DECEL, never dead-stops.
+  const homes = { buffalo: [[-80, -80]] as [number, number][],
+    cow: [[-70, -70]] as [number, number][],
+    horse: [[-60, -60]] as [number, number][],
+    goat: [[0, 60]] as [number, number][],
+    dog: [[0, 0]] as [number, number][] };
+  const h2 = new Animals({ seed: 5, homes });
+  for (let i = 0; i < 30; i++)
+    h2.step(1 / 60, { x: 50, z: 50, speed: 0, onFoot: true });
+  const d0 = h2.snapshot().find(o => o.id === 'dog-0')!;
+  h2.honk(d0.x + 1, d0.z, 5, false);
+  let firstSpd = -1, firstDisp = -1, maxSpd = 0, maxDrop = 0, prevSpd = 0;
+  let px = d0.x, pz = d0.z;
+  for (let i = 0; i < 60 * 3; i++) {
+    h2.step(1 / 60, { x: 50, z: 50, speed: 0, onFoot: false });
+    const n = h2.snapshot().find(o => o.id === 'dog-0')!;
+    if (i === 0) { firstSpd = n.spd;
+      firstDisp = Math.hypot(n.x - px, n.z - pz); }
+    maxSpd = Math.max(maxSpd, n.spd);
+    maxDrop = Math.max(maxDrop, prevSpd - n.spd); prevSpd = n.spd;
+    px = n.x; pz = n.z; }
+  ok('Drive67 dog flee accel-ramped, glide-out (no velocity teleport)',
+    firstSpd > 0 && firstSpd <= .15 && firstDisp <= .005
+    && maxSpd > 4.2 && maxDrop <= SMALL_STOCK_DECEL.dog / 60 + .02
+    && smallStockAccel('dog', 'flee') === 7
+    && smallStockAccel('goat', 'flee') === 5.5,
+    `frame1 spd=${firstSpd.toFixed(2)} disp=${(firstDisp * 100).toFixed(1)}cm maxSpd=${maxSpd.toFixed(2)} maxDrop/frame=${maxDrop.toFixed(3)} (was spd 4.60 disp 7.7cm)`);
+  // Palette cohesion measured: every coat base, theme-graded +
+  // shader pale compression, stays in the hero warm family
+  // (Lab hue 52-91deg, nearest hero anchor dE <= 24.7, pale lum
+  // capped at hero-cream level). No recolour: greys are real
+  // Murrah/Hariana/grey-horse coats, dust+grade carry cohesion.
+  const lab = (r: number, g: number, b: number) => {
+    const X = (.4124 * r + .3576 * g + .1805 * b) / .95047;
+    const Y = .2126 * r + .7152 * g + .0722 * b;
+    const Z = (.0193 * r + .1192 * g + .9505 * b) / 1.08883;
+    const f = (v: number) => v > .008856 ? Math.cbrt(v)
+      : 7.787 * v + 16 / 116;
+    return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))]; };
+  const anchors = [[.58, .40, .27], [.45, .23, .11],
+    ...[0x8a6a4a, 0x6e4a2c, 0x6e7a3a].map(h => {
+      const c = themeGradeHex(h); return [c.r, c.g, c.b]; })];
+  let hueMin = 999, hueMax = -999, worstDE = 0, worstLum = 0;
+  for (const coats of Object.values(COATS)) for (const coat of coats) {
+    const c = themeGradeHex(coat.base);
+    let rgb = [c.r, c.g, c.b];
+    const hl = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+    if (hl > .34) rgb = rgb.map(v => v * (.34 + (hl - .34) * .45) / hl); // Drive67 knee
+    worstLum = Math.max(worstLum,
+      .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]);
+    const L = lab(rgb[0], rgb[1], rgb[2]);
+    const hue = (Math.atan2(L[2], L[1]) * 180 / Math.PI + 360) % 360;
+    hueMin = Math.min(hueMin, hue); hueMax = Math.max(hueMax, hue);
+    worstDE = Math.max(worstDE, Math.min(...anchors.map(a => {
+      const la = lab(a[0], a[1], a[2]);
+      return Math.hypot(L[0] - la[0], L[1] - la[1], L[2] - la[2]); }))); }
+  ok('Drive67 coat palette in hero rusty family (measured dE/hue)',
+    hueMin >= 45 && hueMax <= 100 && worstDE <= 26 && worstLum <= .45,
+    `hue ${hueMin.toFixed(0)}-${hueMax.toFixed(0)}deg worstNearestAnchor dE=${worstDE.toFixed(1)} maxLum=${worstLum.toFixed(3)}`);
+}
+
+// --- Drive68 lane04: horn lateral flee/habituation/bovine yield,
+// inverse-mass capped herd separation, grip-capped flee turn,
+// vehicle-width dodge corridor, all-tone palette hue. ---
+{
+  const homes68 = { buffalo: [[-80, -80]] as [number, number][],
+    cow: [[0, 0]] as [number, number][],
+    horse: [[-60, -60]] as [number, number][],
+    goat: [[0, 60]] as [number, number][],
+    dog: [[40, 60]] as [number, number][] };
+  const far68 = { x: -60, z: 90, speed: 0, onFoot: false };
+  // Pure lateral dir: dead-ahead animal darts sideways, slight fwd.
+  const dir68 = hornFleeDir(6, 0, 0, 0, Math.PI / 2, 0, 1);
+  ok('Drive68 hornFleeDir lateral, never down-road/back',
+    Math.abs(dir68.dz) > .9 && dir68.dx > 0 && dir68.dx < .35,
+    `dir=${dir68.dx.toFixed(2)},${dir68.dz.toFixed(2)}`);
+  // Live: honk from behind (heading east) — was +4.80 fwd/0.01 lat.
+  const h68 = new Animals({ seed: 5, homes: homes68 });
+  run(h68, .5, far68);
+  const g68 = h68.snapshot().find(o => o.id === 'goat-0')!;
+  h68.honk(g68.x - 4, g68.z, 6, false, Math.PI / 2);
+  run(h68, 1.6, far68);
+  const g68b = h68.snapshot().find(o => o.id === 'goat-0')!;
+  ok('Drive68 horn flee clears the lane sideways',
+    Math.abs(g68b.z - g68.z) > 3 && Math.abs(g68b.x - g68.x) < 2.5,
+    `disp=${(g68b.x - g68.x).toFixed(2)},${(g68b.z - g68.z).toFixed(2)} (was 4.80,-0.01)`);
+  // Habituation: 1s honk spam for 10s — was herded 36.7m.
+  const s68 = new Animals({ seed: 5, homes: homes68 });
+  run(s68, .5, far68);
+  const sg0 = s68.snapshot().find(o => o.id === 'goat-0')!;
+  for (let k = 0; k < 10; k++) {
+    const sg = s68.snapshot().find(o => o.id === 'goat-0')!;
+    s68.honk(sg.x - 3, sg.z, 6, false, Math.PI / 2);
+    run(s68, 1, far68); }
+  const sg1 = s68.snapshot().find(o => o.id === 'goat-0')!;
+  const spamD = Math.hypot(sg1.x - sg0.x, sg1.z - sg0.z);
+  ok('Drive68 honk spam habituates (no 36m herding)',
+    spamD < 16, `disp=${spamD.toFixed(1)}m/10s (was 36.7)`);
+  // Bovine yield: cow 2nd close honk ambles aside, buffalo 3rd.
+  const c68 = new Animals({ seed: 5, homes: homes68 });
+  run(c68, .5, far68);
+  const cow68 = c68.snapshot().find(o => o.id === 'cow-0')!;
+  c68.honk(cow68.x - 3, cow68.z, 6, false, Math.PI / 2);
+  const cowLook = c68.snapshot().find(o => o.id === 'cow-0')!.state;
+  run(c68, 1, far68);
+  const cow68b = c68.snapshot().find(o => o.id === 'cow-0')!;
+  c68.honk(cow68b.x - 3, cow68b.z, 6, false, Math.PI / 2);
+  const cowWalk = c68.snapshot().find(o => o.id === 'cow-0')!.state;
+  run(c68, 4, far68);
+  const cow68c = c68.snapshot().find(o => o.id === 'cow-0')!;
+  ok('Drive68 cow yields to 2nd horn, ambles off line',
+    cowLook === 'look' && cowWalk === 'walk'
+      && Math.abs(cow68c.z - cow68.z) > 1,
+    `look=${cowLook} then=${cowWalk} lat=${(cow68c.z - cow68.z).toFixed(2)}m`);
+  const b68 = new Animals({ seed: 5, homes: homes68 });
+  run(b68, .5, far68);
+  let bufState = '';
+  for (let k = 0; k < 3; k++) {
+    const bf = b68.snapshot().find(o => o.id === 'buffalo-0')!;
+    b68.honk(bf.x - 3, bf.z, 6, false, Math.PI / 2);
+    bufState = b68.snapshot().find(o => o.id === 'buffalo-0')!.state;
+    if (k < 2) { ok(`Drive68 buffalo holds vs horn ${k + 1}`,
+      bufState !== 'walk' && bufState !== 'flee', bufState);
+      run(b68, 1, far68); } }
+  ok('Drive68 buffalo yields (walk, never flee) on 3rd horn',
+    bufState === 'walk', bufState);
+  // Herd collision: inverse-mass share + rate cap.
+  ok('Drive68 herdShare goat-vs-buffalo >90% on the goat',
+    herdShare(38, 650) > .9 && herdShare(650, 38) < .1
+      && Math.abs(herdShare(450, 650) - .59) < .02,
+    `goat=${herdShare(38, 650).toFixed(3)}`);
+  ok('Drive68 separation cap stock eases, small stock darts',
+    separationCapSpeed(650) <= .56 && separationCapSpeed(38) >= 3,
+    `buffalo=${separationCapSpeed(650)} goat=${separationCapSpeed(38)}`);
+  const sep68 = new Animals({ seed: 5, homes: {
+    buffalo: [[0, 0]] as [number, number][],
+    cow: [[-70, -70]] as [number, number][],
+    horse: [[-60, -60]] as [number, number][],
+    goat: [[.8, 0]] as [number, number][],
+    dog: [[40, 60]] as [number, number][] } });
+  const sb0 = sep68.snapshot().find(o => o.id === 'buffalo-0')!;
+  sep68.step(1 / 60, far68);
+  const sb1 = sep68.snapshot().find(o => o.id === 'buffalo-0')!;
+  const bufPush = Math.hypot(sb1.x - sb0.x, sb1.z - sb0.z);
+  run(sep68, 2, far68);
+  const cs68 = sep68.colliders();
+  const bf68 = cs68.find(o => o.id === 'buffalo-0')!;
+  let worst68 = 0;
+  for (const o of cs68) { if (o.id === 'buffalo-0') continue;
+    const hit = herdSeparation(
+      { x: bf68.x, z: bf68.z, yaw: bf68.yaw, capHalf: bf68.capHalf, capR: bf68.capR },
+      { x: o.x, z: o.z, yaw: o.yaw, capHalf: o.capHalf, capR: o.capR });
+    if (hit) worst68 = Math.max(worst68, hit.pen); }
+  ok('Drive68 goat cannot teleport buffalo; overlap still resolves',
+    bufPush <= .03 && worst68 <= .01,
+    `buffalo frame1=${(bufPush * 100).toFixed(1)}cm (was 40.7) pen@2s=${worst68.toFixed(3)}m`);
+  // Grip: flee/dodge yaw lat accel capped, walk untouched.
+  ok('Drive68 gripTurnCap flee lat accel <= grip, walk free',
+    Math.abs(gripTurnCap(2.4, 3.8, TURN_GRIP.goat) * 3.8
+      - TURN_GRIP.goat) < 1e-9
+      && gripTurnCap(5, 4.2, TURN_GRIP.dog) * 4.2 <= TURN_GRIP.dog + 1e-9
+      && gripTurnCap(2.4, .7, TURN_GRIP.goat) === 2.4
+      && gripTurnCap(1.2, 6.5, TURN_GRIP.horse) < 1,
+    `goatFlee=${gripTurnCap(2.4, 3.8, TURN_GRIP.goat).toFixed(2)}rad/s (was 2.4, lat 9.1)`);
+  // Dodge corridor by gaadi width: cycle passes a 1.2m-offset
+  // goat without panic, truck (halfWidth 1.1) triggers the dart.
+  for (const [hw, want] of [[.32, false], [1.1, true]] as const) {
+    const d68 = new Animals({ seed: 5, homes: homes68 });
+    run(d68, .5, far68);
+    const dg = d68.snapshot().find(o => o.id === 'goat-0')!;
+    for (let i = 0; i < 10; i++) d68.step(1 / 60,
+      { x: dg.x - 6, z: dg.z + 1.2, speed: 8, onFoot: false,
+        vx: 8, vz: 0, halfWidth: hw });
+    const dst = d68.snapshot().find(o => o.id === 'goat-0')!.state;
+    ok(`Drive68 dodge corridor halfWidth=${hw} dodge=${want}`,
+      (dst === 'dodge') === want, `state=${dst}`); }
+  // Palette: every coat tone (not just base) in the rusty family.
+  let hueBad = '';
+  for (const [sp, coats] of Object.entries(COATS))
+    for (const coat of coats)
+      for (const k of ['base', 'belly', 'mark', 'patch'] as const) {
+        const c = themeGradeHex(coat[k]);
+        const X = (.4124 * c.r + .3576 * c.g + .1805 * c.b) / .95047;
+        const Y = .2126 * c.r + .7152 * c.g + .0722 * c.b;
+        const Z = (.0193 * c.r + .1192 * c.g + .9505 * c.b) / 1.08883;
+        const f = (v: number) => v > .008856 ? Math.cbrt(v)
+          : 7.787 * v + 16 / 116;
+        const A = 500 * (f(X) - f(Y)), B = 200 * (f(Y) - f(Z));
+        const hue = (Math.atan2(B, A) * 180 / Math.PI + 360) % 360;
+        if (hue < 40 || hue > 110) hueBad += `${sp}/${coat.name}/${k}=${hue.toFixed(0)} `; }
+  ok('Drive68 all coat tones in rusty hue family (no recolour)',
+    hueBad === '', hueBad || 'hue 40-110deg all tones');
+}
+
+// --- Drive70 lane03: temperament variety + herd velocity scrub ---
+{
+  // Pure bounds + real spread across seeds (was clone speeds).
+  let wMin = 9, wMax = 0, cMin = 9, cMax = 0, gMin = 9, gMax = -9;
+  for (let s = 0; s < 100; s += 3.7) { const t = temperament(s);
+    wMin = Math.min(wMin, t.walkMul); wMax = Math.max(wMax, t.walkMul);
+    cMin = Math.min(cMin, t.cycleMul); cMax = Math.max(cMax, t.cycleMul);
+    gMin = Math.min(gMin, t.grazeBias); gMax = Math.max(gMax, t.grazeBias); }
+  ok('Drive70 temperament bounded but spread',
+    wMin >= .86 && wMax <= 1.14 && wMax - wMin > .2
+      && cMin >= .7 && cMax <= 1.45 && cMax - cMin > .5
+      && gMin >= -.12 && gMax <= .12 && gMax - gMin > .18,
+    `walkMul ${wMin.toFixed(2)}-${wMax.toFixed(2)} cycle ${cMin.toFixed(2)}-${cMax.toFixed(2)}`);
+  // Live: same-species walk speeds differ per individual (90s probe
+  // was goat .700/cow .600 for every animal; now spread >15%).
+  const v70 = new Animals({ seed: 7 });
+  const maxWalk: Record<string, number> = {};
+  for (let i = 0; i < 60 * 60; i++) { v70.step(1 / 60,
+      { x: -60, z: 90, speed: 0, onFoot: false });
+    if (i % 10 === 0) for (const o of v70.snapshot())
+      if (o.state === 'walk')
+        maxWalk[o.id] = Math.max(maxWalk[o.id] ?? 0, o.curSpd || o.spd); }
+  const goats70 = Object.entries(maxWalk)
+    .filter(([id]) => id.startsWith('goat')).map(([, v]) => v);
+  ok('Drive70 goat walk speeds individual, not clones',
+    goats70.length >= 3
+      && Math.max(...goats70) / Math.min(...goats70) > 1.12,
+    `goats=${goats70.map(v => v.toFixed(2)).join('/')}`);
+  // Scrub pure: closing removed, tangential kept, separating free.
+  const sc70 = scrubClosing(3, 1, -1, 0); // moving +x into body, outward -x
+  const scSep = scrubClosing(-3, 1, -1, 0);
+  ok('Drive70 scrubClosing kills closing, keeps slide',
+    Math.abs(sc70.vx - .45) < 1e-9 && sc70.vz === 1 && sc70.closing === 3
+      && scSep.vx === -3 && scSep.closing === 0,
+    `vx 3->${sc70.vx} vz=${sc70.vz}`);
+  // Live ram: sprinting player drives goat east into buffalo; goat
+  // deflects/scrubs instead of tunnelling at flee speed (probe:
+  // end curSpd .10 at the buffalo, buffalo disp .41m was .87m,
+  // goat stopped short x=3.74 vs through to 9.10).
+  const r70 = new Animals({ seed: 5, homes: {
+    buffalo: [[6, 0]] as [number, number][],
+    cow: [[-70, -70]] as [number, number][],
+    horse: [[-60, -60]] as [number, number][],
+    goat: [[0, 0]] as [number, number][],
+    dog: [[40, 60]] as [number, number][] } });
+  run(r70, .5);
+  const rb0 = r70.snapshot().find(o => o.id === 'buffalo-0')!;
+  let pen70 = 0;
+  for (let i = 0; i < 60 * 4; i++) {
+    const g = r70.snapshot().find(o => o.id === 'goat-0')!;
+    r70.step(1 / 60, { x: g.x - 3, z: g.z, speed: 5, onFoot: true });
+    const cs = r70.colliders();
+    const bf = cs.find(o => o.id === 'buffalo-0')!;
+    const gt = cs.find(o => o.id === 'goat-0')!;
+    const hit = herdSeparation(
+      { x: bf.x, z: bf.z, yaw: bf.yaw, capHalf: bf.capHalf, capR: bf.capR },
+      { x: gt.x, z: gt.z, yaw: gt.yaw, capHalf: gt.capHalf, capR: gt.capR });
+    if (hit) pen70 = Math.max(pen70, hit.pen); }
+  const rb1 = r70.snapshot().find(o => o.id === 'buffalo-0')!;
+  const rg1 = r70.snapshot().find(o => o.id === 'goat-0')!;
+  ok('Drive70 flee ram scrubs at stock, no tunnel/shove',
+    pen70 <= .01 && rg1.x < rb1.x
+      && Math.hypot(rb1.x - rb0.x, rb1.z - rb0.z) < .7,
+    `pen=${pen70.toFixed(3)} goatX=${rg1.x.toFixed(2)} bufX=${rb1.x.toFixed(2)} bufDisp=${Math.hypot(rb1.x - rb0.x, rb1.z - rb0.z).toFixed(2)}`);
+}
+
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

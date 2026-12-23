@@ -223,7 +223,11 @@ export class AnimalLife {
     // the shader does the big motion.
     let pitch = (breath - 0.5) * 0.022;
     if (moving && inp.gaitPhase !== undefined)
-      pitch += Math.sin(inp.gaitPhase * (sp === 'dog' ? 1 : 2)) *
+      // Drive66: dog bound fore td ph~4.2-4.7 (was 1.6-2.1 under
+      // the reversed u), so the 1x nod flips to stay head-down
+      // over fore stance; goat/bovine 2x is shift-invariant.
+      pitch += (sp === 'dog' ? -Math.sin(inp.gaitPhase)
+        : Math.sin(inp.gaitPhase * 2)) *
         (fleeing ? 0.05 : 0.032);
     if (graze > 0.45 && !moving)
       pitch += Math.pow(Math.max(0, Math.sin(this.t * 1.45)), 3) *

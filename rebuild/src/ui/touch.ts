@@ -24,7 +24,7 @@ import { appendToBody } from './dom.ts'; // Drive45 w12
 export interface TouchOpts {
   /** Fired on every fresh GAS press (cycle pedal tap). */
   onTap: () => void;
-  /** Fired on F/E/Q/V/H/Esc press, and on Space press (Drive18:
+  /** Fired on F/E/Q/V/H/T/C/R/TouchCam press, and on Space press (Drive18:
    *  on-foot dialogue advance; driving Space is the held
    *  handbrake in `keys`, the action callback is extra). */
   onAction: (code: string) => void;
@@ -39,6 +39,9 @@ export interface TouchOpts {
   onBrakeDepth?: (depth: number | undefined) => void;
   /** Drive32 w80: fresh steer press order (last-key-wins parity). */
   onSteer?: (code: string) => void;
+  /** Drive67 lane12: last finger lifted off a code (Space lift =
+   *  short-hop jump cut in main.ts, keyboard keyup parity). */
+  onRelease?: (code: string) => void;
 }
 
 /**
@@ -126,30 +129,52 @@ interface BtnSpec {
  * ('◉ halka brake', keyboard hint fixed Drive16) — while the
  * buttons themselves kept saying 'zor brake' / 'drift' in every
  * context. main.ts pushes the context via setContext (below) so
- * button, aria-label and hint agree. On foot Space advances
- * dialogue (wired in main.ts onAction), hence 'baat'.
+ * button, aria-label and hint agree. Drive60 w01: on foot Space
+ * jumps ('kood'); while dialogue is open main.ts onAction still
+ * advances talk with it (dlg branch runs first).
  */
 export type TouchContext = 'foot' | 'cycle' | 'vehicle';
 export const TOUCH_CONTEXT_LABELS: Record<TouchContext,
-  Record<'Space' | 'ShiftLeft', { sub: string; aria: string }>> = {
+  Record<'Space' | 'ShiftLeft' | 'KeyC' | 'KeyH', { sub: string; aria: string }>> = {
   foot: {
-    Space: { sub: 'baat', aria: 'Advance dialogue (baat)' },
+    Space: { sub: 'koodo', aria: 'Jump (koodo) / advance dialogue' }, // Drive60 w08
     ShiftLeft: { sub: 'daud', aria: 'Sprint (daud)' },
+    // Drive63 lane02: C on foot toggles crouch (keyboard parity).
+    KeyC: { sub: 'jhuko', aria: 'Crouch toggle (jhuko)' },
+    // Drive64 lane15: H on foot is hat/scold (honk()), not horn —
+    // the button said 'horn' while the hint said '📯 hat'.
+    KeyH: { sub: 'hat', aria: 'Shoo animal (hat)' },
   },
   cycle: {
     Space: { sub: 'halka brake', aria: 'Light brake (halka brake)' },
     ShiftLeft: { sub: 'zor brake', aria: 'Strong brake' },
+    // Drive63 lane02: C driving cycles camera back (V/C parity;
+    // touch V is the gaadi button, so camera gets its own pair).
+    KeyC: { sub: 'cam◀', aria: 'Camera view previous' },
+    KeyH: { sub: 'ghanti', aria: 'Bell (ghanti)' },
   },
   vehicle: {
     Space: { sub: 'drift', aria: 'Handbrake drift' },
     ShiftLeft: { sub: 'zor brake', aria: 'Strong brake' },
+    KeyC: { sub: 'cam◀', aria: 'Camera view previous' },
+    KeyH: { sub: 'horn', aria: 'Horn' },
   },
 };
 
 export const TOUCH_CONTEXT_VISIBLE: Record<TouchContext, string[]> = {
-  foot: ['KeyE','KeyQ','Space','KeyV','KeyH','Escape'],
-  cycle: ['KeyF','Space','KeyV','KeyH'],
-  vehicle: ['KeyF','Space','KeyV','KeyH','KeyR'], // Drive43 w10: tow rope was keyboard-only (R) — touch tractor could never attach/detach
+  // Drive63 lane02: KeyT baat (talk/stand/handpump was keyboard-only
+  // — prompt tap was the only touch route and a gaadi/horse/house
+  // line could steal it), KeyC jhuko. Drive60 w08 darwaza (KeyB).
+  // Drive64 lane15: Escape removed — it was visible only on foot
+  // outside dialogue, where onAction had no Escape branch, and
+  // hidden+pointer-none during dialogue (body.dlg-open): a button
+  // dead in every state (panel ✕/tap closes talk, taught there).
+  // KeyR everywhere: recoveryPrompt teaches 🪢 kholo while towing
+  // in ANY context, but the button existed only in a vehicle, so
+  // on foot/cycle the taught detach press did not exist.
+  foot: ['KeyE','KeyT','KeyQ','Space','KeyB','KeyC','KeyV','KeyH','KeyR'],
+  cycle: ['KeyF','Space','KeyV','KeyH','KeyC','TouchCam','KeyR'],
+  vehicle: ['KeyF','Space','KeyV','KeyH','KeyR','KeyC','TouchCam'], // Drive43 w10: tow rope was keyboard-only (R) — touch tractor could never attach/detach
 };
 const STEER: BtnSpec[] = [
   { code: 'KeyA', label: '◀', cls: 't-steer', aria: 'Steer left', kind: 'hold' },
@@ -163,10 +188,21 @@ const ACTIONS: BtnSpec[] = [
   { code: 'Space', label: '◉', sub: 'drift', cls: 't-act', aria: 'Handbrake drift', kind: 'hold' },
   // Drive7: touch had no way to change vehicle (1-6 keyboard-only).
   { code: 'KeyV', label: '🚗', sub: 'gaadi', cls: 't-act', aria: 'Change vehicle', kind: 'action' },
-  // Drive8: horn + dialogue-close were keyboard-only (H / Esc).
+  // Drive8: horn was keyboard-only (H). Drive64 lane15: no Escape
+  // button (dead in every state — see TOUCH_CONTEXT_VISIBLE).
   { code: 'KeyH', label: '📯', sub: 'horn', cls: 't-act', aria: 'Horn', kind: 'action' },
   { code: 'KeyR', label: '🪢', sub: 'rassi', cls: 't-act', aria: 'Tow rope attach / detach (rassi)', kind: 'action' },
-  { code: 'Escape', label: '✕', sub: 'band', cls: 't-act', aria: 'Close dialogue', kind: 'action' },
+  { code: 'KeyB', label: '🚪', sub: 'darwaza', cls: 't-act', aria: 'Open or close door (darwaza)', kind: 'action' }, // Drive60 w08
+  // Drive63 lane02: T verb (talk / stand / handpump / advance talk)
+  // had no touch button at all.
+  { code: 'KeyT', label: '💬', sub: 'baat', cls: 't-act', aria: 'Talk / stand / handpump (baat)', kind: 'action' },
+  // Drive63 lane02: C = crouch toggle on foot, camera-prev driving
+  // (sub/aria relabelled per context above, like Space/STOP).
+  { code: 'KeyC', label: 'C', sub: 'cam◀', cls: 't-act', aria: 'Camera view previous', kind: 'action' },
+  // Drive63 lane02: camera-next. Touch-only code (keyboard V is
+  // camera, but touch V is the gaadi-change button); main.ts maps
+  // it to the same camView cycle. Never read from `keys`.
+  { code: 'TouchCam', label: '📷', sub: 'camera', cls: 't-act', aria: 'Camera view next', kind: 'action' },
 ];
 const PEDALS: BtnSpec[] = [
   { code: 'KeyW', label: '▲', sub: 'gas', cls: 't-pedal t-gas', aria: 'Accelerate / pedal', kind: 'tap' },
@@ -225,7 +261,7 @@ export function mountTouch(keys: Set<string>, opts: TouchOpts): TouchHandle {
     // holds it (alternating-finger tapping is how cycle sprint works).
     if (spec.kind === 'tap') opts.onTap();
     if (first && (spec.kind === 'action' || spec.code === 'Space'))
-      opts.onAction(spec.code); // Drive18: foot Space = baat advance
+      opts.onAction(spec.code); // Drive60: foot Space = jump (dlg advance in main onAction)
     if (spec.code === 'KeyS' && opts.onBrakeDepth) {
       // Second/third finger takes ownership at the CURRENT depth.
       opts.onBrakeDepth(brake.press(pointerId, performance.now(), clientY));
@@ -247,6 +283,7 @@ export function mountTouch(keys: Set<string>, opts: TouchOpts): TouchHandle {
     if (ids.size === 0) {
       held.delete(spec.code);
       keys.delete(spec.code);
+      opts.onRelease?.(spec.code); // Drive67 lane12
       els.get(spec.code)?.classList.remove('on');
       els.get(spec.code)?.setAttribute('aria-pressed', 'false');
     }
@@ -256,6 +293,7 @@ export function mountTouch(keys: Set<string>, opts: TouchOpts): TouchHandle {
     clearBrakeDepth();
     for (const code of held.keys()) {
       keys.delete(code);
+      opts.onRelease?.(code); // Drive67 lane12
       els.get(code)?.classList.remove('on');
       els.get(code)?.setAttribute('aria-pressed', 'false');
     }
@@ -412,7 +450,7 @@ export function mountTouch(keys: Set<string>, opts: TouchOpts): TouchHandle {
       if (ctx === context) return;
       context = ctx;
       applyVisible(ctx);
-      for (const code of ['Space', 'ShiftLeft'] as const) {
+      for (const code of ['Space', 'ShiftLeft', 'KeyC', 'KeyH'] as const) {
         const { sub, aria } = TOUCH_CONTEXT_LABELS[ctx][code];
         const subEl = subs.get(code), el = els.get(code);
         if (subEl) {

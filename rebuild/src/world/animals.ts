@@ -1,3 +1,69 @@
+// Drive68 lane04 (procedural only, Quaternius pick still pending):
+// horn flee was radial — honk from behind sent goat/dog/horse
+// straight down the road ahead of the gaadi (measured +4.80m
+// forward, 0.01m lateral in 1.6s; NPCs got lateral dodge Drive44,
+// animals never did), honk spam re-triggered flee forever (goat
+// herded 36.7m in 10s), and cow/buffalo never yielded to a horn
+// at all (look-up only, alternating moved=0). Now: lateral flee
+// off the approach line (heading from main), 4s horn habituation,
+// cow ambles aside on 2nd close honk / buffalo on 3rd (scold
+// counts unchanged). Herd separation share was flee-flag based:
+// a goat shoved a 650kg buffalo 0.407m in ONE frame (44% share,
+// full pen resolved positionally). Share is now inverse-mass
+// with a per-species correction-rate cap (buffalo <=.55m/s).
+// Flee/dodge yaw caps ignored grip: goat flee lat accel 9.1,
+// dog 11.0, dog dodge yaw 21 m/s^2; turn rate now grip-capped
+// by speed and flee slows in the turn like walk. Predictive
+// dodge corridor was capR+1.0m for every gaadi — cycle and
+// truck alike; now capR + vehicle halfWidth + .25 (main feeds
+// FOOTPRINT r, default .75 = old law). Palette re-measured all
+// coat tones (base/belly/mark/patch): hue inside 40-110deg,
+// no recolour. Still clay ceiling — reactions only, not realism.
+// Drive67 lane04 (procedural only, Quaternius pick still pending):
+// herd separation was an orientation-blind circle (min centre dist
+// 1.15*(capR sum)): two buffalo nose-to-tail could interpenetrate
+// 1.30m, horse 1.44m, cow 1.00m before it engaged — live herd
+// sampled 27.2% of frames with capsule pen >1cm, worst .40m.
+// Separation is now capsule-vs-capsule (herdSeparation, inflated
+// radii keep the old 15% side margin continuous at contact).
+// Goat/dog body velocity teleported on bolt (0->4.6m/s dog flee in
+// one frame, 7.7cm displacement under near-neutral legs, stance
+// hoof 22% of ground speed frame 1, ~12.5cm integrated skate):
+// walk/flee/dodge now accel-ramp like horse/bovine, arrival glides
+// out instead of stopping dead (goat react .75->.85s so the ramped
+// dodge still clears a fast vehicle). Palette measured (hue
+// 52-91deg, worst nearest-hero-anchor dE 24.7): pale-coat lum
+// .489 vs hero cream .429 tightened via pale compression.
+// Still clay ceiling — spacing/accel only, not realism.
+// Drive66 lane03 (procedural only, Quaternius pick still pending):
+// horse/goat/dog shader u=fract(cyc+off-.75) made touchdown land at
+// cyc=.75-off, REVERSING the authored offset tables: walk footfalls
+// were FR,RR,FL,RL (diagonal-sequence, primate-style) not the
+// lateral sequence RL,FL,RR,FR bovine already had; canter put the
+// lead fore BEFORE the diagonal pair (suspension after the pair,
+// not the lead); gallop/dog-bound ran the opposite lead to the
+// table/tests. u=fract(cyc-off+.25) => touchdown cyc=off+.25:
+// walk FR,RL,FL,RR (lateral, fore touchdowns FR@0/FL@.5 unchanged
+// so body-roll/head-nod walk timing is untouched), canter
+// RL,RR+FL,FR, gallop/bound RL,RR,FL,FR as authored. Gallop/bound
+// phase-locked terms (head nod, spine pitch/flex, barrel shrink,
+// dog life pitch) sign-flipped to keep their footfall relation;
+// suspension lift re-phased to the measured suspension centre
+// (sin(phase+.53), max ph=1.04 = gallop suspension centre; was
+// sin(phase+4), max 1.13rad after centre). Bovine untouched.
+// Still clay ceiling — sequence only, not realism.
+// Drive64 lane09 (procedural only, Quaternius pick still pending):
+// gait amp was written raw from the speed law: animalGait/bovineGait
+// amp floors at .34/.40, so the frame gs crossed .05 m/s (and the
+// frame it fell back) every leg teleported between neutral and the
+// frozen phase pose — up to .28m hoof fore-aft in one frame
+// (buffalo; goat .16m, dog .14m; horse dodge .46m), every wander
+// start/stop. Displayed amp is now a rate-limited envelope
+// (gaitAmpStep) and phase rate scales by sin(law)/sin(disp) x
+// duty ratio, capped 1.8x (gaitRateScale: short first steps at
+// quicker cadence) so stance hoof speed stays = ground speed
+// through the ~.12s unfold / ~.2s settle. Steady-state amp,
+// duty, footfall order unchanged. Still clay ceiling.
 // Drive57 w02 (procedural only, Quaternius pick still pending):
 // buffalo/cow/horse barrel was a merged-ellipsoid sausage: widest
 // at the waist (plan view), near-circular cross-section (upper
@@ -195,12 +261,32 @@ import { insideDakghar } from './dakghar.ts'; // Drive32 interior keep-out
 import { footfallCrossings } from '../ui/stepAudio.ts'; // Drive37 X09
 import { AnimalLife, relativeBearing } from './animalLife.ts'; // Drive38 A05
 import { compactInstances, cameraFrustum, shadowFrustum, sphereLive } from './faunaCull.ts'; // Drive57 w09
+import { themeMaterial, themeGradeHex, THEME_GRADE_GLSL } from './theme.ts'; // Drive60 w06 rusty unify
+import { crushImpact, startCrush, stepCrush, crushPose,
+  type CrushBody, type CrushTier } from '../sim/crush.ts'; // Drive61 wB
+import { footprintOffsets } from '../sim/collision.ts'; // Drive63 lane04
+import { HORSE_RIDE, stepHorseRide, horseSurfaceDist, canClearFence,
+  rideImpactScrub, horseGaitLaw, capsuleContact, herdScrubFrac,
+  jumpPitch, jumpAirFrac, LAND_RECOVER, canDismount, horseGroundCap,
+  type RideInput, type RideGround } from './horseRide.ts'; // Drive58 w02 + Drive60 w03 + Drive66 lane02 + Drive67 lane03
 
 export type Species = 'buffalo' | 'cow' | 'horse' | 'goat' | 'dog';
 export interface AnimalPlayer { x: number; z: number; speed?: number; onFoot?: boolean;
   /** w16: player velocity for predictive dodge (vehicle only). */
-  vx?: number; vz?: number }
+  vx?: number; vz?: number;
+  /** Drive68: vehicle half-width (FOOTPRINT r) for the dodge
+   *  corridor; omit = .75 (the old capR+1.0 law). */
+  halfWidth?: number }
 export interface AnimalsOpts { seed?: number; heightAt?: (x: number, z: number) => number;
+  /** Drive67 lane03: ground under the ridden horse (surface grip/
+   *  roll + water/mud depth); grade is derived from heightAt along
+   *  the heading in rideStep. Omit = firm flat (unit tests). */
+  groundAt?: (x: number, z: number) => RideGround;
+  /** Drive68 lane03: ridden horse knocks pushable/knockable props
+   *  (cones/crates) instead of walling on them; main wires
+   *  knockRoadProp. Omit = props still pass through, unknocked. */
+  onKnockProp?: (id: string, vx: number, vz: number,
+    x: number, z: number) => void;
   homes?: Partial<Record<Species, [number, number][]>>;
   onSound?: (id: string, x: number, z: number, seed?: string) => void; // Drive43 seed=animal id, per-individual pitch
   /** Drive30 w03: when given, every animal registers a capsule
@@ -271,7 +357,7 @@ const SPEC: Record<Species, Spec> = {
     // Drive49 grazeDrop +.06 offsets head counter-rot nose lift
     // Drive52 w04 grazeDrop .24->.292: shorter face, graze nose held
     profile: 'animal-scatter', graze: 1.08, grazeDrop: .292, walk: .7, flee: 3.8, r: .42, capHalf: .23, capR: .22,
-    mass: 38, react: .75, dodgeSpd: 3.6, lossCap: .08, shorHit: 5, izzatHit: -1,
+    mass: 38, react: .85, dodgeSpd: 3.6, lossCap: .08, shorHit: 5, izzatHit: -1,
     homes: [[4, 48], [6, 50], [-4, 52], [10, 34], [-11.5, 48], [2, 36]] },
   // Drive35: measured .86m tall / 1.32m long on a .56m-withers dog.
   dog: { n: 4, len: .74, h: .56, leg: .34, neck: .20, head: .27,
@@ -284,18 +370,29 @@ const SPEC: Record<Species, Spec> = {
     // w03 re-home: (9,49) inside house-a-ne, (-2,42) on haveli door-step
     homes: [[-2, 43], [5, 44], [-21, 52.8], [7, 49], [-8, 55]] } }; // Drive32: [-16,47] was INSIDE Dakghar (dog on counter run, Drive31 shot)
 const SPECIES = Object.keys(SPEC) as Species[];
-type State = 'graze' | 'idle' | 'walk' | 'flee' | 'look' | 'eat' | 'dodge'; // w16 dodge
+type State = 'graze' | 'idle' | 'walk' | 'flee' | 'look' | 'eat' | 'dodge' | 'down'; // w16 dodge + Drive61 wB crush-down
+/** Drive61 wB planted-body brace: stock anchors through its legs,
+ *  small stock is a free body. See sim/crush.ts. */
+const BRACE: Record<Species, number> = { buffalo: 6, cow: 5, horse: 1.6, goat: 1, dog: 1 };
 interface Animal { sp: Species; idx: number; id: string; x: number; z: number;
   yaw: number; state: State; t: number; phase: number; graze: number;
   tx: number; tz: number; home: [number, number]; hitCd: number; seed: number;
   pinned?: boolean; vocalT: number; tail: number; // w03 vocal+tail
+  ridden?: boolean; rideSpd: number; ridePhase: number; // Drive58 w02
+  rideY: number; rideVy: number; rideAirT: number; rideJumpCd: number; // Drive60 w03 jump arc
+  rideJumpBuf: number; // Drive63 lane05 buffered Space
+  rideSteer: number; rideLandT: number; rideJumpVy0: number; // Drive66 lane02
+  rideClip?: boolean; // Drive68 lane03 fence-clip event once per jump
   vx: number; vz: number; verbCd: number; streak: number; streakT: number;
+  hornCd: number; hornStreak: number; hornStreakT: number; // Drive68 horn habituation/yield
   px: number; pz: number; spd: number; // Drive36 w07 actual-displacement gait
   // Drive37 A02 bovine: accel-ramped walk speed, dodge burst target
   // (current velocity chases it), head/ear/blink life state.
   curSpd: number; dvx: number; dvz: number;
   headYaw: number; ear: number; blinkT: number; blink: number;
-  life: AnimalLife; prevYaw: number } // Drive38 A05 life + yaw-rate
+  life: AnimalLife; prevYaw: number; // Drive38 A05 life + yaw-rate
+  gaitAmp: number; // Drive64 displayed-amp envelope (aAnim.z)
+  crush: CrushBody | null } // Drive61 wB ragdoll-lite body
 /** Drive32 w03: Dakghar door corridor. w02 moved the STAGED buffalo/
  *  horse off the spawn->door path, but release() re-homed them at the
  *  staged spot and wander targets ran home+-7m — the immovable
@@ -363,7 +460,7 @@ export function animalGait(speed: number, leg: number) {
  *  leg*(1-cos amp) into the air at touchdown/liftoff (horse walk:
  *  ~10cm float, only partly masked by fetlock extension + bob). */
 export function quadrupedLegPose(u: number, amp: number, duty: number,
-    foldMax = Math.max(.35, Math.min(.70, amp * 1.25))) {
+    foldMax = Math.min(.70, amp * 1.25)) { // Drive64: no .35 floor — envelope-ramp amp folds proportionally
   const uu = ((u % 1) + 1) % 1;
   let f: number, fold = 0;
   const stance = uu < duty;
@@ -405,6 +502,145 @@ export function bovineLegPose(u: number, amp: number) {
   // math bovine pioneered Drive37, now horse/goat/dog too).
   return quadrupedLegPose(u, amp,
     Math.max(.52, Math.min(.64, 1.04 - amp)));
+}
+/** Drive64 lane09 displayed-amp envelope, pure: rate-limit the
+ *  shader amp toward the gait-law amp (attack 3.5 rad/s — a startle
+ *  still unfolds in ~.12s — release 2.2 rad/s settle-to-square).
+ *  Was raw law amp: floors .34/.40 meant a one-frame leg teleport
+ *  of up to .28m hoof fore-aft at every walk start/stop. */
+export function gaitAmpStep(prev: number, target: number, dt: number): number {
+  // Attack scales with target: walk amp unfolds ~.12s (3.5 rad/s
+  // cap), flee/gallop amp (.62-.80, body already bolting) in
+  // ~.07s — a startle launch over 4 frames, not .23s of leg-drag
+  // at 4.6 m/s and not a one-frame teleport either.
+  const attack = target > .5 ? target * 14 : Math.max(3.5, target * 8);
+  const rate = (target > prev ? attack : 2.2) * Math.max(0, dt);
+  return prev + Math.max(-rate, Math.min(rate, target - prev));
+}
+/** Drive64 lane09 phase-rate scale for a displayed amp below the
+ *  law amp, pure: stance hoof speed = 2*leg*sin(disp)*rate /
+ *  (2pi*dutyDisp), so a displayed amp below the law amp needs a
+ *  proportionally QUICKER cadence to keep hoof speed = ground
+ *  speed (short first steps, like a real animal accelerating).
+ *  1 at steady state, capped 1.8x near amp 0. */
+export function gaitRateScale(dispAmp: number, lawAmp: number,
+    dispDuty: number, lawDuty: number): number {
+  if (lawAmp <= .001 || dispAmp <= .001) return 1.8;
+  // Exact no-skate scale is sin(law)/sin(disp) x dutyDisp/dutyLaw
+  // (>1: short steps need quicker cadence); capped at 1.8 so the
+  // first frames at amp~0 do not spin the phase frantically —
+  // residual slide there is ~1cm at near-neutral amp.
+  return Math.max(1, Math.min(1.8, Math.sin(lawAmp) / Math.sin(dispAmp)
+    * dispDuty / Math.max(.01, lawDuty)));
+}
+/** Drive67 lane04 herd separation, pure: capsule-vs-capsule spine
+ *  contact with both radii inflated x1.15, so the correction is
+ *  the old circle law's 15% side margin but orientation-aware —
+ *  nose-to-tail stock separates at spine distance, not after the
+ *  bodies have already overlapped by up to 1.44m (horse). pen is
+ *  continuous at the inflated boundary (0 at first touch), so
+ *  grazing neighbours ease apart, never pop. Normal points from
+ *  B toward A (capsuleContact convention). */
+export interface HerdBody { x: number; z: number; yaw: number;
+  capHalf: number; capR: number }
+export function herdSeparation(a: HerdBody, b: HerdBody):
+    { pen: number; nx: number; nz: number } | null {
+  const hit = capsuleContact(a.x, a.z, a.yaw, a.capHalf, a.capR * 1.15,
+    b.x, b.z, b.yaw, b.capHalf, b.capR * 1.15);
+  return hit ? { pen: hit.pen, nx: hit.nx, nz: hit.nz } : null;
+}
+/** Drive68 herd collision, pure: separation share is inverse
+ *  mass (was flee-flag 1 vs .35 — a 38kg goat took only 56% of
+ *  the correction and teleported a 650kg buffalo .41m in one
+ *  frame), and the positional correction rate is capped by mass
+ *  so stock eases, never pops (buffalo .55, cow .8, horse .75,
+ *  goat/dog 3.5 m/s — pair cap still exceeds walk closing speed
+ *  so live-herd pen cannot accumulate). */
+export function herdShare(massA: number, massB: number): number {
+  const ia = 1 / Math.max(1, massA), ib = 1 / Math.max(1, massB);
+  return ia / (ia + ib);
+}
+export function separationCapSpeed(mass: number): number {
+  return Math.max(.55, Math.min(3.5, 360 / Math.max(1, mass)));
+}
+/** Drive68 gait grip, pure: yaw-rate cap limited by lateral
+ *  grip (lat accel = speed * yaw rate). Walk speeds never bind
+ *  (goat walk .7*2.4=1.7 < 5.5); flee/dodge do (dog flee was
+ *  4.6*2.4=11.0 m/s^2, dog dodge yaw 4.2*5=21). */
+export function gripTurnCap(cap: number, speed: number,
+    grip: number): number {
+  return Math.min(cap, grip / Math.max(.1, Math.abs(speed)));
+}
+export const TURN_GRIP: Record<Species, number> = {
+  buffalo: 3, cow: 3, horse: 6, goat: 5.5, dog: 5.5 };
+/** Drive68 horn flee direction, pure: lateral off the vehicle
+ *  approach line (side the animal already stands on, facing
+ *  tiebreak dead-ahead) with a slight forward bias so it never
+ *  darts back into the gaadi — was radial, straight down-road.
+ *  heading = travel direction (caller flips for reverse). */
+export function hornFleeDir(ax: number, az: number, hx: number,
+    hz: number, heading: number, yaw: number,
+    seed: number): { dx: number; dz: number } {
+  const fx = Math.sin(heading), fz = Math.cos(heading);
+  const relx = ax - hx, relz = az - hz;
+  const lat = relx * fz - relz * fx;
+  let side: number;
+  if (Math.abs(lat) > .15) side = Math.sign(lat);
+  else { // dead ahead: dart the way the body already faces
+    const px = fz, pz = -fx;
+    const facing = px * Math.sin(yaw) + pz * Math.cos(yaw);
+    side = Math.abs(facing) > .1 ? Math.sign(facing)
+      : (Math.floor(seed) % 2 ? 1 : -1);
+  }
+  const dx = fz * side + fx * .28, dz = -fx * side + fz * .28;
+  const l = Math.hypot(dx, dz) || 1;
+  return { dx: dx / l, dz: dz / l };
+}
+/** Drive67 lane04 small-stock accel law, pure: goat/dog were the
+ *  last instant-velocity species (horse Drive38, bovine Drive37
+ *  ramp; goat/dog bolted 0->flee in one frame). Accel m/s^2 by
+ *  species+state: a dog reaches flee 4.6 in ~.66s, goat pronk
+ *  launch 3.8 in ~.69s, walk in ~.35s; decel is the arrival
+ *  glide. Dodge dart keeps a higher cap (startle, not cruise). */
+export function smallStockAccel(sp: 'goat' | 'dog',
+    state: 'walk' | 'flee' | 'dodge'): number {
+  return state === 'dodge' ? (sp === 'dog' ? 12 : 20) // goat pronk launch
+    : state === 'flee' ? (sp === 'dog' ? 7 : 5.5)
+    : (sp === 'dog' ? 2.8 : 2.2);
+}
+export const SMALL_STOCK_DECEL = { goat: 6, dog: 7 } as const;
+/** Drive70 lane03 individual temperament, pure + seed-derived (no
+ *  extra rng draws: shared staging sequences must not shift). Was
+ *  clone behaviour: every goat walked exactly .700 m/s, every cow
+ *  .600, same 45/30/25 graze/walk/look split and 3-11s cycle for
+ *  all 17 animals (90s probe) — a herd marching as one loop.
+ *  walkMul .86-1.14 (gait law reads actual displacement, so stride
+ *  stays matched), grazeBias shifts the graze threshold +-0.12
+ *  (some animals are grazers, some restless), cycleMul .7-1.45
+ *  desyncs state changes. Flee speed deliberately unvaried: panic
+ *  is species-typical and dodge/horn tests key on it. */
+export function temperament(seed: number): { walkMul: number;
+    grazeBias: number; cycleMul: number } {
+  const u = (k: number) => ((seed * k) % 1 + 1) % 1;
+  return { walkMul: .86 + u(7.13) * .28,
+    grazeBias: (u(3.71) - .5) * .24,
+    cycleMul: .7 + u(5.37) * .75 };
+}
+/** Drive70 lane03 herd contact velocity scrub, pure (Drive68
+ *  residual: separation was positional only, so a fleeing animal
+ *  ramming stock re-penetrated every frame at full curSpd and
+ *  shoved/slid through the herd). Given velocity and the outward
+ *  normal (away from the other body), remove `keep`-fraction of
+ *  the closing component; tangential slide is preserved so the
+ *  animal deflects around the body instead of stopping dead or
+ *  tunnelling. Returns scrubbed velocity + closing speed removed. */
+export function scrubClosing(vx: number, vz: number,
+    nx: number, nz: number, keep = .15): { vx: number; vz: number;
+    closing: number } {
+  const closing = -(vx * nx + vz * nz);
+  if (closing <= 0) return { vx, vz, closing: 0 };
+  const cut = closing * (1 - keep);
+  return { vx: vx + nx * cut, vz: vz + nz * cut, closing };
 }
 /** Drive37 A02 ruminate cycle, pure: graze-tear ~9.5s head down,
  *  then ~5.5s head up chewing (jaw grind in shader via aLife.z).
@@ -482,7 +718,12 @@ export function coatFor(sp: Species, idx: number) {
     patchAmt: Math.min(1, def.patchAmt * (.75 + seed * .5)),
     dust: Math.min(1, def.dust * (.8 + ((seed * 7) % 1) * .45)) };
 }
-const lin3 = (hex: number) => { const c = new THREE.Color(hex);
+// Drive60 w06: palette colours pass the shared rusty grade
+// (dusty desat + warm + soft-knee cap) so pale coats/marks
+// (cow 0xe3ded2, goat 0xe0d8c8, blaze 0xefe8d6) land as warm
+// cream under the golden sun instead of clipping white beside
+// the hero, whose cream atlas gets the same pull-down.
+const lin3 = (hex: number) => { const c = themeGradeHex(hex);
   return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 /** Fragment prelude: varyings + value noise + palette lookup.
  *  aTone: 0 base, 1 belly/flank, 2 dark (mane/hoof), 3 horn,
@@ -490,7 +731,7 @@ const lin3 = (hex: number) => { const c = new THREE.Color(hex);
 function coatFragment(sp: Species): string {
   const arms = COATS[sp].map((c, i) =>
     `  ${i ? 'else ' : ''}if (v < ${i}.5) { base = ${lin3(c.base)}; belly = ${lin3(c.belly)}; mark = ${lin3(c.mark)}; patchC = ${lin3(c.patch)}; sheen = ${c.sheen.toFixed(2)}; }`).join('\n');
-  return `varying vec3 vCoatLocal; varying vec4 vCoat;
+  return `varying vec3 vCoatLocal; varying vec4 vCoat;${THEME_GRADE_GLSL}
 varying float vCoatTone; varying float vCoatPart; varying vec3 vCoatTint;
 float coatSheenAmt;
 float coatHash(vec3 p) { return fract(sin(dot(p,
@@ -530,6 +771,11 @@ function coatColorChunk(sp: Species): string {
     float mottle = coatNoise(vCoatLocal * 9. + vCoat.y * 31.)
       * .65 + coatNoise(vCoatLocal * 27. + vCoat.y * 57.) * .35;
     coat *= .90 + mottle * .20;
+    // Drive60 w06 fur grain: streaks stretched along the spine
+    // (z), the hide stand-in for hero atlas weave; +-3% albedo.
+    float fur = coatNoise(vCoatLocal * vec3(30., 30., 7.)
+      + vCoat.y * 43.);
+    coat *= .97 + fur * .06;
     if (part < .5 && tone < .5) // dorsal line darker than flank
       coat *= 1. - .16 * smoothstep(${(s.leg + (s.h - s.leg) * .8).toFixed(2)},
         ${s.h.toFixed(2)}, vCoatLocal.y) * (1. - smoothstep(.05, .30, abs(vCoatLocal.x)));
@@ -545,6 +791,19 @@ function coatColorChunk(sp: Species): string {
     float dustM = (1. - smoothstep(0., ${(s.leg * 1.15).toFixed(2)}, vCoatLocal.y))
       * vCoat.w * .55;
     coat = mix(coat, ${lin3(COAT_DUST[sp])} * vCoatTint, dustM); }
+  // Drive60 w06: keep-tones (eye/nose/udder/disc vertex colours)
+  // bypass the graded palette; grade them here so a pale udder
+  // or muzzle cannot clip white either. Palette tones are
+  // already graded in lin3 — grading twice would double-desat.
+  if (tone > 4.5) coat = themeGrade(coat);
+  else { // w06 hide pale compression: flat pale flank (cow/goat
+    // white breeds) has no atlas shading to break the sun, so it
+    // reads white at hero-cream albedo; compress lum above .38.
+    // Drive67 measured: knee .38/slope .55 still left pale coats
+    // at lum .489 vs hero cream .429 (+14%, L*75 vs 70) — the
+    // white-cow read. Knee .34/slope .45 caps at .447.
+    float hl = dot(coat, vec3(0.2126, 0.7152, 0.0722));
+    if (hl > 0.34) coat *= (0.34 + (hl - 0.34) * 0.45) / hl; }
   diffuseColor.rgb = coat;
 }`;
 }
@@ -605,7 +864,7 @@ export function swingClearance(amp: number): number {
  *  directly by writeMatrices (matrix roll, origin at ground so
  *  planted hooves stay put, barrel rolls over them — bovine A02
  *  convention). Was: level trunk whenever moving. Peak toward the
- *  foreleg accepting weight: shader u=fract(ph/2pi+off-.75), walk
+ *  foreleg accepting weight: shader u=fract(ph/2pi-off+.25), walk
  *  offsets FL .25/FR .75 => FL touchdown ph=pi, FR ph=0, so
  *  -cos(ph) peaks left (+roll, top toward -x=FL side) at FL plant
  *  and right at FR plant. Goat amble rolls more than dog trot;
@@ -711,24 +970,32 @@ export function idlePose(sp: Species, state: State, now: number, seed: number) {
  *  lateral sequence, trot diagonal, gallop transverse. The horse
  *  vertex shader hardcodes the same offsets. */
 export const HORSE_PHASES = { walk: [.25, .75, 0, .5],
-  trot: [0, .5, .5, 0], gallop: [.45, .55, 0, .1] };
-const HORSE_GAIT: [number, number, number, number][] = [ // speed, amp, Hz, duty
-  [0, 0, 0, .6], [1.0, .46, .68, .60], [3.2, .55, 1.30, .40], [6.5, .62, 1.65, .28]];
-export function horseGait(speed: number): { amp: number; freq: number; duty: number } {
-  const v = Math.max(0, Math.min(6.5, speed));
-  for (let i = 1; i < HORSE_GAIT.length; i++) {
-    const [v1, a1, f1, d1] = HORSE_GAIT[i], [v0, a0, f0, d0] = HORSE_GAIT[i - 1];
-    if (v <= v1) { const t = (v - v0) / (v1 - v0);
-      return { amp: a0 + (a1 - a0) * t, freq: f0 + (f1 - f0) * t,
-        duty: d0 + (d1 - d0) * t }; } }
-  const [, amp, freq, duty] = HORSE_GAIT.at(-1)!; return { amp, freq, duty };
-}
+  trot: [0, .5, .5, 0], canter: [.33, .66, 0, .33],
+  gallop: [.45, .55, 0, .1] };
+// Drive60 w03: table extended to the 60 km/h sprint (16.67 m/s).
+// Drive66 lane02: table + derived no-skate cadence live in
+// horseRide.ts (horseGaitLaw) so legs, rider bob and camera
+// share one law; this wrapper keeps the animals-side name.
+export const horseGait = horseGaitLaw;
 const sstep = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function horsePhaseOffsets(amp: number): number[] {
-  const tb = sstep(.47, .54, amp), gb = sstep(.56, .615, amp);
-  return HORSE_PHASES.walk.map((w, i) =>
-    (w + (HORSE_PHASES.trot[i] - w) * tb) * (1 - gb) + HORSE_PHASES.gallop[i] * gb);
+  // Drive62 lane08: canter is a 3-beat gait (RL, RR+FL diagonal
+  // pair, FR lead, suspension) — was missing entirely: offsets
+  // blended trot->transverse gallop over amp .56-.615 (~3.8-6.2
+  // m/s), so the legs galloped while rideGait/riderBob called
+  // 4.8-9.5 m/s canter. Blends now key to the table speeds:
+  // canter complete at amp .62 (6.5 m/s), gallop amp .65-.69
+  // (~7.7-9.6 m/s, rideGait gallop >9.5). Body rock/nod/fold keep
+  // the shader galB ramp — canter rocks like gallop, only the
+  // footfall order was wrong. Per-leg sweep/duty untouched, so
+  // the no-skate table math is unchanged.
+  const tb = sstep(.47, .54, amp), cb = sstep(.575, .62, amp),
+    gb = sstep(.65, .69, amp);
+  return HORSE_PHASES.walk.map((w, i) => {
+    const trot = w + (HORSE_PHASES.trot[i] - w) * tb;
+    const canter = trot + (HORSE_PHASES.canter[i] - trot) * cb;
+    return canter + (HORSE_PHASES.gallop[i] - canter) * gb; });
 }
 /** Drive44 w07 horse duty from amp, pure mirror of the horse
  *  shader: recovers the HORSE_GAIT table duty (.60 walk @amp.46,
@@ -738,10 +1005,40 @@ export function horsePhaseOffsets(amp: number): number[] {
  *  stance speed varied +-57% and the hoof arced ~10cm at walk. */
 export function horseDuty(amp: number): number {
   return amp < .55 ? .60 + (.40 - .60) * sstep(.46, .55, amp)
-    : .40 + (.28 - .40) * sstep(.55, .62, amp);
+    : amp < .62 ? .40 + (.28 - .40) * sstep(.55, .62, amp)
+    : amp < .70 ? .28 + (.23 - .28) * sstep(.62, .70, amp)
+    : .23 + (.18 - .23) * sstep(.70, .80, amp);
+}
+/** Drive60 w03 sprint blend 0 canter -> 1 at 60 km/h (amp .62->.80),
+ *  pure mirror of the shader sprintB: spine flex, neck stretch,
+ *  tail stream, deeper leg fold all key off this one ramp. */
+export function horseSprintBlend(amp: number): number {
+  return sstep(.62, .80, amp);
 }
 export function horseLegPose(u: number, amp: number) {
   return quadrupedLegPose(u, amp, horseDuty(amp));
+}
+/** Drive70 lane02: saddle/barrel vertical bob (m), pure single
+ *  source for writeMatrices AND the rider (rideStep bodyBob).
+ *  Was inline in writeMatrices only, while riderBob ran its own
+ *  independent sine: at 60 km/h the rider's feet swung
+ *  -7.5..+6.5 cm against the stirrup tread and the seat gap
+ *  oscillated 4.5..18.5 cm every stride (measured over phase);
+ *  canter feet +-4.5 cm. Support-leg drop (<=18 mm) + gallop
+ *  suspension lift (<=90 mm, half-wave centred ph~1.04); idle
+ *  breath bob. Math unchanged from the inline version. */
+export function horseBodyBob(spd: number, phase: number,
+    breath = .5): number {
+  if (spd <= .08) return (breath - .5) * .008;
+  const amp = horseGait(spd).amp;
+  let wSum = 0, drop = 0;
+  for (const off of horsePhaseOffsets(amp)) {
+    const pose = horseLegPose(phase / (Math.PI * 2) - off + .25, amp);
+    if (!pose.stance) continue;
+    wSum++; drop += 1 - Math.cos(pose.rot); }
+  return (wSum ? -Math.min(.018, .25 * 1.02 * drop / wSum) : 0)
+    + (spd > 4.5 ? (.03 + .06 * horseSprintBlend(amp))
+      * Math.max(0, Math.sin(phase + .53)) : 0);
 }
 /** Drive44 w07 horse head nod, pure mirror of the shader. Walk
  *  gets the counterbalance nod it lacked (was trot/gallop only, so
@@ -752,14 +1049,14 @@ export function horseHeadNod(amp: number, ph: number): number {
   const trotB = sstep(.47, .54, amp), galB = sstep(.56, .615, amp);
   const moveB = sstep(.03, .20, amp);
   return (.04 * Math.sin(ph * 2 + 1.1) * (1 - trotB)
-    + .025 * Math.sin(ph * 2) * trotB
-    + .07 * Math.sin(ph) * galB) * moveB;
+    + .025 * Math.sin(ph * 2) * trotB * (1 - galB)
+    - .07 * Math.sin(ph) * galB) * moveB; // Drive66: gallop fore td ph~4.4-5.0, nod max between them; trot 2x term fades out (was full at gallop, shifting peak)
 }
 /** Drive47 w05b horse gait barrel roll (rad), pure mirror of the
  *  HORSE_VERT_BODY part-0 roll. Was: standing roll only, exactly 0
  *  while moving (rigid level barrel under nod/bob). -cos(ph) peaks
  *  toward the foreleg accepting weight: shader
- *  u=fract(ph/2pi+off-.75), walk offsets FL .25/FR .75 => FL
+ *  u=fract(ph/2pi-off+.25), walk offsets FL .25/FR .75 => FL
  *  touchdown ph=pi, FR ph=0. Amplitude .024 walk (amp .46) /
  *  .012 trot (.55) / .004 gallop (.62, spine pitch owns gallop;
  *  roll would fight it), ramped by moveB so walk start/stop
@@ -795,10 +1092,16 @@ const HORSE_VERT_BODY = `#include <begin_vertex>
     vCoatTint = vec3(1.);
   #endif
   float part = aPart; float ph = aAnim.x; float gr = aAnim.y;
-  float stamp = max(0., -aAnim.z); float amp = abs(aAnim.z);
+  // Drive60 w03 jump encoding: aAnim.z = -(2+airFrac) airborne
+  // (stamp stays the small negative it always was).
+  float jumpF = aAnim.z < -1.5 ? clamp(-aAnim.z - 2., 0., 1.) : -1.;
+  float stamp = aAnim.z < -1.5 ? 0. : max(0., -aAnim.z);
+  float amp = jumpF >= 0. ? .62 : abs(aAnim.z);
   float tw = aAnim.w;
   float trotB = smoothstep(.47, .54, amp);
   float galB = smoothstep(.56, .615, amp);
+  float sprintB = smoothstep(.62, .80, amp);
+  float jumpEnv = jumpF >= 0. ? sin(3.14159 * jumpF) : 0.;
   float moveB = smoothstep(.03, .20, amp);
   if (part < .5) { // A05 breathing (aLifeB.w) + idle weight-shift roll
     transformed.x *= 1. + .014 * (aLifeB.w - .5) * 2. * (1. - moveB * .6);
@@ -820,7 +1123,9 @@ const HORSE_VERT_BODY = `#include <begin_vertex>
     // Drive44 w07 walk nod (mirror horseHeadNod): was trot/gallop
     // only — walking horse carried a statue head on moving legs.
     float nod = (.04 * sin(ph * 2. + 1.1) * (1. - trotB)
-      + .025 * sin(ph * 2.) * trotB + .07 * sin(ph) * galB) * moveB;
+      + .025 * sin(ph * 2.) * trotB * (1. - galB)
+      - .07 * sin(ph) * galB) * moveB // Drive66 mirror
+      + .20 * sprintB + .34 * jumpEnv; // Drive60 neck stretches out
     if (part > 6.5) { // head counter-rotates, face stays near-vertical
       vec2 p = hrot(vec2(transformed.y - 1.78, transformed.z - 1.18),
         -.55 * gr + nod);
@@ -839,24 +1144,33 @@ const HORSE_VERT_BODY = `#include <begin_vertex>
     transformed.x = rp.x * cos(rl) - rp.y * sin(rl);
     transformed.y = 1.42 + rp.x * sin(rl) + rp.y * cos(rl); }
   if (part < 1.5 || (part > 6.5 && part < 7.5)) { // spine pitch
-    float pitch = .055 * sin(ph + 1.2) * galB + .012 * sin(ph * 2.) * trotB;
+    float pitch = ((.055 + .065 * sprintB) * -sin(ph + 1.2) * galB // Drive66 footfall relation
+      + .012 * sin(ph * 2.) * trotB) * (1. - jumpEnv);
     vec2 p = hrot(vec2(transformed.y - 1.24, transformed.z), pitch);
     transformed.y = 1.24 + p.x; transformed.z = p.y; }
   if ((part > 1.5 && part < 5.5) || (part > 9.5 && part < 13.5)) {
     float leg = part < 5.5 ? part - 2. : part - 10.;
     float ow = leg < .5 ? .25 : leg < 1.5 ? .75 : leg < 2.5 ? 0. : .5;
     float ot = leg < .5 ? 0. : leg < 1.5 ? .5 : leg < 2.5 ? .5 : 0.;
+    float oc = leg < .5 ? .33 : leg < 1.5 ? .66 : leg < 2.5 ? 0. : .33;
     float og = leg < .5 ? .45 : leg < 1.5 ? .55 : leg < 2.5 ? 0. : .1;
-    float off = mix(mix(ow, ot, trotB), og, galB);
+    // Drive62 lane08 footfall blends (mirror horsePhaseOffsets):
+    // canter 3-beat between trot and gallop; galB above still
+    // drives body rock/nod/fold from amp .56 (canter rocks too).
+    float canterB = smoothstep(.575, .62, amp);
+    float footGalB = smoothstep(.65, .69, amp);
+    float off = mix(mix(mix(ow, ot, trotB), oc, canterB), og, footGalB);
     // Drive44 w07 shared leg pose (mirror horseLegPose): linear
     // stance / smooth swing at the table duty, replacing the
     // sinusoid (duty .5, +-57% stance hoof-speed = skate, ~10cm
-    // hoof arc float at walk). u=0 touchdown; the -.75 keeps the
-    // old sinusoid's touchdown timing/order exactly.
+    // hoof arc float at walk). u=0 touchdown at cyc=off+.25
+    // (Drive66: was cyc=.75-off, reversing the offset table).
     float duty = amp < .55
       ? mix(.60, .40, smoothstep(.46, .55, amp))
-      : mix(.40, .28, smoothstep(.55, .62, amp));
-    float u = fract(ph / 6.28318 + off - .75);
+      : amp < .62 ? mix(.40, .28, smoothstep(.55, .62, amp))
+      : amp < .70 ? mix(.28, .23, smoothstep(.62, .70, amp))
+      : mix(.23, .18, smoothstep(.70, .80, amp));
+    float u = fract(ph / 6.28318 - off + .25); // Drive66 lateral sequence
     float f; float foldEnv = 0.;
     if (u < duty) f = 1. - 2. * u / duty;
     else { float t = (u - duty) / (1. - duty);
@@ -866,13 +1180,25 @@ const HORSE_VERT_BODY = `#include <begin_vertex>
     float stretch = u < duty ? mix(1., min(1.12, 1. / cos(swing)), moveB) : 1.;
     if (stamp > 0.) swing = leg < .5 ? -stamp * 3. * sin(ph) : 0.;
     float front = leg < 1.5 ? 1. : 0.;
+    if (jumpF >= 0.) { // Drive60 jump pose (mirror horseJumpPose)
+      float tuck = sin(3.14159 * min(1., jumpF * 1.15));
+      float reach = smoothstep(.62, .95, jumpF);
+      swing = front > .5 ? .55 * tuck - .75 * reach
+        : .85 * (1. - smoothstep(.05, .45, jumpF)) + .15 * tuck
+          - .35 * reach;
+      stretch = 1.; }
     float hipY = front > .5 ? 1.02 : 1.10;
     float hipZ = front > .5 ? .74 : -.72;
     float kneeY = front > .5 ? .52 : .54;
     float kneeZ = front > .5 ? .76 : -.86;
     if (part > 9.5) { // lower leg: fold in swing, extend fetlock in stance
-      float bendMax = (front > .5 ? .55 : .48) + .15 * trotB + .40 * galB;
+      float bendMax = (front > .5 ? .55 : .48) + .15 * trotB + .40 * galB
+        + .30 * sprintB;
       float bend = bendMax * foldEnv * moveB; // zero in stance
+      if (jumpF >= 0.) { float tuck = sin(3.14159 * min(1., jumpF * 1.15));
+        float reach = smoothstep(.62, .95, jumpF);
+        bend = front > .5 ? 1.15 * tuck * (1. - reach * .8)
+          : .55 * tuck + .35 * reach; }
       if (leg > 2.5) bend += .16 * (1. - moveB) * (.5 + .5 * sin(tw * .13));
       if (stamp > 0. && leg < .5) bend += stamp * 4. * max(0., cos(ph));
       vec2 p = hrot(vec2(transformed.y - kneeY, transformed.z - kneeZ),
@@ -899,12 +1225,17 @@ const HORSE_VERT_BODY = `#include <begin_vertex>
     vec2 tp = vec2(transformed.y - 1.50, transformed.z + .88);
     transformed.y = 1.50 + tp.x * cos(lift) - tp.y * sin(lift);
     transformed.z = -.88 + tp.x * sin(lift) + tp.y * cos(lift);
-    transformed.z -= galB * .16 * w; }
-  if (part > 8.5) { float sc = 1. - .12 * galB * max(0., sin(ph));
+    transformed.z -= (galB * .16 + sprintB * .34 + jumpEnv * .2) * w; }
+  if (part > 8.5) { float sc = 1. - .12 * galB * max(0., -sin(ph)); // Drive66 fore-stance shrink
     transformed.x *= sc; transformed.z *= sc; }
+  if (part > 8.5 && part < 9.5 && jumpF >= 0.) {
+    transformed.y -= 4.4 * jumpF * (1. - jumpF); // disc stays grounded
+    transformed.x *= .62; transformed.z *= .62; }
 `;
 export interface HitOutcome { id: string; sp: Species; shor: number; izzat: number;
   vehicleDvx: number; vehicleDvz: number; sound: string; moved: boolean;
+  /** Drive61 wB: momentum tier + thud strength for audio.crash. */
+  tier: CrushTier; thud: number;
   /** w16: hit landed mid-dodge (halved consequence), witness staging
    *  for main (nearest villager scolds/looks), Hinglish HUD line. */
   glancing: boolean; witness: 'scold' | 'look'; line: string }
@@ -927,17 +1258,24 @@ const NAME: Record<Species, string> = { buffalo: 'Bhains', cow: 'Gaay',
  *  the old width, the waist pinches in — stance stays flush. */
 function shapeBarrel(geo: THREE.BufferGeometry, o: { cy: number;
     ry: number; hl: number; dip: number; dipZ: number; sag: number;
-    tuck: number }): void {
+    tuck: number; keepTack?: boolean }): void {
   const pos = geo.attributes.position, part = geo.attributes.aPart;
+  const tone = geo.attributes.aTone;
   let cap = 0;
   for (let i = 0; i < pos.count; i++)
-    if (part.getX(i) === 0) cap = Math.max(cap, Math.abs(pos.getX(i)));
+    if (part.getX(i) === 0 && tone.getX(i) !== 5) // Drive60 tack excluded
+      cap = Math.max(cap, Math.abs(pos.getX(i)));
   const gauss = (v: number, w: number) => Math.exp(-(v / w) * (v / w));
   const ss = (a: number, b: number, v: number) => {
     const u = Math.max(0, Math.min(1, (v - a) / (b - a)));
     return u * u * (3 - 2 * u); };
   for (let i = 0; i < pos.count; i++) {
     if (part.getX(i) !== 0) continue;
+    // Drive67 lane11: horse tack (tone 5: blanket/saddle/stirrup)
+    // keeps its authored contact heights — shaping dipped the
+    // saddle 39mm and dragged the stirrup tread 18mm down /
+    // 40mm inboard of the sole it must meet (HORSE_RIDE).
+    if (o.keepTack && tone.getX(i) === 5) continue;
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const t = Math.max(-1, Math.min(1, (y - o.cy) / o.ry)), zn = z / o.hl;
     const flank = 1 - t * t; // plan shaping bites at flank height
@@ -1023,14 +1361,21 @@ function geometry(sp: Species): THREE.BufferGeometry {
     // legs, belly clearance .89 vs depth .70 read as a table).
     // Barrel deeper+longer: depth .76, top 1.59, belly .83,
     // width .56, length 1.62; chest/rump widened to match.
-    ell(0, s.body, 0, 1.21, -.02, .56, .76, 1.62, 0, [7, 5]);
-    ell(0, s.body, 0, 1.20, .62, .52, .70, .64, 0, [6, 4]);   // chest
-    ell(0, s.body, 0, 1.21, -.62, .56, .72, .72, 0, [7, 5]);  // rump/croup (Drive52 w04 top 1.57, was 1.61 ~ withers)
-    ell(0, s.body, 0, 1.50, .58, .30, .26, .55, 0, [6, 4]);   // withers (top 1.63)
-    ell(0, s.belly, 0, .94, -.02, .48, .36, 1.34);            // belly band (tone 1)
+    ell(0, s.body, 0, 1.21, -.02, .56, .76, 1.62, 0, [6, 4]); // Drive60 seg funds tack
+    ell(0, s.body, 0, 1.20, .62, .52, .70, .64, 0, [5, 3]);   // chest
+    ell(0, s.body, 0, 1.21, -.62, .56, .72, .72, 0, [6, 4]);  // rump/croup
+    ell(0, s.body, 0, 1.50, .58, .30, .26, .55, 0, [5, 3]);   // withers (top 1.63)
+    ell(0, s.belly, 0, .94, -.02, .48, .36, 1.34, 0, [4, 3]);  // belly band
+    // Drive60 w03 tack: blanket drape + leather seat (tone 5 keep
+    // colours). Seat top 1.62 = HORSE_RIDE.seatY 1.61 + 10mm
+    // compression (Drive67 lane11; was pelvis-below-saddle).
+    add(new THREE.BoxGeometry(.63, .36, .78), 0x7a2e22, 0, 0, 1.36, -.02); // blanket drape (flat slab reads, ellipsoid buried)
+    ell(0, 0x4a2f1c, 0, 1.54, -.02, .46, .16, .58, 0, [4, 3]); // saddle seat
+    ell(0, 0x4a2f1c, 0, 1.60, .24, .30, .12, .14, 0, [4, 3]);  // pommel
+    ell(0, 0x4a2f1c, 0, 1.61, -.28, .34, .14, .14, 0, [4, 3]); // cantle
     for (const sd of [-1, 1]) {
-      ell(0, s.body, sd * .18, 1.10, .68, .19, .62, .46);     // shoulder muscle
-      ell(0, s.body, sd * .19, 1.13, -.68, .21, .68, .60); }  // hindquarter (w04 dropped with croup)
+      ell(0, s.body, sd * .18, 1.10, .68, .19, .62, .46, .18, [4, 3]); // shoulder, angled
+      ell(0, s.body, sd * .19, 1.13, -.68, .21, .68, .60, -.22, [4, 3]); } // hindquarter slope
     // neck (part 1, pivot 1.42/.70): tapered, crest + throat, mane
     // both flanks (Drive43 w05: was -x only, bald from +x; +64 tris)
     // Drive44 w07: neck slimmer (3 fat cylinders read as a plank
@@ -1039,22 +1384,43 @@ function geometry(sp: Species): THREE.BufferGeometry {
     limb(1, s.body, 0, 1.38, .72, 1.78, 1.18, .22, .135);
     limb(1, s.body, 0, 1.52, .60, 1.84, 1.10, .15, .10);
     limb(1, s.body, 0, 1.28, .86, 1.66, 1.24, .145, .095);
-    for (const sd of [-1, 1]) for (let i = 0; i < 4; i++) { const t = i / 3;
-      ell(1, s.dark, sd * .06, 1.57 + t * .25, .54 + t * .54, .06, .23, .32, -.65, [4, 3]); } // w04 mane on crest (top was 2.01 mohawk)
+    ell(1, s.body, 0, 1.66, .86, .20, .34, .62, -.72, [4, 3]); // Drive60 arched crest
+    for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) { const t = i / 2;
+      ell(1, s.dark, sd * .07, 1.60 + t * .24, .56 + t * .50, .055, .30, .40, -.65, [4, 3]); } // mane fall, longer/fewer
     // head (part 7, counter-rotates vs neck in graze; poll 1.78/1.18)
     // Drive44 w07: head ~7% smaller (was oversized vs barrel in
     // shot 02 graze, muzzle dominated the silhouette).
-    ell(7, s.body, 0, 1.74, 1.28, .28, .37, .43, .5, [6, 4]); // skull
+    ell(7, s.body, 0, 1.75, 1.27, .26, .36, .42, .5, [5, 3]); // skull, narrower
     limb(7, s.body, 0, 1.72, 1.34, 1.45, 1.62, .15, .10);     // face taper (Drive40; w04 shortened)
-    ell(7, 0x4a2e1e, 0, 1.40, 1.64, .22, .25, .27);           // muzzle (Drive40; w04 front 1.84->1.78)
-    ell(7, s.body, 0, 1.58, 1.30, .24, .24, .39);             // jaw/cheek
+    ell(7, 0x4a2e1e, 0, 1.40, 1.64, .20, .23, .26, 0, [5, 3]); // muzzle tapered
+    ell(7, 0x2e1d12, 0, 1.46, 1.60, .27, .10, .16, -.5, [5, 3]); // Drive60 noseband
+    ell(7, s.body, 0, 1.57, 1.29, .27, .25, .38, 0, [5, 3]);  // jaw/cheek wider
     ell(7, s.mark!, 0, 1.63, 1.49, .06, .30, .26, -.75, [4, 3]); // blaze (w03 tone 4; Drive53 rx +.62 laid the long axis up-forward = proud plate, -.75 lays it along the face)
     for (const sd of [-1, 1]) {
-      ell(7, 0x1a120c, sd * .065, 1.42, 1.77, .055, .07, .05, 0, [4, 3]); // nostril (w04 with muzzle)
+      ell(7, 0x1a120c, sd * .06, 1.42, 1.76, .07, .085, .055, 0, [4, 3]); // nostril flare
       ell(7, 0x120c08, sd * .145, 1.76, 1.38, .05, .055, .05, 0, [4, 3]); // eye
       ell(7, 0xf5ead8, sd * .163, 1.785, 1.405, .018, .018, .018, 0, [4, 3]); // glint
       add(new THREE.ConeGeometry(.045, .17, 5), s.body, 7,
         sd * .09, 1.96, 1.16, -.15, 0, sd * -.18); }          // pointed ear
+    for (const sd of [-1, 1]) { // Drive60 bridle + rein
+      limb(7, 0x2e1d12, sd * .13, 1.82, 1.22, 1.46, 1.62, .018, .018, 4);
+      // Drive67 lane11: rein ran bit->withers (end +-0.11,1.54,.58)
+      // and stopped 24.6cm short of the rider's hand target
+      // (+-0.16,1.83,.40) — hands grasped air. Rein now ends AT
+      // the hand socket (HORSE_RIDE, one truth with main.ts IK).
+      // limb() is fixed-x, so the rein stays at hand x; the bit
+      // end sits 5cm proud of the cheek, inside the bridle strap.
+      limb(1, 0x2e1d12, sd * HORSE_RIDE.reinX, 1.47, 1.60,
+        HORSE_RIDE.reinY, HORSE_RIDE.reinZ, .013, .013, 4);
+      // Drive67 lane11 stirrups: none existed — soles floated
+      // 15cm from the nearest vertex. Strap emerges under the
+      // blanket edge (half-width .315) to a tread whose top is
+      // the sole plane (stirrupY - ANKLE_H .145 = .965).
+      add(new THREE.BoxGeometry(.02, .54, .05), 0x2e1d12, 0,
+        sd * HORSE_RIDE.stirrupX, 1.20, HORSE_RIDE.stirrupZ);
+      add(new THREE.BoxGeometry(.05, .018, .17), 0x3a332c, 0,
+        sd * HORSE_RIDE.stirrupX, HORSE_RIDE.stirrupY - .145 - .009,
+        HORSE_RIDE.stirrupZ); }
     // legs: upper 2-5 (hip pivot), lower 10-13 (knee/hock pivot)
     const legX = [-.175, .175, -.19, .19]; // Drive51 w23 stance tuck (was .20/.21: leg outer .71m on .56m barrel); Drive44 thicker thigh kept
     for (let i = 0; i < 4; i++) { const x = legX[i], front = i < 2;
@@ -1078,8 +1444,8 @@ function geometry(sp: Species): THREE.BufferGeometry {
       } }
     // tail (part 6): dock + tapered fall to .40m, shader lag/burst
     limb(6, s.body, 0, 1.46, -.88, 1.31, -.98, .07, .05, 4); // w04 dock on lowered croup (shader pivot 1.50 kept)
-    ell(6, s.dark, 0, 1.05, -1.00, .11, .55, .13, .12);
-    ell(6, s.dark, 0, .62, -.96, .09, .45, .11, .08);
+    ell(6, s.dark, 0, 1.02, -1.03, .13, .60, .15, .12);
+    ell(6, s.dark, 0, .58, -1.00, .11, .50, .13, .08);
     // contact: Drive32/33 two-tone disc (A01 single near-black disc
     // superseded), sized to the A01 barrel/hoof footprint
     // Drive43 w05: outer disc shrunk + lightened — castShadow now
@@ -1092,7 +1458,7 @@ function geometry(sp: Species): THREE.BufferGeometry {
     // Drive57 w02 barrel shaping: fit horse — shallow sag, deeper
     // sway dip behind the withers (zn .72), flank tuck at the hip.
     shapeBarrel(geo, { cy: 1.21, ry: .38, hl: .81, dip: .04,
-      dipZ: .02, sag: .022, tuck: .04 });
+      dipZ: .02, sag: .022, tuck: .04, keepTack: true });
     geo.userData.neckPivot = [1.42, .70]; geo.userData.hipY = 1.02;
     geo.userData.eyeY = 1.76; geo.userData.kneeY = .52;
     geo.userData.grazeAngle = s.graze; geo.userData.grazeDrop = 0;
@@ -1661,6 +2027,9 @@ export class Animals {
   private lifeCAttr = new Map<Species, THREE.InstancedBufferAttribute>();
   private fodder: THREE.InstancedMesh; private fodderAt: [number, number][] = [];
   private heightAt: (x: number, z: number) => number;
+  private groundAt?: AnimalsOpts['groundAt'];
+  private onKnockProp?: AnimalsOpts['onKnockProp'];
+  private knockCd = new Map<string, number>(); // Drive68 prop re-knock gate
   private onSound?: AnimalsOpts['onSound']; private rng: () => number;
   private registry?: ColliderRegistry;
   private fodderTris = 0; now = 0; // Drive37 V04: hidden fodder is not submitted
@@ -1668,6 +2037,7 @@ export class Animals {
   private bounds = new Map<Species, { r: number; cy: number; cxz: number }>(); // Drive57 w09 cull spheres
   constructor(opts: AnimalsOpts = {}) {
     this.heightAt = opts.heightAt ?? (() => 0); this.onSound = opts.onSound;
+    this.groundAt = opts.groundAt; this.onKnockProp = opts.onKnockProp;
     this.registry = opts.registry;
     let seed = opts.seed ?? 29009;
     this.rng = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
@@ -1678,7 +2048,12 @@ export class Animals {
       const bs = geo.boundingSphere!;
       this.bounds.set(sp, { r: bs.radius, cy: bs.center.y,
         cxz: Math.hypot(bs.center.x, bs.center.z) });
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+      // Drive60 w06: Lambert -> theme hide PBR (hero cloth family:
+      // env .10/rough .92/warm sheen/specular .24). Lambert had no
+      // env/specular response, so stock read flat clay beside the
+      // hero. Same draws/tris; coat shader chunks are compatible
+      // (color_fragment/emissivemap_fragment/vColor/vViewPosition).
+      const mat = themeMaterial('hide', { name: 'theme-hide-' + sp });
       mat.customProgramCacheKey = () => 'animals-' + sp; // S04: species shader differs
       const attr = new THREE.InstancedBufferAttribute(new Float32Array(s.n * 4), 4);
       attr.setUsage(THREE.DynamicDrawUsage);
@@ -1742,8 +2117,10 @@ export class Animals {
         // with the bound (dog) / pronk (goat); head counter-bobs.
         if (part < 1.5 || (part > 5.5 && part < 7.5) || part > 15.5) { // Drive49 head flexes with neck
           float flex = smoothstep(.44, .60, aAnim.z);
-          transformed.y += sin(aAnim.x) * flex * transformed.z * .16
-            + ((part > .5 && part < 1.5) || part > 15.5 ? sin(aAnim.x + 2.4) * flex * .035 : 0.); }` : ''}
+          // Drive66 sign: bound/pronk hind td cyc .25-.33, fore
+          // .67-.75 — rear rises over hind stance, front over fore.
+          transformed.y += -sin(aAnim.x) * flex * transformed.z * .16
+            + ((part > .5 && part < 1.5) || part > 15.5 ? -sin(aAnim.x + 2.4) * flex * .035 : 0.); }` : ''}
         ${bovine ? `if (part > 7.5 && part < 8.5) // A02 blink (pre-head-rot)
           transformed.y = ${geo.userData.eyeY.toFixed(3)}
             + (transformed.y - ${geo.userData.eyeY.toFixed(3)})
@@ -1828,7 +2205,7 @@ export class Animals {
             if (u < duty) f = 1. - 2. * u / duty;
             else { float t = (u - duty) / (1. - duty);
               f = -1. + 2. * smoothstep(0., 1., t);
-              fold = clamp(amp * 1.25, .35, .70) * sin(3.14159265 * t); }
+              fold = clamp(amp * 1.25, 0., .70) * sin(3.14159265 * t); } // Drive64 fold floor removed (mirror quadrupedLegPose)
             rot = -asin(clamp(sin(amp) * f, -1., 1.));
             if (u < duty) stretch = min(1.12, 1. / cos(rot)); }
           if (part > 11.5) { // lower leg folds about knee/hock first:
@@ -1864,11 +2241,11 @@ export class Animals {
           // Drive44 w07 shared leg pose (mirror quadrupedLegPose +
           // gaitDuty): linear stance at duty .60 walk -> .30 bound,
           // replacing the sinusoid (duty .5, +-57% stance hoof
-          // speed = skate). u=0 touchdown; -.75 preserves the old
-          // sinusoid touchdown timing/order exactly.
+          // speed = skate). u=0 touchdown at cyc=off+.25 (Drive66:
+          // was cyc=.75-off = diagonal-sequence walk, reversed bound).
           float off = mix(mix(ow, ot, trotB), ob, bound);
           float duty = clamp(1.168 - 1.4 * aAnim.z, .30, .60);
-          float u = fract(aAnim.x / 6.28318 + off - .75);
+          float u = fract(aAnim.x / 6.28318 - off + .25); // Drive66 lateral sequence
           float f; float foldEnv = 0.;
           if (u < duty) f = 1. - 2. * u / duty;
           else { float t = (u - duty) / (1. - duty);
@@ -1895,9 +2272,9 @@ export class Animals {
           float kneeY = ${(s.leg * .52).toFixed(3)};
           float low = clamp((kneeY - transformed.y) / kneeY, 0., 1.);
           transformed.y += sw * low * low * ${(s.leg * .30).toFixed(3)}
-            * clr * step(.05, aAnim.z);
+            * clr * smoothstep(.02, .20, aAnim.z); // Drive64: was step() snap during amp envelope
           transformed.z += (part < 3.5 ? -1. : 1.) * sw * low
-            * ${(s.leg * .22).toFixed(3)} * clr * step(.05, aAnim.z);` : ''} }
+            * ${(s.leg * .22).toFixed(3)} * clr * smoothstep(.02, .20, aAnim.z);` : ''} }
         if (part > 5.5 && part < 6.5) { // A05 tail: spring sway with
           // progressive bend (base near-still, tip travels) + lift/
           // tuck about the tail base. Was rigid sin(aAnim.w) shear.
@@ -1952,17 +2329,21 @@ export class Animals {
           t: 2 + this.rng() * 6, phase: this.rng() * 6.28, graze: sp === 'dog' ? 0 : 1,
           tx: home[0], tz: home[1], home, hitCd: 0, seed: this.rng() * 100,
           vocalT: 8 + this.rng() * 30, tail: this.rng() * 6.28, vx: 0, vz: 0, verbCd: 0,
-          streak: 0, streakT: 0, px: 0, pz: 0, spd: 0,
+          streak: 0, streakT: 0, hornCd: 0, hornStreak: 0, hornStreakT: 0,
+          px: 0, pz: 0, spd: 0,
           curSpd: 0, dvx: 0, dvz: 0, headYaw: 0, ear: 0,
           blinkT: 1 + (i * 1.37) % 4, blink: 0,
+          ridden: false, rideSpd: 0, ridePhase: 0,
+          rideY: 0, rideVy: 0, rideAirT: 0, rideJumpCd: 0, rideJumpBuf: 0,
+          rideSteer: 0, rideLandT: 0, rideJumpVy0: 0,
           life: new AnimalLife(sp,
             (i + 1) * 7919 + SPECIES.indexOf(sp) * 104729),
-          prevYaw: 0 }); } }
+          prevYaw: 0, crush: null, gaitAmp: 0 }); } }
     for (const a of this.animals) { a.prevYaw = a.yaw; this.writeLife(a); }
     const fgeo = grassBundleGeometry();
     this.fodderTris = (fgeo.attributes.position.count / 3) * 5;
     this.fodder = new THREE.InstancedMesh(fgeo,
-      new THREE.MeshLambertMaterial({ vertexColors: true }), 5);
+      themeMaterial('fodder', { name: 'theme-fodder' }), 5); // w06
     this.fodder.frustumCulled = false; this.fodder.name = 'fodder-bundles';
     this.fodder.count = 0; this.fodder.visible = false; this.group.add(this.fodder); // Drive30 w02: no draw at count 0
     { // w03: spawn jitter must not birth a cow in a wall; Drive32 keep-out runs registry-free
@@ -1993,8 +2374,27 @@ export class Animals {
     state: a.state, graze: a.graze, yaw: a.yaw, pinned: !!a.pinned,
     coat: coatFor(a.sp, a.idx).name,
     vx: a.vx, vz: a.vz, streak: a.streak, spd: a.spd,
-    headYaw: a.headYaw, curSpd: a.curSpd,
+    headYaw: a.headYaw, curSpd: a.curSpd, gaitAmp: a.gaitAmp, // Drive64 probe
+    ridden: !!a.ridden, rideSpd: a.rideSpd, ridePhase: a.ridePhase,
+    rideY: a.rideY, rideAirT: a.rideAirT,
+    crushTier: a.crush?.tier ?? null, crushPhase: a.crush?.phase ?? null,
     life: { ...a.life.pose } })); } // Drive38 A05 pose probe
+  /** Drive67 lane09: crop-disturbance feed — fills caller-owned
+   *  slots in place (snapshot() allocates a map + life spread per
+   *  animal, too much for a per-frame crop check), returns count.
+   *  kind maps species to cropSway's ambient profiles; the ridden
+   *  horse is flagged so main skips it (player actor covers it). */
+  cropActors(out: { x: number; z: number; spd: number;
+      kind: 'horse' | 'stock' | 'small'; ridden: boolean }[]): number {
+    const n = Math.min(out.length, this.animals.length);
+    for (let i = 0; i < n; i++) {
+      const a = this.animals[i], o = out[i];
+      o.x = a.x; o.z = a.z; o.spd = a.curSpd; o.ridden = !!a.ridden;
+      o.kind = a.sp === 'horse' ? 'horse'
+        : a.sp === 'goat' || a.sp === 'dog' ? 'small' : 'stock';
+    }
+    return n;
+  }
   private writeLife(a: Animal): void {
     const o = a.life.pose;
     this.lifeBAttr.get(a.sp)!.setXYZW(a.idx, o.earL, o.earR,
@@ -2005,6 +2405,10 @@ export class Animals {
    *  buffalo). Pinned = graze/look in place, never wanders/flees/
    *  walks to fodder; hitTest immovable numbers unchanged. */
   stage(id: string, x: number, z: number, yaw: number): boolean {
+    // Drive64 lane19: staging boundary — a non-finite pose would
+    // poison the animal + its collider sync every frame after.
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(yaw))
+      return false;
     const a = this.animals.find(q => q.id === id); if (!a) return false;
     a.x = x; a.z = z; a.yaw = yaw; a.tx = x; a.tz = z;
     a.home = [x, z]; a.pinned = true;
@@ -2019,6 +2423,214 @@ export class Animals {
     // released buffalo drifts back onto the threshold (see DOOR_PATH).
     a.home = doorGuarded(a.sp) ? pushOutOfDoorPath(a.x, a.z, 3.4) : [a.x, a.z];
     a.t = Math.min(a.t, 2); return true; }
+  /** Drive58 w02: nearest mountable horse within E range of (x,z),
+   *  capsule-surface distance. Null = no prompt, no mount. */
+  nearestHorse(x: number, z: number) {
+    let best: Animal | null = null, bd: number = HORSE_RIDE.mountRange;
+    for (const a of this.animals) {
+      // Drive67 lane03: no mounting a bolting horse (mount zeroed
+      // a 6.5 m/s flee mid-stride); prompt returns when it settles.
+      if (a.sp !== 'horse' || a.ridden || a.spd > 2.2) continue;
+      const d = horseSurfaceDist(x, z, a.x, a.z, a.yaw,
+        SPEC.horse.capHalf, SPEC.horse.capR);
+      if (d < bd) { bd = d; best = a; } }
+    return best ? { id: best.id, x: best.x, z: best.z, yaw: best.yaw,
+      dist: bd } : null; }
+  /** Mount the nearest horse in range. Unpins a staged horse (the
+   *  opening horse is rideable once the parcel gate allows), kills
+   *  graze/dodge state, zeroes velocity: the rider owns it now. */
+  mountHorse(x: number, z: number) {
+    const near = this.nearestHorse(x, z); if (!near) return null;
+    const a = this.animals.find(q => q.id === near.id)!;
+    a.ridden = true; a.pinned = false; a.state = 'idle'; a.t = 999;
+    a.ridePhase = a.phase; // Drive66: rider bob on the leg phase
+    a.graze = 0; a.vx = 0; a.vz = 0; a.dvx = 0; a.dvz = 0;
+    a.spd = 0; a.curSpd = 0; a.rideSpd = 0; a.home = [a.x, a.z];
+    a.rideY = 0; a.rideVy = 0; a.rideAirT = 0; a.rideJumpCd = 0;
+    a.rideJumpBuf = 0; a.rideSteer = 0; a.rideLandT = 0;
+    a.rideJumpVy0 = 0;
+    a.life.alert(.5);
+    this.onSound?.('horse-snort', a.x, a.z, a.id);
+    this.syncColliders(); this.writeMatrices();
+    return { id: a.id, x: a.x, z: a.z, yaw: a.yaw }; }
+  /** Dismount: horse stays where left, AI resumes from there. */
+  dismountHorse(id: string) {
+    const a = this.animals.find(q => q.id === id && q.ridden);
+    if (!a) return null;
+    // Drive67 lane03: refuse at canter/gallop/airborne (main.ts
+    // pre-checks for the refusal line; this is the hard guard).
+    if (!canDismount(a.rideSpd, a.rideAirT)) return null;
+    a.ridden = false; a.state = 'idle'; a.t = 3; a.rideSpd = 0;
+    a.rideY = 0; a.rideVy = 0; a.rideAirT = 0; a.rideJumpCd = 0;
+    a.rideJumpBuf = 0; a.rideSteer = 0; a.rideLandT = 0;
+    a.rideJumpVy0 = 0;
+    a.spd = 0; a.curSpd = 0; a.vx = 0; a.vz = 0; a.dvx = 0; a.dvz = 0;
+    a.home = doorGuarded(a.sp) ? pushOutOfDoorPath(a.x, a.z, 3.4)
+      : [a.x, a.z];
+    this.syncColliders(); this.writeMatrices();
+    return { id: a.id, x: a.x, z: a.z, yaw: a.yaw }; }
+  /** Drive58 w02: one fixed ride substep (main.ts calls at 60 Hz
+   *  beside stepFoot, so rider/horse/camera stay in lockstep).
+   *  px/pz snapshot BEFORE the move: step() derives gait speed from
+   *  displacement, which is what animates the legs (horseGait). */
+  rideStep(id: string, dt: number, input: RideInput) {
+    const a = this.animals.find(q => q.id === id && q.ridden);
+    if (!a) return null;
+    for (const [k, v] of this.knockCd) {
+      if (v - dt <= 0) this.knockCd.delete(k);
+      else this.knockCd.set(k, v - dt); }
+    a.px = a.x; a.pz = a.z;
+    const wasAir = a.rideAirT > 0;
+    // Drive67 lane03: sample the ground the hooves are on + grade
+    // along heading (heightAt +-2 m), unless caller supplied it.
+    if (!input.ground && this.groundAt) {
+      const fx0 = Math.sin(a.yaw), fz0 = Math.cos(a.yaw);
+      input = { ...input, ground: { ...this.groundAt(a.x, a.z),
+        grade: (this.heightAt(a.x + fx0 * 2, a.z + fz0 * 2)
+          - this.heightAt(a.x - fx0 * 2, a.z - fz0 * 2)) / 4 } };
+    }
+    const next = stepHorseRide({ x: a.x, z: a.z, yaw: a.yaw,
+      speed: a.rideSpd, phase: a.ridePhase, y: a.rideY, vy: a.rideVy,
+      airT: a.rideAirT, jumpCd: a.rideJumpCd,
+      jumpBuf: a.rideJumpBuf, steerSm: a.rideSteer,
+      landT: a.rideLandT, jumpVy0: a.rideJumpVy0 }, dt, input);
+    a.x = next.x; a.z = next.z; a.yaw = next.yaw;
+    a.rideSpd = next.speed; a.ridePhase = next.phase;
+    a.rideY = next.y ?? 0; a.rideVy = next.vy ?? 0;
+    a.rideAirT = next.airT ?? 0; a.rideJumpCd = next.jumpCd ?? 0;
+    a.rideJumpBuf = next.jumpBuf ?? 0;
+    a.rideSteer = next.steerSm ?? 0; a.rideLandT = next.landT ?? 0;
+    a.rideJumpVy0 = next.jumpVy0 ?? 0;
+    if (wasAir && a.rideAirT <= 0)
+      this.onSound?.('step-horse', a.x, a.z, a.id); // landing thud
+    a.spd = Math.abs(next.speed); a.curSpd = a.spd;
+    a.vx = Math.sin(a.yaw) * next.speed;
+    a.vz = Math.cos(a.yaw) * next.speed;
+    a.state = 'idle'; a.graze = Math.max(0, a.graze - dt * 2);
+    const preX = a.x, preZ = a.z;
+    // Drive66 lane02 herd contact, capsule-vs-capsule, BEFORE the
+    // static resolve (which now skips animal capsules for the
+    // ridden horse: this law owns the herd). Was Drive64 lane07
+    // 3-station circles: head-on gallop pinned dead against a
+    // cow/buffalo with no hit event, flank contact slid around
+    // the body and exited still at 60 km/h, victim a statue.
+    // Now: victim yields a mass share capped to a flesh shift
+    // (immovable stock barely moves once contact is established,
+    // so no snowplow), horse yields the rest, contact entry
+    // scrubs speed by herdScrubFrac and crushes/startles the
+    // victim like hitTest; sustained head-on contact caps speed
+    // so throttle cannot grind-rebuild against the body.
+    // Airborne with tuck clearing the withers = jumped it.
+    let herdHit: { id: string; sp: Species; tier: CrushTier;
+      shor: number; izzat: number; thud: number; line: string;
+      closing: number } | null = null;
+    { const hs = SPEC.horse, fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+      for (const o of this.animals) {
+        if (o === a) continue;
+        const os = SPEC[o.sp];
+        if (a.rideAirT > 0
+            && a.rideY + HORSE_RIDE.jumpTuck >= os.h + .05) continue;
+        const hit = capsuleContact(a.x, a.z, a.yaw, hs.capHalf, hs.capR,
+          o.x, o.z, o.yaw, os.capHalf, os.capR);
+        if (!hit) continue;
+        const closing = -(fx * a.rideSpd * hit.nx
+          + fz * a.rideSpd * hit.nz);
+        const entry = closing > .4 && o.hitCd <= 0;
+        const share = o.pinned ? 0 : o.crush ? .15
+          : hs.mass / (hs.mass + os.mass);
+        const oCap = entry ? os.dodgeSpd * dt * 2
+          : os.flee > 0 && !o.crush ? os.dodgeSpd * dt : 0;
+        const oMove = Math.min(hit.pen * share, oCap);
+        o.x -= hit.nx * oMove; o.z -= hit.nz * oMove;
+        a.x += hit.nx * (hit.pen - oMove);
+        a.z += hit.nz * (hit.pen - oMove);
+        if (!entry) {
+          if (closing > .05 && os.flee > 0 && !o.pinned && !o.crush
+              && o.state !== 'flee' && o.state !== 'dodge') {
+            o.state = 'flee'; o.t = 1.2;
+            o.tx = o.x - hit.nx * 8; o.tz = o.z - hit.nz * 8; }
+          // Sustained contact: forward speed into the body is
+          // spent, proportional to head-on-ness (glancing brush
+          // keeps most of it, broadside wall stops the grind).
+          const headOn = Math.max(0, -(fx * hit.nx + fz * hit.nz));
+          if (a.rideSpd > 0)
+            a.rideSpd *= 1 - .5 * headOn * headOn;
+          continue; }
+        o.hitCd = 1.2; o.life.alert(1);
+        const glancing = closing < .45 * Math.abs(a.rideSpd);
+        const imp = crushImpact({ vehVx: fx * a.rideSpd,
+          vehVz: fz * a.rideSpd, vehMass: 555,
+          victimVx: o.vx, victimVz: o.vz, victimMass: os.mass,
+          nx: -hit.nx, nz: -hit.nz, brace: BRACE[o.sp], glancing });
+        const tier = imp?.tier ?? 'nudge';
+        a.rideSpd *= 1 - herdScrubFrac(os.mass, BRACE[o.sp],
+          closing, glancing);
+        if (imp && !o.pinned && tier !== 'nudge') {
+          const side = Math.floor(o.seed) % 2 ? 1 : -1;
+          o.crush = startCrush(imp, 1, side);
+          if (tier === 'stagger') { o.crush.phase = 'down';
+            o.crush.downFor = imp.staggerFor; o.crush.getUpFor = .05; }
+          o.vx = imp.victimVx; o.vz = imp.victimVz;
+          o.dvx = o.vx; o.dvz = o.vz;
+          o.state = 'down'; o.t = imp.downFor + imp.getUpFor + 1;
+        } else if (os.flee > 0 && !o.pinned) {
+          o.state = 'flee'; o.t = 2;
+          o.tx = o.x - hit.nx * 16; o.tz = o.z - hit.nz * 16;
+        } else { o.state = 'look'; o.t = 3; }
+        this.onSound?.(o.sp === 'dog' ? 'dog-yelp' : VOICE[o.sp],
+          o.x, o.z, o.id);
+        if (!herdHit) herdHit = { id: o.id, sp: o.sp, tier,
+          shor: Math.round((os.shorHit
+            + Math.min(6, Math.abs(a.rideSpd) * .5))
+            * (glancing ? .5 : 1)),
+          izzat: os.izzatHit, thud: imp?.thud ?? .1, closing,
+          line: glancing ? `${NAME[o.sp]} hat-te hat-te ghode se takra gayi!`
+            : tier === 'severe' || tier === 'knockdown'
+              ? `Arre! Ghoda ${NAME[o.sp]} se takra gaya — woh gir gayi!`
+              : `Ghoda ${NAME[o.sp]} se takra gaya — sambhal ke!` };
+      }
+      a.spd = Math.abs(a.rideSpd); a.curSpd = a.spd;
+      a.vx = fx * a.rideSpd; a.vz = fz * a.rideSpd; }
+    let fenceClipNow = false; // Drive68 lane03
+    this.resolveStatic(a); // walls stop the horse, not just rider
+    // Drive63 lane05: if the resolve ate the forward displacement
+    // (wall pin / landing astride a fence), scrub rideSpd toward
+    // what the body actually did — HUD speed stays honest and the
+    // horse can be backed/turned out instead of grinding at 60.
+    { const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+      const intended = (preX - a.px) * fx + (preZ - a.pz) * fz;
+      const actual = (a.x - a.px) * fx + (a.z - a.pz) * fz;
+      if (intended > .001) {
+        // Drive68 lane03: airborne resolve ate the arc = clipped
+        // a too-tall fence/bund. Once per jump (was silent pin).
+        if (a.rideAirT > 0 && actual / intended < .7
+            && Math.abs(a.rideSpd) > 2 && !a.rideClip) {
+          a.rideClip = true; fenceClipNow = true; }
+        a.rideSpd = rideImpactScrub(a.rideSpd, actual / intended,
+          dt, a.rideAirT > 0);
+        a.spd = Math.abs(a.rideSpd); a.curSpd = a.spd;
+        a.vx = fx * a.rideSpd; a.vz = fz * a.rideSpd; } }
+    this.syncColliders();
+    const airFrac = jumpAirFrac(a.rideAirT, a.rideJumpVy0);
+    const fenceClip = fenceClipNow;
+    if (a.rideAirT <= 0) a.rideClip = false;
+    return { id: a.id, x: a.x, z: a.z, yaw: a.yaw,
+      // Drive68 lane03 ride events for dust/thump/teach lines.
+      tookOff: !wasAir && a.rideAirT > 0,
+      landed: wasAir && a.rideAirT <= 0,
+      jumpRefused: next.jumpRefused ?? null, fenceClip,
+      speed: a.rideSpd, phase: a.ridePhase, y: a.rideY,
+      // Drive70 lane02: saddle bob at the rider's phase, so main
+      // seats the rider/feet/hands on the moving tack instead of
+      // an independent sine (feet +-7.5 cm vs stirrup at 60).
+      bodyBob: horseBodyBob(Math.abs(a.rideSpd), a.ridePhase,
+        a.life.pose.breath),
+      vy: a.rideVy, airT: a.rideAirT, airFrac, herdHit,
+      groundCap: horseGroundCap(input.ground),
+      landFrac: a.rideLandT > 0
+        ? 1 - a.rideLandT / LAND_RECOVER : -1,
+      pitch: jumpPitch(a.rideVy, a.rideAirT > 0,
+        a.rideAirT, a.rideLandT) }; }
   /** Look up at the player (opening beat / approach). Pinned-safe. */
   notice(id: string): boolean {
     const a = this.animals.find(q => q.id === id); if (!a) return false;
@@ -2049,12 +2661,50 @@ export class Animals {
     if (!this.registry) return;
     const s = SPEC[a.sp];
     for (let pass = 0; pass < 2; pass++)
-      for (const c of this.registry.query(a.x, a.z, s.capHalf + s.capR)) {
-        if (c.role === 'animal' || c.shape.kind === 'heightfield') continue;
+      // Drive64 lane07: query widened for the ridden horse — animal
+      // capsule centres sit ~2.4m away at contact, outside the
+      // own-body query radius, so the herd never even candidate-
+      // tested. One horse, cheap.
+      for (const c of this.registry.query(a.x, a.z,
+          s.capHalf + s.capR + (a.ridden ? 1.2 : 0))) {
+        if (c.shape.kind === 'heightfield') continue;
+        // Drive66 lane02: animal capsules skipped here for
+        // everyone again — rideStep's capsule-vs-capsule herd
+        // law owns ridden-horse-vs-herd (Drive64 lane07 station
+        // circles pinned/slid with no hit event); AI herd
+        // behaviour unchanged.
+        if (c.role === 'animal') continue;
+        // Drive68 lane03: cones/crates/sacks are NOT walls for a
+        // 555 kg horse+rider (Ratin: road objects must not act as
+        // walls; vehicles already knock them). Was: pushable =
+        // solid here, so a gallop pinned/scrubbed on a traffic
+        // cone while main's knock never got a chance. Knock once
+        // per contact (cd), pass through; jumped-over props
+        // (tuck clears the top) are not knocked. AI animals keep
+        // the old solid read (they walk around props).
+        if (a.ridden && (c.cls === 'pushable' || c.knockable)) {
+          if (Math.abs(a.rideSpd) > .4 && !this.knockCd.has(c.id)
+              && !(a.rideAirT > 0
+                && a.rideY + HORSE_RIDE.jumpTuck >= c.y1)) {
+            const fx2 = Math.sin(a.yaw), fz2 = Math.cos(a.yaw);
+            for (const off of [-s.capHalf, 0, s.capHalf]) {
+              if (!circleContact(c, a.x + fx2 * off,
+                  a.z + fz2 * off, s.capR)) continue;
+              this.knockCd.set(c.id, .8);
+              this.onKnockProp?.(c.id, fx2 * a.rideSpd,
+                fz2 * a.rideSpd, a.x + fx2 * off, a.z + fz2 * off);
+              break; } }
+          continue; }
         if (c.cls !== 'hard' && c.cls !== 'pushable' && c.cls !== 'climbable') continue;
         const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
         let best: { nx: number; nz: number; pen: number } | null = null;
         for (const off of [-s.capHalf, 0, s.capHalf]) {
+          // Drive60 w03 + Drive63 lane05 per-end bascule: airborne
+          // ridden horse clears fences/bunds station by station
+          // (forehand lifted rising, hindquarters falling); houses
+          // (top > jumpClearMax) still block every station.
+          if (a.ridden && canClearFence(c.y1, a.rideY,
+              a.rideAirT > 0, off, a.rideVy)) continue;
           const hit = circleContact(c, a.x + fx * off, a.z + fz * off, s.capR);
           if (hit && (!best || hit.pen > best.pen)) best = hit;
         }
@@ -2079,7 +2729,7 @@ export class Animals {
       m.setPosition(fx, this.heightAt(fx, fz), fz); this.fodder.setMatrixAt(i, m); });
     this.fodder.instanceMatrix.needsUpdate = true;
     let called = 0;
-    for (const a of this.animals) if (a.sp !== 'dog' && !a.pinned &&
+    for (const a of this.animals) if (a.sp !== 'dog' && !a.pinned && !a.ridden &&
       Math.hypot(a.x - x, a.z - z) < 22 && a.state !== 'flee') {
       a.state = 'walk'; a.tx = x + (this.rng() - .5) * 2.4;
       a.tz = z + (this.rng() - .5) * 2.4;
@@ -2092,7 +2742,7 @@ export class Animals {
    *  back into the vehicle. Returns false if pinned/already moving. */
   private startDodge(a: Animal, px: number, pz: number,
       dirx: number, dirz: number): boolean {
-    if (a.pinned || a.state === 'dodge' || a.state === 'flee') return false;
+    if (a.pinned || a.ridden || a.state === 'dodge' || a.state === 'flee') return false;
     const s = SPEC[a.sp];
     const relx = a.x - px, relz = a.z - pz;
     const lat = relx * dirz - relz * dirx; // signed side of approach line
@@ -2102,11 +2752,12 @@ export class Animals {
     a.dvx = (perpx + dirx * .25) * s.dodgeSpd;
     a.dvz = (perpz + dirz * .25) * s.dodgeSpd;
     // A02 bovine / A01 horse (480kg) start at 30% burst and
-    // accelerate to it in step(); goat/dog keep the instant dart.
-    const k0 = a.sp === 'goat' || a.sp === 'dog' ? 1 : a.sp === 'horse' ? .5 : .3;
+    // accelerate to it in step(); Drive67 goat/dog start at 70/35%
+    // (was instant full dart velocity in one frame).
+    const k0 = a.sp === 'goat' ? .7 : a.sp === 'dog' ? .35 : a.sp === 'horse' ? .5 : .3;
     a.vx = a.dvx * k0; a.vz = a.dvz * k0;
     a.state = 'dodge'; a.t = a.sp === 'cow' || a.sp === 'buffalo' ? .95
-      : a.sp === 'horse' ? .75 : .55; // A01: longer sidestep, accel-ramped
+      : a.sp === 'horse' ? .75 : a.sp === 'goat' ? .65 : .55; // A01 + Drive67 goat ramp needs the longer burst to clear
     a.life.alert(.9); // Drive38 A05 startle: ears prick, breath catch
     a.tx = a.x + perpx * (s.capR + 2.4); a.tz = a.z + perpz * (s.capR + 2.4);
     return true; }
@@ -2118,8 +2769,8 @@ export class Animals {
   scold(x: number, z: number, heading: number): VerbOutcome | null {
     const fx = Math.sin(heading), fz = Math.cos(heading);
     let best: Animal | null = null, bd = 9;
-    for (const a of this.animals) { const dx = a.x - x, dz = a.z - z,
-        d = Math.hypot(dx, dz);
+    for (const a of this.animals) { if (a.ridden) continue;
+      const dx = a.x - x, dz = a.z - z, d = Math.hypot(dx, dz);
       if (d < bd && (d < 2 || (dx * fx + dz * fz) / (d || 1) > .35)) {
         bd = d; best = a; } }
     if (!best) return null;
@@ -2166,8 +2817,8 @@ export class Animals {
   shove(x: number, z: number, heading: number): VerbOutcome | null {
     const fx = Math.sin(heading), fz = Math.cos(heading);
     let best: Animal | null = null, bd = 2.3;
-    for (const a of this.animals) { const dx = a.x - x, dz = a.z - z,
-        d = Math.hypot(dx, dz);
+    for (const a of this.animals) { if (a.ridden) continue;
+      const dx = a.x - x, dz = a.z - z, d = Math.hypot(dx, dz);
       if (d < bd && (d < .8 || (dx * fx + dz * fz) / (d || 1) > .2)) {
         bd = d; best = a; } }
     if (!best) return null;
@@ -2209,41 +2860,131 @@ export class Animals {
       witness: 'scold',
       line: a.sp === 'cow' ? 'Gaay ko maara? Gaon dekh raha hai!'
         : 'Bhains ko dhakka? Woh nahi hilegi' }; }
-  /** Horn: scatter species bolt if close+fast; big stock look up, ears. */
-  honk(x: number, z: number, speed: number, onFoot: boolean): number {
+  /** Horn: scatter species bolt LATERALLY off the approach line
+   *  if close+fast (Drive68; heading optional for old callers —
+   *  radial fallback), habituating for 4s so honk spam cannot
+   *  herd them down the road; cow ambles aside on the 2nd close
+   *  honk, buffalo on the 3rd (was look-up forever); far+slow
+   *  is look-up only. Big stock never flees. */
+  honk(x: number, z: number, speed: number, onFoot: boolean,
+      heading?: number): number {
     let moved = 0;
-    for (const a of this.animals) { const dx = a.x - x, dz = a.z - z,
-        d = Math.hypot(dx, dz); if (d > 20) continue;
+    const travel = heading === undefined ? undefined
+      : heading + (speed < 0 ? Math.PI : 0);
+    for (const a of this.animals) { if (a.ridden) continue;
+      const dx = a.x - x, dz = a.z - z, d = Math.hypot(dx, dz);
+      if (d > 20) continue;
       const s = SPEC[a.sp];
-      if (s.flee > 0 && !a.pinned && d < 7 && !onFoot && Math.abs(speed) > 2) {
+      if (s.flee > 0 && !a.pinned && !a.crush && d < 7 && !onFoot
+          && Math.abs(speed) > 2 && a.hornCd <= 0
+          && a.state !== 'dodge' && a.state !== 'flee'
+          && !(d > 4.5 && Math.abs(speed) < 4)) {
         a.state = 'flee'; a.t = 1.6; a.life.alert(1); // A05 startle
-        a.tx = a.x + dx / (d || 1) * 14;
-        a.tz = a.z + dz / (d || 1) * 14;
+        a.hornCd = 4; // habituation: re-honk cannot re-aim the bolt
+        if (travel !== undefined) {
+          const dir = hornFleeDir(a.x, a.z, x, z, travel, a.yaw, a.seed);
+          a.tx = a.x + dir.dx * 11; a.tz = a.z + dir.dz * 11;
+        } else { a.tx = a.x + dx / (d || 1) * 14;
+          a.tz = a.z + dz / (d || 1) * 14; }
         if (doorGuarded(a.sp)) [a.tx, a.tz] = pushOutOfDoorPath(a.tx, a.tz, 2.6);
         moved++;
         if (a.sp === 'dog') this.onSound?.('dog-bark', a.x, a.z, a.id); }
+      else if ((a.sp === 'cow' || a.sp === 'buffalo') && !a.pinned
+          && !a.crush && !onFoot && d < 6.5 && Math.abs(speed) > 1.2
+          && (a.state === 'graze' || a.state === 'eat'
+            || a.state === 'idle' || a.state === 'look')) {
+        a.hornStreak++; a.hornStreakT = 12; a.life.alert(.75);
+        const need = a.sp === 'cow' ? 2 : 3;
+        if (a.hornStreak >= need && a.hornCd <= 0) {
+          // yield: amble perpendicular off the line, like scold
+          a.hornStreak = 0; a.hornCd = 8;
+          a.state = 'walk'; a.t = 9;
+          if (travel !== undefined) {
+            const dir = hornFleeDir(a.x, a.z, x, z, travel, a.yaw, a.seed);
+            a.tx = a.x + dir.dx * 5.5; a.tz = a.z + dir.dz * 5.5;
+          } else { const side = Math.floor(a.seed) % 2 ? 1 : -1;
+            a.tx = a.x + dz / (d || 1) * side * 5.5;
+            a.tz = a.z - dx / (d || 1) * side * 5.5; }
+          if (doorGuarded(a.sp))
+            [a.tx, a.tz] = pushOutOfDoorPath(a.tx, a.tz, 2.6);
+          moved++; this.onSound?.(VOICE[a.sp], a.x, a.z, a.id);
+        } else {
+          if (a.state === 'graze' || a.state === 'eat') moved++;
+          a.state = 'look'; a.t = 2.2;
+          if (d < 9 && a.sp === 'buffalo')
+            this.onSound?.('buffalo-snort', a.x, a.z, a.id); } }
       else if (a.state === 'graze' || a.state === 'eat') {
         a.state = 'look'; a.t = 2.2; moved++; a.life.alert(.75);
         if (d < 9 && a.sp === 'buffalo') this.onSound?.('buffalo-snort', a.x, a.z, a.id); } }
     return moved; }
-  /** Vehicle contact, entities.ts numbers: buffalo/cow stop the vehicle,
-   *  horse/goat/dog scatter. Caller applies vehicleDv + Shor/Izzat. */
+  /** Vehicle contact. Drive61 wB: momentum reaction (sim/crush.ts)
+   *  owns the animal — speed/mass-scaled knockback velocity, tumble,
+   *  down/get-up by tier — while the established entities.ts
+   *  lossCap/stop numbers still own the vehicle scrub (buffalo/cow
+   *  stop the gaadi, scatter species cost it a mass-ratio slice).
+   *  Creeping contact (<0.4 m/s) no longer passes through: stock
+   *  blocks the gaadi, goat/dog dart clear, no shor spam. Caller
+   *  applies vehicleDv + Shor/Izzat + thud. */
   hitTest(vx: number, vz: number, vSpeedX: number, vSpeedZ: number,
-      vehicleMass: number): HitOutcome | null {
-    const spd = Math.hypot(vSpeedX, vSpeedZ); if (spd < .4) return null;
-    for (const a of this.animals) { const s = SPEC[a.sp];
+      vehicleMass: number,
+      fp?: { heading: number; half: number; r: number }): HitOutcome | null {
+    const spd = Math.hypot(vSpeedX, vSpeedZ);
+    if (!isFinite(spd) || spd < .05) return null;
+    for (const a of this.animals) { if (a.ridden) continue;
+      const s = SPEC[a.sp];
       // w03: distance to the body capsule spine, not the centre —
       // a buffalo's head/tail is ~1.2m from centre and used to be
       // drivable-through at the ends, wall-like at the flank.
+      // Drive63 lane04: with a footprint, test the gaadi's actual
+      // footprint circles against the capsule — the centre test
+      // (capR+.9) let a pickup nose bury ~1.4m into the barrel
+      // before firing, and once resolve blocks positionally the
+      // centre would never get that close, so consequence must
+      // fire at first nose/tail/flank touch (pen >= -.05: the
+      // positional block leaves the circles just touching).
       const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
-      const relx = vx - a.x, relz = vz - a.z;
-      const along = Math.max(-s.capHalf, Math.min(s.capHalf, relx * fx + relz * fz));
-      const dx = a.x + fx * along - vx, dz = a.z + fz * along - vz,
-        d = Math.hypot(dx, dz);
-      if (d > s.capR + .9 || a.hitCd > 0) continue;
-      const p = PROFILES[s.profile]; a.hitCd = p.hitCd; a.life.alert(1);
-      const nx = dx / (d || 1), nz = dz / (d || 1);
+      let nx = 0, nz = 0, touch = false;
+      if (fp) {
+        const hx = Math.sin(fp.heading), hz = Math.cos(fp.heading);
+        let bestPen = -Infinity;
+        for (const off of footprintOffsets(fp.half, fp.r)) {
+          const cx = vx + hx * off, cz = vz + hz * off;
+          const relx = cx - a.x, relz = cz - a.z;
+          const along = Math.max(-s.capHalf,
+            Math.min(s.capHalf, relx * fx + relz * fz));
+          const dx = a.x + fx * along - cx, dz = a.z + fz * along - cz;
+          const d = Math.hypot(dx, dz), pen = s.capR + fp.r - d;
+          if (pen > bestPen) { bestPen = pen;
+            nx = d > 1e-6 ? dx / d : hx; nz = d > 1e-6 ? dz / d : hz; }
+        }
+        touch = bestPen >= -.05;
+      } else {
+        const relx = vx - a.x, relz = vz - a.z;
+        const along = Math.max(-s.capHalf, Math.min(s.capHalf, relx * fx + relz * fz));
+        const dx = a.x + fx * along - vx, dz = a.z + fz * along - vz,
+          d = Math.hypot(dx, dz);
+        touch = d <= s.capR + .9;
+        nx = dx / (d || 1); nz = dz / (d || 1);
+      }
+      if (!touch) continue;
       const closing = vSpeedX * nx + vSpeedZ * nz;
+      if (closing <= 0) continue;
+      if (spd < .4) { // creep: block or dart, never ghost through
+        if (s.flee > 0 && !a.pinned && !a.crush) {
+          a.state = 'flee'; a.t = 1.2;
+          a.tx = a.x + nx * 8; a.tz = a.z + nz * 8;
+          a.vx = nx * s.flee * .7; a.vz = nz * s.flee * .7;
+          return { id: a.id, sp: a.sp, shor: 0, izzat: 0, tier: 'nudge',
+            thud: 0, vehicleDvx: -vSpeedX * .3, vehicleDvz: -vSpeedZ * .3,
+            sound: '', moved: true, glancing: false, witness: 'look',
+            line: `${NAME[a.sp]} hat gayi — dheere chalao` }; }
+        // Stock/horse/pinned: cancel the closing component (wall).
+        return { id: a.id, sp: a.sp, shor: 0, izzat: 0, tier: 'nudge',
+          thud: 0, vehicleDvx: -closing * nx, vehicleDvz: -closing * nz,
+          sound: '', moved: false, glancing: false, witness: 'look',
+          line: `${NAME[a.sp]} raaste mein hai — horn bajao, dhakka nahi` }; }
+      if (a.hitCd > 0) continue;
+      const p = PROFILES[s.profile]; a.hitCd = p.hitCd; a.life.alert(1);
       // w16: species mass, not profile mass (horse 480kg != goat 38);
       // a hit mid-dodge is glancing — the animal was already leaving.
       const glancing = a.state === 'dodge';
@@ -2251,20 +2992,40 @@ export class Animals {
         (glancing ? .45 : 1);
       const stop = (p.vehicleStop > 0 ? Math.max(0, closing) * p.vehicleStop : 0) *
         (glancing ? .5 : 1);
+      // Drive61 wB momentum knockback into a ragdoll-lite body.
+      // Pinned (opening staging) keeps its authored spot: tier is
+      // reported but no body is launched off the mark.
+      const imp = crushImpact({ vehVx: vSpeedX, vehVz: vSpeedZ, vehMass: vehicleMass,
+        victimVx: a.vx, victimVz: a.vz, victimMass: s.mass, nx, nz,
+        brace: BRACE[a.sp], glancing });
+      const tier = imp?.tier ?? 'nudge';
       let moved = false;
-      if (s.flee > 0 && !a.pinned) { a.state = 'flee'; a.t = 2;
+      if (imp && !a.pinned && tier !== 'nudge') {
+        const side = Math.floor(a.seed) % 2 ? 1 : -1;
+        a.crush = startCrush(imp, 1, side);
+        if (tier === 'stagger') { // shoved, stays on its feet
+          a.crush.phase = 'down'; a.crush.downFor = imp.staggerFor;
+          a.crush.getUpFor = .05; }
+        a.vx = imp.victimVx; a.vz = imp.victimVz;
+        a.dvx = a.vx; a.dvz = a.vz;
+        a.state = 'down'; a.t = imp.downFor + imp.getUpFor + 1;
+        moved = true;
+      } else if (s.flee > 0 && !a.pinned) { a.state = 'flee'; a.t = 2;
         a.tx = a.x + nx * 16; a.tz = a.z + nz * 16; moved = true; }
-      else { a.state = 'look'; a.t = 3; } // buffalo/cow: stand, stare
+      else { a.state = 'look'; a.t = 3; } // buffalo/cow/pinned: stand, stare
       const sound = a.sp === 'dog' ? 'dog-yelp' : VOICE[a.sp];
       this.onSound?.(sound, a.x, a.z, a.id);
-      return { id: a.id, sp: a.sp,
+      return { id: a.id, sp: a.sp, tier, thud: imp?.thud ?? .1,
         shor: Math.round((s.shorHit + Math.min(6, spd * .5)) *
-          (glancing ? .5 : 1)), izzat: s.izzatHit,
+          (glancing ? .5 : 1) * (tier === 'severe' ? 1.6 : tier === 'knockdown' ? 1.25 : 1)),
+        izzat: s.izzatHit,
         vehicleDvx: -vSpeedX * k - nx * stop, vehicleDvz: -vSpeedZ * k - nz * stop,
         sound, moved, glancing,
         witness: a.sp === 'cow' || a.sp === 'horse' || a.sp === 'buffalo'
           ? 'scold' : 'look',
         line: glancing ? `${NAME[a.sp]} hat-te hat-te takra gayi!`
+          : tier === 'severe' ? `Arre! ${NAME[a.sp]} gir gayi — gaadi roko!`
+          : tier === 'knockdown' ? `${NAME[a.sp]} ko takkar, gir gayi!`
           : `${NAME[a.sp]} ko takkar — sambhal ke!` }; }
     return null; }
   /** Drive57 w09: frustum-compact every species pool for this frame
@@ -2306,14 +3067,30 @@ export class Animals {
   step(dt: number, player: AnimalPlayer): void {
     this.now += dt;
     for (const a of this.animals) { const s = SPEC[a.sp];
-      a.px = a.x; a.pz = a.z; // Drive36 w07 displacement snapshot
+      // Drive58 w02: ridden horse moved in rideStep substeps; keep
+      // its pre-move snapshot so displacement gait (legs) is real.
+      if (!a.ridden) { a.px = a.x; a.pz = a.z; }
       if (a.hitCd > 0) a.hitCd -= dt; a.t -= dt;
       if (a.verbCd > 0) a.verbCd -= dt; // w16
       if (a.streakT > 0 && (a.streakT -= dt) <= 0) a.streak = 0;
+      if (a.hornCd > 0) a.hornCd -= dt; // Drive68
+      if (a.hornStreakT > 0 && (a.hornStreakT -= dt) <= 0)
+        a.hornStreak = 0;
       const pd = Math.hypot(a.x - player.x, a.z - player.z);
+      if (a.ridden) { // rider owns it: no AI, no vocal, no door slide
+        a.spd = Math.abs(a.rideSpd); a.curSpd = a.spd; continue; }
       // approach: dogs trot up curious on foot, goats sidle off, stock watch
-      if (a.state !== 'flee' && pd < 5 && player.onFoot) {
+      if (!a.crush && a.state !== 'flee' && pd < 5 && player.onFoot) {
         if (a.pinned) { if (a.state === 'graze') { a.state = 'look'; a.t = 1.6; } }
+        // Drive64 lane07: fast approach (ridden gallop feeds
+        // onFoot+speed; hero sprint too) startles dog/goat into
+        // flight — was: dog trotted UP to greet a 60 km/h gallop
+        // and the ridden horse ghosted through it.
+        else if ((a.sp === 'dog' || a.sp === 'goat')
+            && (player.speed ?? 0) > 3.2) {
+          a.state = 'flee'; a.t = 1.2; a.life.alert(1);
+          a.tx = a.x + (a.x - player.x) * 4;
+          a.tz = a.z + (a.z - player.z) * 4; }
         else if (a.sp === 'dog' && pd > 1.6) { a.tx = player.x; a.tz = player.z;
           a.state = 'walk'; a.t = Math.max(a.t, .5); }
         else if (a.sp === 'goat' && pd < 2.2) { a.state = 'flee'; a.t = .8;
@@ -2324,33 +3101,66 @@ export class Animals {
       // Slow traffic never triggers — cow stays a roadblock you
       // scold/honk around, not a pinball. On-foot sprint startles
       // only the horse (goat/dog already sidle in approach above).
-      if (!player.onFoot && player.vx !== undefined && a.state !== 'dodge'
+      if (!a.crush && !player.onFoot && player.vx !== undefined && a.state !== 'dodge'
           && a.state !== 'flee' && !a.pinned) {
         const pvx = player.vx, pvz = player.vz ?? 0;
         const spd = Math.hypot(pvx, pvz);
-        if (spd > 3) { const dirx = pvx / spd, dirz = pvz / spd;
+        if (spd > .8) { const dirx = pvx / spd, dirz = pvz / spd;
           const relx = a.x - player.x, relz = a.z - player.z;
           const along = relx * dirx + relz * dirz;
           const lat = Math.abs(relx * dirz - relz * dirx);
           const ttc = along / spd;
-          if (along > 0 && ttc < s.react && ttc > .1 &&
-              lat < s.capR + 1.0)
-            this.startDodge(a, player.x, player.z, dirx, dirz); }
-      } else if (player.onFoot && a.sp === 'horse' && pd < 2.6 &&
-          (player.speed ?? 0) > 3.2 && a.state !== 'dodge') {
+          // Drive61 wB low-speed avoidance: a gaadi rolling at
+          // walking pace used to produce no reaction until contact
+          // (spd>3 gate). Goat/dog/horse/cow sidestep with a longer
+          // TTC window; buffalo only alerts — it stays the roadblock
+          // you honk/scold around, per the w16 design.
+          const react = spd > 3 ? s.react : 2.8;
+          // Drive68: corridor = body + actual gaadi half-width
+          // (cycle .32 dodges nobody at 1.2m offset, truck 1.1
+          // does; was capR+1.0 for everything).
+          if (along > 0 && ttc < react && ttc > .1 &&
+              lat < s.capR + (player.halfWidth ?? .75) + .25) {
+            if (spd <= 3 && a.sp === 'buffalo') {
+              if (a.state === 'graze' || a.state === 'eat') {
+                a.state = 'look'; a.t = Math.max(a.t, 1.6); a.life.alert(.8); } }
+            else this.startDodge(a, player.x, player.z, dirx, dirz); } }
+      } else if (player.onFoot && a.sp === 'horse'
+          // Drive64 lane07: trigger scales with approach speed —
+          // 2.6m at a 60 km/h gallop is .16s, no time to sidestep
+          // before the capsule block lands.
+          && pd < Math.max(2.6, Math.min(7, (player.speed ?? 0) * .4))
+          && (player.speed ?? 0) > 3.2 && a.state !== 'dodge') {
         const d = pd || 1;
         this.startDodge(a, player.x, player.z,
           (a.x - player.x) / d, (a.z - player.z) / d);
       }
-      let speed = 0;
-      if (a.state === 'dodge') { // w16 burst, decaying; then flee/look
+      let speed = 0; let turnF = 1; // Drive68 horse flee turn factor (displacement only: a.spd is the ramp state)
+      if (a.crush) { // Drive61 wB ragdoll-lite: tumble/slide/down/rise
+        a.curSpd = 0; // Drive67 post-crush flee ramps from rest
+        const ev = stepCrush(a.crush, dt);
+        a.vx = a.crush.vx; a.vz = a.crush.vz;
+        a.x += a.vx * dt; a.z += a.vz * dt;
+        speed = Math.hypot(a.vx, a.vz);
+        a.graze = Math.max(0, a.graze - dt * 3);
+        if (ev === 'landed' && a.crush.tier === 'severe')
+          this.onSound?.(VOICE[a.sp], a.x, a.z, a.id);
+        if (a.crush.phase === 'done') {
+          const tier = a.crush.tier; a.crush = null;
+          a.vx = 0; a.vz = 0; a.dvx = 0; a.dvz = 0;
+          if (s.flee > 0 && tier !== 'stagger') { a.state = 'flee'; a.t = 1.6;
+            a.tx = a.x + Math.sin(a.yaw) * 12; a.tz = a.z + Math.cos(a.yaw) * 12; }
+          else { a.state = 'look'; a.t = 2.5; } }
+      }
+      else if (a.state === 'dodge') { // w16 burst, decaying; then flee/look
         const decay = Math.exp(-(a.sp === 'horse' ? 1.7 : 2.6) * dt);
         a.dvx *= decay; a.dvz *= decay; // A01 horse burst sustains
-        if (a.sp !== 'goat' && a.sp !== 'dog') { // A02/A01 accel cap
-          const acc = (a.sp === 'buffalo' ? 1.4 : a.sp === 'cow' ? 2.2 : 7.5) * dt;
+        { // accel cap every species (Drive67: goat/dog included)
+          const acc = (a.sp === 'buffalo' ? 1.4 : a.sp === 'cow' ? 2.2
+            : a.sp === 'horse' ? 7.5
+            : smallStockAccel(a.sp, 'dodge')) * dt;
           a.vx += THREE.MathUtils.clamp(a.dvx - a.vx, -acc, acc);
-          a.vz += THREE.MathUtils.clamp(a.dvz - a.vz, -acc, acc);
-        } else { a.vx = a.dvx; a.vz = a.dvz; }
+          a.vz += THREE.MathUtils.clamp(a.dvz - a.vz, -acc, acc); }
         speed = Math.hypot(a.vx, a.vz);
         a.x += a.vx * dt; a.z += a.vz * dt;
         if (speed > .2) { const want = Math.atan2(a.vx, a.vz);
@@ -2358,23 +3168,29 @@ export class Animals {
           while (dy < -Math.PI) dy += Math.PI * 2;
           // A02: 650kg buffalo yaws ~.6 rad/s, cow ~.8 (was 1.1 both:
           // stock spun like goats while travelling sideways).
-          const turn = a.sp === 'buffalo' ? .6 : a.sp === 'cow' ? .8
-            : a.sp === 'horse' ? 1.2 : 5; // A01 horse yaw cap
+          const turn = gripTurnCap(a.sp === 'buffalo' ? .6
+            : a.sp === 'cow' ? .8 : a.sp === 'horse' ? 1.2 : 5,
+            speed, TURN_GRIP[a.sp]); // A01 cap + Drive68 grip
           a.yaw += THREE.MathUtils.clamp(dy, -turn * dt, turn * dt); }
-        if (a.t <= 0) { a.vx = 0; a.vz = 0; a.dvx = 0; a.dvz = 0;
+        if (a.t <= 0) { a.curSpd = Math.hypot(a.vx, a.vz); // Drive67 flee ramp starts from dodge speed
+          a.vx = 0; a.vz = 0; a.dvx = 0; a.dvz = 0;
           if (s.flee > 0) { a.state = 'flee'; a.t = 1.1;
             a.tx = a.x + Math.sin(a.yaw) * 9; a.tz = a.z + Math.cos(a.yaw) * 9; }
           else { a.state = 'look'; a.t = 2.2; } }
       }
       else if (a.state === 'walk' || a.state === 'flee') {
         const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
-        speed = a.state === 'flee' ? s.flee : s.walk;
+        speed = a.state === 'flee' ? s.flee
+          : s.walk * temperament(a.seed).walkMul; // Drive70 lane03
         if (a.sp === 'horse') { // A01: accel-limited, no instant gallop
           const rate = speed > a.spd ? (a.state === 'flee' ? 3.2 : 1.4) : 2.2;
           a.spd += Math.max(-rate * dt, Math.min(rate * dt, speed - a.spd));
           speed = a.spd; }
-        if (d < .5 || a.t <= 0) { speed = a.sp === 'horse' ? a.spd : 0;
-          a.curSpd = a.sp === 'horse' ? a.spd : 0;
+        if (d < .5 || a.t <= 0) { // Drive67 goat/dog glide out like horse
+          speed = a.sp === 'horse' ? a.spd
+            : a.sp === 'goat' || a.sp === 'dog' ? a.curSpd : 0;
+          a.curSpd = a.sp === 'horse' ? a.spd
+            : a.sp === 'goat' || a.sp === 'dog' ? a.curSpd : 0;
           a.state = this.fodderAt.some(([fx, fz]) =>
             Math.hypot(a.x - fx, a.z - fz) < 2.2) ? 'eat'
             : a.sp === 'dog' ? 'idle' : 'graze';
@@ -2388,17 +3204,35 @@ export class Animals {
           // for everything = spinning cow), accelerates .4/.55 m/s^2
           // from standstill, and slows while turning (arc, not pivot).
           const bovine = a.sp === 'buffalo' || a.sp === 'cow';
-          const turnCap = a.sp === 'buffalo' ? .55 : a.sp === 'cow' ? .8
-            : a.sp === 'horse' ? (a.state === 'flee' ? 1.2 : .9) : 2.4; // A01
+          // Drive68: grip caps yaw rate at speed (flee lat accel
+          // was 9-11 m/s^2); walk caps unchanged (never bind).
+          const turnCap = gripTurnCap(a.sp === 'buffalo' ? .55
+            : a.sp === 'cow' ? .8
+            : a.sp === 'horse' ? (a.state === 'flee' ? 1.2 : .9) : 2.4,
+            a.sp === 'horse' ? a.spd : a.curSpd, TURN_GRIP[a.sp]); // A01
           a.yaw += THREE.MathUtils.clamp(dy, -turnCap * dt, turnCap * dt);
           if (bovine && a.state === 'walk') {
             const acc = (a.sp === 'buffalo' ? .4 : .55) * dt;
             a.curSpd += THREE.MathUtils.clamp(speed - a.curSpd, -acc * 1.6, acc);
             speed = a.curSpd
               * Math.max(.35, Math.min(1, 1.15 - Math.abs(dy) * .45));
-          } else a.curSpd = speed;
-          const nx = a.x + Math.sin(a.yaw) * speed * dt;
-          const nz = a.z + Math.cos(a.yaw) * speed * dt;
+          } else if (a.sp === 'goat' || a.sp === 'dog') {
+            // Drive67 accel ramp (was instant walk/flee velocity);
+            // Drive68 flee also slows in the turn (floor .55 vs
+            // walk .45 — a bolting goat arcs, never pivots at
+            // full speed under a grip-capped yaw).
+            const acc = smallStockAccel(a.sp,
+              a.state === 'flee' ? 'flee' : 'walk') * dt;
+            const dec = SMALL_STOCK_DECEL[a.sp] * dt;
+            a.curSpd += THREE.MathUtils.clamp(speed - a.curSpd, -dec, acc);
+            speed = a.curSpd * Math.max(a.state === 'walk' ? .45 : .55,
+              Math.min(1, 1.15 - Math.abs(dy) * .45));
+          } else { a.curSpd = speed;
+            if (a.sp === 'horse' && a.state === 'flee')
+              turnF = Math.max(.6, Math.min(1, 1.15 - Math.abs(dy) * .45));
+          }
+          const nx = a.x + Math.sin(a.yaw) * speed * turnF * dt;
+          const nz = a.z + Math.cos(a.yaw) * speed * turnF * dt;
           // Drive32: threshold stop — dog waits at the Dakghar door
           // instead of following the hero in to the counter.
           if (insideDakghar(nx, nz) && !insideDakghar(a.x, a.z)) {
@@ -2410,10 +3244,12 @@ export class Animals {
         if (a.pinned) { a.state = a.state === 'look' ? 'graze' : 'look';
           a.t = 3 + this.rng() * 5; }
         else { const r = this.rng();
+        const temp = temperament(a.seed); // Drive70 lane03
         // Drive37 A03: dogs sniff the ground (graze pose, nose down)
         // between trots near the player — was idle statue or walk.
         // Player-gated so distant staging/sim sequences are unchanged.
-        if (r < .45 && a.sp !== 'dog' || a.sp === 'dog' && r < .30 && pd < 14) {
+        if (r < .45 + temp.grazeBias && a.sp !== 'dog'
+            || a.sp === 'dog' && r < .30 + temp.grazeBias * .5 && pd < 14) {
           // Dog sniff replaces a walk draw: consume its two target
           // rng draws so the shared sequence staging other species
           // (buffalo scold test) does not shift.
@@ -2435,7 +3271,7 @@ export class Animals {
           if (doorGuarded(a.sp))
             [a.tx, a.tz] = pushOutOfDoorPath(a.tx, a.tz, 2.6); }
         else a.state = a.sp === 'dog' ? 'idle' : 'look';
-        a.t = 3 + this.rng() * 8; } }
+        a.t = (3 + this.rng() * 8) * temp.cycleMul; } }
       // A01 horse arrival glide: legs and body decelerate together
       // (was: body stopped dead, gait amp snapped to 0 = skate/stop).
       if (a.sp === 'horse' && a.state !== 'walk' && a.state !== 'flee'
@@ -2443,6 +3279,15 @@ export class Animals {
         a.x += Math.sin(a.yaw) * a.spd * dt;
         a.z += Math.cos(a.yaw) * a.spd * dt;
         a.spd = Math.max(0, a.spd - 2.2 * dt); speed = a.spd; a.curSpd = a.spd; }
+      // Drive67 goat/dog arrival glide: legs/body decelerate
+      // together (was dead stop from flee speed in one frame).
+      if ((a.sp === 'goat' || a.sp === 'dog') && a.state !== 'walk'
+          && a.state !== 'flee' && a.state !== 'dodge'
+          && a.curSpd > .05 && !a.pinned && !a.crush) {
+        a.x += Math.sin(a.yaw) * a.curSpd * dt;
+        a.z += Math.cos(a.yaw) * a.curSpd * dt;
+        a.curSpd = Math.max(0, a.curSpd - SMALL_STOCK_DECEL[a.sp] * dt);
+        speed = a.curSpd; }
       a.vocalT -= dt; // w03 ambient vocalisation, sparse + near only
       if (a.vocalT <= 0) {
         a.vocalT = 20 + ((a.seed * 7.13) % 25);
@@ -2465,25 +3310,64 @@ export class Animals {
       // settle in it (flee/wander/fodder paths included).
       if (doorGuarded(a.sp) && !a.pinned)
         [a.x, a.z] = pushOutOfDoorPath(a.x, a.z, 1.55);
-      if (a.state !== 'walk' && a.state !== 'flee') a.curSpd = 0;
+      if (a.state !== 'walk' && a.state !== 'flee'
+          && a.sp !== 'goat' && a.sp !== 'dog') a.curSpd = 0; // Drive67 glide keeps curSpd
       a.spd = speed; } // Drive36 w07: pose written after separation below
-    // w03 separation: bodies ease apart (circle approx of capsules);
-    // immovable stock yields least. Then static resolve + registry
-    // sync so hero/NPC/camera-debug see this frame's true pose.
+    // w03 separation, Drive67 capsule-vs-capsule (herdSeparation),
+    // Drive68 inverse-mass share + rate cap: bodies ease apart
+    // along the spine-contact normal, immovable stock yields
+    // least. Was an orientation-blind circle that let
+    // nose-to-tail bodies overlap >1m. Then static resolve +
+    // registry sync so hero/NPC/camera-debug see the true pose.
     for (let i = 0; i < this.animals.length; i++)
       for (let j = i + 1; j < this.animals.length; j++) {
         const A = this.animals[i], B = this.animals[j];
-        const min = (SPEC[A.sp].capR + SPEC[B.sp].capR) * 1.15;
-        let dx = B.x - A.x, dz = B.z - A.z;
-        const d = Math.hypot(dx, dz);
-        if (d >= min || d < 1e-6) continue;
-        dx /= d; dz /= d;
-        const push = (min - d) / 2;
-        const aShare = A.pinned ? 0 : SPEC[A.sp].flee > 0 ? 1 : .35; // integrator
-        const bShare = B.pinned ? 0 : SPEC[B.sp].flee > 0 ? 1 : .35;
-        const tot = aShare + bShare; if (!tot) continue;
-        A.x -= dx * push * 2 * aShare / tot; A.z -= dz * push * 2 * aShare / tot;
-        B.x += dx * push * 2 * bShare / tot; B.z += dz * push * 2 * bShare / tot;
+        if (A.ridden || B.ridden) continue; // Drive66 herd law owns it
+        const sa = SPEC[A.sp], sb = SPEC[B.sp];
+        const hit = herdSeparation(
+          { x: A.x, z: A.z, yaw: A.yaw, capHalf: sa.capHalf, capR: sa.capR },
+          { x: B.x, z: B.z, yaw: B.yaw, capHalf: sb.capHalf, capR: sb.capR });
+        if (!hit) continue;
+        // Drive68: inverse-mass share + correction-rate cap
+        // (pinned/crush unmoved; leftover redistributes to
+        // whichever side still has cap headroom).
+        const aFree = !A.pinned && !A.crush, bFree = !B.pinned && !B.crush;
+        if (!aFree && !bFree) continue;
+        const shareA = aFree && bFree ? herdShare(sa.mass, sb.mass)
+          : aFree ? 1 : 0;
+        const capA = aFree ? separationCapSpeed(sa.mass) * dt : 0;
+        const capB = bFree ? separationCapSpeed(sb.mass) * dt : 0;
+        let moveA = Math.min(hit.pen * shareA, capA);
+        let moveB = Math.min(hit.pen * (1 - shareA), capB);
+        const left = hit.pen - moveA - moveB;
+        if (left > 0) { const extraA = Math.min(left, capA - moveA);
+          moveA += extraA;
+          moveB += Math.min(left - extraA, capB - moveB); }
+        A.x += hit.nx * moveA; A.z += hit.nz * moveA;
+        B.x -= hit.nx * moveB; B.z -= hit.nz * moveB;
+        // Drive70 lane03 velocity scrub (Drive68 residual): kill
+        // most of the closing velocity so a fleeing/walking animal
+        // deflects around stock instead of re-penetrating at full
+        // speed every frame. Dodge carries vx/vz (+burst dvx/dvz);
+        // walk/flee carry heading*curSpd (horse: a.spd ramp).
+        for (const [P, sgn] of [[A, 1], [B, -1]] as const) {
+          if (P.pinned || P.crush || P.ridden) continue;
+          const ox = hit.nx * sgn, oz = hit.nz * sgn; // outward
+          if (P.state === 'flee') { // dodge exempt: escaping a
+            // gaadi into a herd-mate must shove through, not stop
+            // in the footprint (w16 dodge lat .90 -> .29 scrubbed);
+            // walk exempt: purposeful
+            // trot/converge must not stall against herd-mates (dog
+            // approach test); positional separation suffices at
+            // walk closing speeds, tunnelling is a flee/dodge case.
+            const cur = P.sp === 'horse' ? P.spd : P.curSpd;
+            if (cur > 0) {
+              const vx = Math.sin(P.yaw) * cur, vz = Math.cos(P.yaw) * cur;
+              const s3 = scrubClosing(vx, vz, ox, oz);
+              const next = Math.max(0, cur - s3.closing * .85);
+              if (P.sp === 'horse') P.spd = next; else P.curSpd = next;
+            } }
+        }
       }
     for (const a of this.animals) this.resolveStatic(a); // Drive32 keep-out even registry-free
     // Drive36 w07: gait phase/amp from ACTUAL displacement (separation
@@ -2492,7 +3376,8 @@ export class Animals {
     // sideways or standing pinned). Cap kills spawn-overlap spikes.
     for (const a of this.animals) { const s = SPEC[a.sp];
       const bovine = a.sp === 'buffalo' || a.sp === 'cow'; // Drive37 A02
-      const gs = dt > 0 ? Math.min(Math.hypot(a.x - a.px, a.z - a.pz) / dt,
+      const gs = a.crush && a.crush.phase !== 'air' ? 0 // wB: no gallop while lying/sliding
+        : dt > 0 ? Math.min(Math.hypot(a.x - a.px, a.z - a.pz) / dt,
         Math.max(a.spd, s.walk) * 1.2 + .3) : 0;
       // A02 ruminate: graze state cycles head-down tear / head-up chew
       // (pinned opening buffalo stays down; eat at fodder stays down).
@@ -2508,21 +3393,58 @@ export class Animals {
       const hg = a.sp === 'horse' ? horseGait(gs) : null; // A01 table
       const gait = bovine ? bovineGait(gs, s.leg * 1.02)
         : animalGait(gs, s.leg);
+      // Drive64 lane09: displayed amp envelope + stride-matched
+      // phase scale (see gaitAmpStep). Duty mirrors the shaders'
+      // amp->duty recovery so the scale is exact, not ~5% off.
+      // Drive67 lane03 turn-on-haunches: ridden horse steered at
+      // a standstill yawed 0.55 rad/s with statue legs (phase 0,
+      // amp 0 — a turntable). Rein at rest now steps the walk
+      // gait in place, scaled by smoothed steer.
+      const turnStep = a.ridden && a.sp === 'horse' && gs <= .5
+        ? Math.min(1, Math.abs(a.rideSteer)) : 0;
+      const lawAmp = Math.max(gs > .05 ? (hg ? hg.amp : gait.amp) : 0,
+        .46 * turnStep);
+      a.gaitAmp = gaitAmpStep(a.gaitAmp, lawAmp, dt);
+      const dutyOf = (amp: number) => bovine
+        ? Math.max(.52, Math.min(.64, 1.04 - amp))
+        : hg ? horseDuty(amp) : gaitDuty(amp);
+      const rateScale = gaitRateScale(a.gaitAmp, lawAmp,
+        dutyOf(a.gaitAmp), dutyOf(lawAmp));
       const prevPhase = a.phase; // Drive38 X09 hoof/paw contact hook
-      a.phase += dt * (gs > .05 ? (hg ? hg.freq * Math.PI * 2 : gait.rate)
-        : idle.stamp > 0 ? 7 : 0);
+      // Drive67 lane03: phase sign follows FORWARD displacement.
+      // gs is a magnitude, so a backing ridden horse cycled its
+      // legs forward (stance skate 2x); AI animals never reverse.
+      const fwdSign = a.ridden && dt > 0
+        ? Math.sign((a.x - a.px) * Math.sin(a.yaw)
+            + (a.z - a.pz) * Math.cos(a.yaw)) || 1 : 1;
+      a.phase += dt * (gs > .05
+        ? (hg ? hg.freq * Math.PI * 2 : gait.rate) * rateScale
+          * fwdSign
+          * (a.ridden && a.rideAirT > 0 ? .3 : 1) // Drive66 air crawl
+        : turnStep > 0 ? .68 * Math.PI * 2 * turnStep
+        : idle.stamp > 0 && a.gaitAmp < .02 ? 7 : 0);
+      // Drive66 lane02: rider bob/camera phase IS the leg phase.
+      // Was two integrators (ridePhase from commanded speed,
+      // a.phase from displacement+envelope) with an arbitrary
+      // mount offset — measured .76 rad apart, rider bouncing
+      // against the spine pitch it should ride.
+      if (a.ridden) a.ridePhase = a.phase;
       // X09: diagonal pair plants at phase pi/2, 3pi/2 (horse 4-beat
       // offsets shift individual plants; crossings still bound the
       // rate); near only, one event/frame max (no burst-fire).
-      if (gs > .05 && Math.hypot(a.x - player.x, a.z - player.z) < 26
-        && footfallCrossings(prevPhase, a.phase) > 0)
+      if (gs > .05 && !(a.ridden && a.rideAirT > 0)
+        && Math.hypot(a.x - player.x, a.z - player.z) < 26
+        && footfallCrossings(Math.min(prevPhase, a.phase),
+            Math.max(prevPhase, a.phase)) > 0) // Drive67: backing too
         this.onSound?.(`step-${a.sp}`, a.x, a.z, a.id);
       // A02 head bob counter-phase while walking (graze channel).
       const headBob = bovine && gs > .05 ? Math.sin(a.phase) * .028 : 0;
       this.animAttr.get(a.sp)!.setXYZW(a.idx, a.phase,
         a.graze + idle.chew * (ruminating ? .3 : 1) + headBob,
         // bovine/horse stamp encoded negative: shader lifts one foreleg
-        gs > .05 ? (hg ? hg.amp : gait.amp)
+        a.ridden && a.rideAirT > 0
+          ? -(2 + Math.max(0, jumpAirFrac(a.rideAirT, a.rideJumpVy0)))
+          : a.gaitAmp > .005 ? a.gaitAmp // Drive64 envelope (incl. settle)
           : bovine || hg ? -idle.stamp : idle.stamp, a.tail);
       { // Drive38 A05 life step: head scan/look-at, ear flicks, tail
         // inertia, breathing. Player bearing in animal-local frame.
@@ -2531,7 +3453,7 @@ export class Animals {
         while (dyaw < -Math.PI) dyaw += Math.PI * 2;
         a.prevYaw = a.yaw;
         a.life.step(dt, {
-          state: a.state === 'dodge' ? 'flee' : a.state,
+          state: a.state === 'dodge' ? 'flee' : a.state === 'down' ? 'idle' : a.state, // wB down: breathing life only
           speed: gs, graze: a.graze, gaitPhase: a.phase,
           yawRate: dt > 0 ? dyaw / dt : 0,
           playerBearing: relativeBearing(a.yaw,
@@ -2593,21 +3515,9 @@ export class Animals {
       // was state-boolean switch, ~13mm snap at walk start/stop.
       let bob = gaitBob(a.phase, a.spd, a.life.pose.breath,
         bovine ? .008 : .010);
-      if (a.sp === 'horse') { // A01 support-leg drop, planted idle
-        if (a.spd > .08) { const amp = horseGait(a.spd).amp;
-          // Drive44 w07: stance stretch plants hooves, so the old
-          // drop (masking the sinusoid arc, up to -40mm) double-
-          // counted and buried stance hooves. Residual COM dip
-          // from support-leg geometry only, capped -18mm; gallop
-          // suspension lift kept.
-          let wSum = 0, drop = 0;
-          for (const off of horsePhaseOffsets(amp)) {
-            const pose = horseLegPose(a.phase / (Math.PI * 2) + off - .75, amp);
-            if (!pose.stance) continue;
-            wSum++; drop += 1 - Math.cos(pose.rot); }
-          bob = (wSum ? -Math.min(.018, .25 * 1.02 * drop / wSum) : 0)
-            + (a.spd > 4.5 ? .03 * Math.max(0, Math.sin(a.phase + 4)) : 0);
-        } else bob = (a.life.pose.breath - .5) * .008; } // A05 breath
+      if (a.sp === 'horse') // Drive70 lane02: horseBodyBob single
+        bob = horseBodyBob(a.spd, a.phase, a.life.pose.breath);
+        // source (support drop + suspension + breath, math same)
       // w03 weight shift: slow roll while standing (feet stay planted
       // to ~1cm at this amplitude). A02 bovine walking: hip sway roll
       // +-2.2deg + pitch at stride frequency (origin at ground, so
@@ -2631,28 +3541,41 @@ export class Animals {
       const ssMoveB = ssU * ssU * (3 - 2 * ssU);
       const bovRoll = bovine ? bovineBodyRoll(a.phase, a.spd)
         : { roll: 0, moveB: 0 };
+      const jumpPitchM = a.sp === 'horse' && a.ridden
+          && (a.rideAirT > 0 || a.rideLandT > 0)
+        ? -jumpPitch(a.rideVy, a.rideAirT > 0,
+            a.rideAirT, a.rideLandT) : 0;
+      const crush = a.crush ? crushPose(a.crush) : null; // Drive61 wB
       e.set((bovine ? Math.sin(a.phase * 2) * .008 * bovRoll.moveB : 0)
-          + slope.pitch, 0,
+          + slope.pitch + jumpPitchM + (crush ? crush.roll * .3 : 0), 0,
         (a.sp === 'horse' ? 0
           : bovine ? bovRoll.roll
             + Math.sin(this.now * .55 + a.seed) * .013
               * (1 - bovRoll.moveB)
           : smallStockBodyRoll(a.sp as 'goat' | 'dog', a.phase, ssAmp)
             + Math.sin(this.now * .55 + a.seed) * .013
-              * (1 - ssMoveB)) + slope.roll);
+              * (1 - ssMoveB)) + slope.roll
+          + (crush ? crush.pitch * .92 : 0)); // quadruped falls on its side
       q.setFromEuler(e).premultiply(qYaw.setFromAxisAngle(Y, a.yaw));
       // Drive36 w07: per-instance scale .96-1.02 (was identical clones,
       // tint only); origin at ground so hooves stay planted. A02
       // bovine: wider range + independent length/height (body
       // condition) so no two silhouettes in a herd match.
       const sc = .96 + ((a.seed * 7.13) % 1) * .06;
-      v.set(a.x, this.heightAt(a.x, a.z) + bob, a.z);
+      v.set(a.x, this.heightAt(a.x, a.z) + bob
+        + (a.sp === 'horse' && a.ridden ? a.rideY : 0)
+        + (crush ? crush.yOff * .7 : 0), a.z);
       if (bovine) { const base = a.sp === 'buffalo' ? .94 : .95;
         const range = a.sp === 'buffalo' ? .10 : .08;
         const sy = base + ((a.seed * 7.13) % 1) * range;
         const sz = base + ((a.seed * 3.71) % 1) * range;
         one.set(sy, sy, sz); }
       else one.set(sc, sc, sc);
+      if (jumpPitchM) { // rotate about y=1.15 barrel centre
+        const c = Math.cos(jumpPitchM), sn = Math.sin(jumpPitchM);
+        const fx2 = Math.sin(a.yaw), fz2 = Math.cos(a.yaw);
+        v.y += 1.15 * (1 - c);
+        v.x -= fx2 * 1.15 * sn; v.z -= fz2 * 1.15 * sn; }
       m.compose(v, q, one); this.meshes.get(a.sp)!.setMatrixAt(a.idx, m); }
     for (const mesh of this.meshes.values()) mesh.instanceMatrix.needsUpdate = true; }
 }
