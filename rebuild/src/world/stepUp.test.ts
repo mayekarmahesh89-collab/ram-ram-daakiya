@@ -46,8 +46,14 @@ const cands = (x: number, z: number) =>
   const beside = supportAt(cands(-2, 47.5), -2, 47.5, Math.PI, 0.02, 0.02);
   chk('beside steps facing away support is steps/terrain only',
     beside.y <= 0.16, JSON.stringify(beside));
-  const tall = supportAt(cands(10, 0), 10, 0, 0, 0, 0);
-  chk('0.45m step with stepUp .35: no support (wall)', tall.y === 0 && !tall.id);
+  // Riser approach: centre outside the footprint (south edge z=1).
+  const tall = supportAt(cands(10, 1.3), 10, 1.3, Math.PI, 0, 0);
+  chk('0.45m step riser with stepUp .35: no support (wall)', tall.y === 0 && !tall.id);
+  // Drive74: centre deep inside = stood-in ground, top supports
+  // regardless of rise (haveli floor ejection, below).
+  const tallIn = supportAt(cands(10, 0), 10, 0, 0, 0, 0);
+  chk('Drive74 centre-inside 0.45 slab: support .45 (stood-in)',
+    tallIn.y === 0.45 && tallIn.id === 'tall-step', JSON.stringify(tallIn));
   const tallFromStep = supportAt(cands(10, 0), 10, 0, 0, 0, 0.16);
   chk('0.45m top from 0.16 step: reachable', tallFromStep.y === 0.45);
   const ch = supportAt(cands(20, 0), 20, 0, 0, 0, 0);
@@ -109,6 +115,14 @@ const cands = (x: number, z: number) =>
   chk('float hair below top (y1-5e-17) suppressed',
     isClimbContact(contact('c', 'steppable', 0.32, 0.35), 0.32 - 5e-17));
   chk('bund capsule contact suppressed (terrain)', isClimbContact(contact('b', 'steppable', 0.34, 0.35), 0.05));
+  // Drive74: centre-inside slab contact (pen .35+.10) suppressed
+  // even when rise > stepUp; riser pen <= .35 still blocks above.
+  const deep = { ...contact('haveli-floor', 'steppable', 0.40, 0.35), pen: 2.5 };
+  chk('Drive74 centre-inside haveli floor contact suppressed',
+    isClimbContact(deep, 0));
+  const deepHard = { ...contact('wall', 'hard', 3, 0), pen: 2.5 };
+  chk('Drive74 centre-inside hard wall still pushes',
+    !isClimbContact(deepHard, 0));
 }
 
 // --- footY progression: walk onto chabutra, across, off ---
@@ -164,6 +178,42 @@ const cands = (x: number, z: number) =>
   const wallHit = registryContacts(-2, 40.45, 0.35, 0.32);
   chk('wall still pushes hero on chabutra-height feet',
     wallHit.length === 1 && !isClimbContact(wallHit[0], 0.32));
+  registry.clear();
+}
+
+// --- Drive74 haveli floor: centre-inside ejection regression ---
+// Shipped registrations (testLoop place('haveli')): plinth top .34,
+// floor slab y[.34,.40] hw7.65 hd3.15 centre (-2,38), back wall
+// z34.675. Hero placed at hall centre (-2,37) with ground footY ~0
+// (tester teleport): floor rise .40 > stepUp .35 made the slab a
+// wall and shallowest-exit pushed him north through the back wall
+// to z34.1. Walking in (step .17 -> plinth .34 -> floor .40) was
+// always fine. Centre-inside slab must support, never push.
+{
+  registry.clear();
+  registry.register({ id: 'haveli:plinth', shape: { kind: 'obb', hw: 8.3, hd: 3.8, rot: 0 },
+    x: -2, z: 38, y0: 0, y1: 0.34, cls: 'steppable', material: 'mud', stepUp: 0.35, visual: vis(-2, 38, 8.3) });
+  registry.register({ id: 'haveli:floor', shape: { kind: 'obb', hw: 7.65, hd: 3.15, rot: 0 },
+    x: -2, z: 38, y0: 0.34, y1: 0.40, cls: 'steppable', material: 'mud', stepUp: 0.35, visual: vis(-2, 38, 7.65) });
+  registry.register({ id: 'haveli:wall-back', shape: { kind: 'obb', hw: 8, hd: 0.175, rot: 0 },
+    x: -2, z: 34.675, y0: 0.34, y1: 6.9, cls: 'hard', material: 'brick', visual: vis(-2, 34.675, 8) });
+  const hcands = registry.query(-2, 37, 0.5,
+    { classes: ['steppable', 'climbable', 'hard', 'pushable'] });
+  const hsup = supportAt(hcands, -2, 37, Math.PI, 0, 0);
+  chk('Drive74 haveli centre (-2,37) ground footY: support floor .40',
+    hsup.y === 0.40 && hsup.id === 'haveli:floor', JSON.stringify(hsup));
+  const hcontacts = registryContacts(-2, 37, 0.35, 0);
+  const hpush = hcontacts.filter(p => !isClimbContact(p, 0));
+  chk('Drive74 haveli centre: floor contact present but climb-suppressed',
+    hcontacts.some(p => p.id === 'haveli:floor' && p.pen > 0.45)
+    && hpush.length === 0,
+    JSON.stringify(hcontacts.map(p => [p.id, +p.pen.toFixed(2)])));
+  // Riser side unchanged: outside the floor south edge at ground
+  // footY, the .40 top is still a wall (door-step route owns entry).
+  const rsup = supportAt(registry.query(-2, 41.45, 0.5,
+    { classes: ['steppable', 'climbable'] }), -2, 41.45, Math.PI, 0, 0);
+  chk('Drive74 haveli floor riser from ground: no .40 support',
+    rsup.y < 0.40, JSON.stringify(rsup));
   registry.clear();
 }
 

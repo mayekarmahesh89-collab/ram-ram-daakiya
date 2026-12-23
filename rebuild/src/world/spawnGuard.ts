@@ -20,7 +20,7 @@
 // if nothing within range is valid, refuse with the real reason.
 // Pure + DOM-free: main.ts injects its poseClear/LOS as `classify`.
 import { buildingObbDist, waterDepthAt, mudDepthAt, heightAt,
-  roadDist, trackQuery, LOOP } from './height.ts';
+  roadDist, trackQuery, surfaceAt, LOOP } from './height.ts';
 import { footprintOffsets } from '../sim/collision.ts';
 
 export type SpawnBlock =
@@ -79,6 +79,27 @@ export function spawnGroundBlock(x: number, z: number, heading: number,
     if (h > mx) mx = h;
   }
   if (mx - mn > SPAWN_SLOPE_MAX_M) return 'slope';
+  return null;
+}
+
+export const SEED_MUD_MAX_M = .01;
+/** Drive75 sedan-reeds fix: seeded fleet ground must be DRY, stricter
+ *  than a player spawn. The sedan seed relocated onto johad clay
+ *  (surface 'johad', mud .047) because spawnGroundBlock allows mud
+ *  <= .05 and never reads surface kind. Seed accept gate: no
+ *  water/johad/mud surface, no standing water, mud <= .01 at any
+ *  footprint sample — relocation can never land wet. */
+export function seedDryBlock(x: number, z: number, heading: number,
+                             fp: SpawnFootprint): SpawnBlock | null {
+  const base = spawnGroundBlock(x, z, heading, fp);
+  if (base) return base;
+  for (const [px, pz] of spawnSamples(x, z, heading, fp)) {
+    const kind = surfaceAt(px, pz).kind;
+    if (kind === 'water' || kind === 'johad') return 'water';
+    if (kind === 'mud' || mudDepthAt(px, pz) > SEED_MUD_MAX_M)
+      return 'mud';
+    if (waterDepthAt(px, pz) > 0) return 'water';
+  }
   return null;
 }
 

@@ -169,3 +169,25 @@ export function edgeAlpha(u: number): number {
   };
   return s(0, MARK_EDGE, u) * s(1, 1 - MARK_EDGE, u);
 }
+
+/** Drive72 lane09 offroad dust roost (Ratin: offroad slow / 80
+ * doesn't feel 80). Was inline in main.ts: rate saturated at
+ * spd/9 = 32 km/h and strength at spd/12 = 43 km/h, so a kachcha
+ * run at 40 and at 80 threw the identical dust — the one cue that
+ * should scale hardest offroad was flat exactly where it matters.
+ * Rate now keeps rising to ~80 km/h (min(1.6, spd/14): 32kmh .64,
+ * 50kmh .99, 80kmh 1.59 of the old ceiling), strength to spd/20
+ * (50kmh .69, 80kmh 1.0). Wheelspin term unchanged. Pure so
+ * drive72Speed.test gates the law main.ts actually calls. */
+export function dustRoost(spd: number, dust: number, bump: number,
+    wheelSlip: number): { rate: number; strength: number } {
+  const v = isFinite(spd) ? Math.max(0, spd) : 0;
+  const d = isFinite(dust) ? Math.max(0, dust) : 0;
+  const b = isFinite(bump) ? Math.max(0, bump) : 0;
+  const ws = isFinite(wheelSlip) ? wheelSlip : 0;
+  return {
+    rate: d * b * Math.min(1.6, v / 14) * 26
+      + (ws > .55 ? 30 * d : 0),
+    strength: Math.min(1, v / 20 + ws * .4),
+  };
+}

@@ -877,7 +877,17 @@ function registerCompactable(mesh: THREE.InstancedMesh,
 // (96m) and scrub tufts (85m). Hysteresis stops threshold flicker.
 export const BUND_CULL_NEAR_M = 95, BUND_CULL_FAR_M = 103;
 interface DistanceCullable { mesh: THREE.Mesh; centre: THREE.Vector3;
-  radius: number; nearM?: number; farM?: number }
+  radius: number; nearM?: number; farM?: number;
+  // Drive71 lane15: tight world AABB + hysteresis state kept OFF
+  // mesh.visible (visible now also carries the AABB frustum test,
+  // so reading it back would corrupt the near/far hysteresis).
+  box: THREE.Box3; on: boolean }
+function distCullBox(mesh: THREE.Mesh): THREE.Box3 {
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  mesh.updateMatrixWorld(true);
+  return mesh.geometry.boundingBox!.clone()
+    .applyMatrix4(mesh.matrixWorld).expandByScalar(.05);
+}
 const distanceCullables: DistanceCullable[] = [];
 // Drive68 lane14 AABB cull for static merged meshes. three frustum-
 // culls by bounding SPHERE in both passes; village-scale merged
@@ -988,9 +998,20 @@ export function updateWorldInstances(cam: THREE.PerspectiveCamera,
   }
   for (const dc of distanceCullables) {
     const nearest = cam.position.distanceTo(dc.centre) - dc.radius;
-    dc.mesh.visible = dc.mesh.visible
+    dc.on = dc.on
       ? nearest <= (dc.farM ?? BUND_CULL_FAR_M)
       : nearest <= (dc.nearM ?? BUND_CULL_NEAR_M);
+    // Drive71 lane15: distance-on is not frustum-on. These meshes
+    // (bunds/tracks/banks/interiors, none cast) were submitted
+    // whenever their bounding SPHERE touched the frustum — bund
+    // spheres are field-sized (r = hypot(w,d)/2+2), so a whole
+    // 13,864-tri field submitted with its AABB wholly off-screen
+    // (census bridge-e-h270). AABB-vs-frustum is conservative:
+    // hiding on AABB miss cannot change a pixel. Caster guard
+    // mirrors the AABB registry below if one ever gains cast.
+    dc.mesh.visible = dc.on && (_compactFrustum.intersectsBox(dc.box)
+      || (dc.mesh.castShadow && (!sun
+        || _shadowFrustum.intersectsBox(dc.box))));
   }
   // Drive68 lane14: AABB cull (see registry note). Pure function of
   // the same pose, so it rides the pose-skip above. Without a sun,
@@ -1093,7 +1114,7 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
       interior.visible = false;
       distanceCullables.push({ mesh: interior,
         centre: new THREE.Vector3(b.x, 1.5, b.z), radius: 7,
-        nearM: 38, farM: 45 });
+        nearM: 38, farM: 45, box: distCullBox(interior), on: false });
     }
   } else {
     regObb(b.id, b.x + b.cx * cos0 + b.cz * sin0,
@@ -2308,7 +2329,8 @@ export function buildWorld(scene: THREE.Scene,
       bunds.visible = false; // updateWorldInstances owns it (hysteresis from far)
       distanceCullables.push({ mesh: bunds,
         centre: chunk.boundingSphere!.center,
-        radius: chunk.boundingSphere!.radius });
+        radius: chunk.boundingSphere!.radius,
+        box: distCullBox(bunds), on: false });
     }
   });
 
@@ -2538,7 +2560,8 @@ export function buildWorld(scene: THREE.Scene,
       distanceCullables.push({ mesh: tracks,
         centre: chunk.boundingSphere!.center,
         radius: chunk.boundingSphere!.radius,
-        nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M });
+        nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M,
+        box: distCullBox(tracks), on: false });
     }
   }
   // Paint is worn, not freshly laid: edge lines fade in long noise-driven
@@ -5029,7 +5052,8 @@ export function buildWorld(scene: THREE.Scene,
         distanceCullables.push({ mesh: m,
           centre: chunk.boundingSphere!.center,
           radius: chunk.boundingSphere!.radius,
-          nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M });
+          nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M,
+          box: distCullBox(m), on: false });
       }
     }
 

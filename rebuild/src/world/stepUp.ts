@@ -61,8 +61,20 @@ export function isClimbContact(c: Contact, footY: number): boolean {
   // Drive61 wF: stood-on top of ANY class (mantled sacks/hauz are
   // 'hard') is not a wall — same float-eps trap as above.
   if (Math.abs(c.y1 - footY) <= 0.02) return true;
-  return (c.cls === 'steppable' || c.cls === 'climbable')
-    && c.y1 > footY - STEP_EPS
+  if (c.cls !== 'steppable' && c.cls !== 'climbable') return false;
+  // Drive74 centre-inside slab: pen = heroR (.35) - signedDist, so
+  // pen > .45 means the hero centre is >.10m INSIDE the footprint.
+  // That is stood-in ground, not a riser (a riser contact keeps the
+  // centre outside, pen <= .35): pushing by shallowest exit ejects
+  // the hero through the nearest wall. Haveli floor top .40 vs
+  // ground footY ~0: rise .40 > stepUp .35, so a hero placed/
+  // knocked/teleported into the hall centre (-2,37) was pushed
+  // north through the back wall to z34.1 (Drive73/74 tester frame
+  // 01, exact both runs; walking in via door step .17 -> plinth
+  // .34 -> floor .40 never triggered it). Suppress the push;
+  // supportAt's matching exemption raises the feet onto the slab.
+  if (c.pen > 0.45) return true;
+  return c.y1 > footY - STEP_EPS
     && c.y1 - footY <= c.stepUp + STEP_EPS;
 }
 
@@ -103,7 +115,13 @@ export function supportAt(
     if (hardTop && footY < c.y1 - 0.03) continue;
     if (c.shape.kind === 'capsule2d' || c.shape.kind === 'heightfield') continue;
     if (c.y1 <= best.y + STEP_EPS) continue;
-    if (c.y1 > footY + STEP_EPS && c.y1 - footY > c.stepUp + STEP_EPS) continue;
+    // Drive74: centre deep inside the footprint (signedDist < -.10)
+    // is stood-in ground — accept the top regardless of rise, or
+    // the feet stay sunk under the slab isClimbContact now refuses
+    // to push out of (haveli floor .40 from ground footY, above).
+    // Riser approaches (centre outside) keep the stepUp gate.
+    if (c.y1 > footY + STEP_EPS && c.y1 - footY > c.stepUp + STEP_EPS
+      && signedDist2D(c, x, z) >= -0.10) continue;
     if (signedDist2D(c, x, z) > LIP && signedDist2D(c, tx, tz) > LIP
       && signedDist2D(c, mx, mz) > LIP) continue;
     best = { y: c.y1, id: c.id };
