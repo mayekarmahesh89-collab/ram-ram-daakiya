@@ -23,7 +23,8 @@ const LEGACY_KEYS = [
   'daakiya-save-drive10', 'daakiya-save-drive9', 'daakiya-save-drive8',
   'daakiya-save-drive7', 'daakiya-save',
 ];
-const IDS: string[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck'];
+const IDS: string[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck',
+  'sedan', 'lorry', 'bike']; // Drive59
 
 // Shape main.ts writes (Drive25 fields ride along; a drive23 save
 // simply defaults them on restore, where every field is clamped).
@@ -57,6 +58,7 @@ export interface SavePayload {
   x: number; z: number; heading: number; id: VehicleId;
   shor: number; rupees: number; missionIdx: number;
   carrying: boolean; onFoot: boolean;
+  footOffset?: number; // Drive62 lane12: on-foot height (roof) with XZ; absent in legacy saves = ground
   izzat: number; deliveries: number; streak: number;
   missionT: number; parcelDist: number;
   missionKind: 'npc' | 'door'; doorIdx: number; missionSeq: number;
@@ -64,7 +66,7 @@ export interface SavePayload {
   talked: number[];
   openingBeat?: string; // Drive28 B55 resume
   pedalLearned?: boolean; // Drive32 w86 tap-W rhythm demonstrated
-  parked: { id: VehicleId; x: number; z: number; heading: number }[];
+  parked: { id: VehicleId; x: number; z: number; heading: number; seeded?: boolean }[]; // Drive59 w03 seeded fleet survives reload
   abandoned?: { id: VehicleId; x: number; z: number } | null; // Drive28 B26
 }
 

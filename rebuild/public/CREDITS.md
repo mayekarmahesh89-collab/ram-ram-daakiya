@@ -45,11 +45,21 @@ CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
   (https://sketchfab.com/3d-models/low-poly-autorickshaw-aka-tuktuk-c7c87455ad014b3f9fc8c9fb2d164a61),
   licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
   Modified: rescaled, wheels/steering split, texture downscaled to 384.
-- Houses (`house-a.glb`, `house-b.glb`): "Rural Brick House with Barn and
+- Houses (`house-a.glb`, two in-engine tint variants): "Rural Brick House with Barn and
   Chicken Coop" by Vitalii.Sandula
   (https://sketchfab.com/3d-models/rural-brick-house-with-barn-and-chicken-coop-4708a315b2ff42d08c55c6f5d5ca7c21),
   licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
   Modified: two tint variants, rescaled, textures downscaled to 512/256 atlases.
+
+- Sedan (`sedan.glb`): "Calicut 3D Pack — Kerala taxi" by Digiboy
+  (https://digiboy.in), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Modified: mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out.
+- Lorry (`lorry.glb`): "Calicut 3D Pack — Kerala mini truck" by Digiboy
+  (https://digiboy.in), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Modified: mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out.
+- Bike (`bike.glb`): "Calicut 3D Pack — Kerala motorcycle" by Digiboy
+  (https://digiboy.in), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Modified: mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out.
 
 ## CC0 1.0 works (no attribution required; credited voluntarily)
 

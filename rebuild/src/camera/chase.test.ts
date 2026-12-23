@@ -1,6 +1,8 @@
 // Drive30 w01: spawn snap — frame 1 settled, lens clear of geometry.
 // Run: node --experimental-strip-types src/camera/chase.test.ts
-import { ChaseCamera, parseProofCam, CHASE_PITCH } from './chase.ts';
+import { ChaseCamera, parseProofCam, CHASE_PITCH,
+  speedFovGain, speedLookAhead, speedPullback,
+  speedShakeAmp, speedShakeHz } from './chase.ts';
 
 let fails = 0;
 const ok = (n: string, c: boolean, x = '') => {
@@ -73,14 +75,18 @@ ok('cam unknown/invalid = no override',
     return c2.fov;
   };
   const near = (a: number, b: number) => Math.abs(a - b) <= .4;
-  ok('Drive34 landscape FOV rest/50/152 = 58/66.3/75.9',
+  ok('Drive34 landscape FOV rest/50/152 = 58/66.4/79.8',
     near(steadyFov(0), 58) && near(steadyFov(50), 66.3)
-      && near(steadyFov(152), 75.9),
+      && near(steadyFov(152), 79.8),
     `${steadyFov(0).toFixed(1)}/${steadyFov(50).toFixed(1)}/${steadyFov(152).toFixed(1)}`);
-  ok('Drive34 portrait FOV rest/50/152 = 74/78.2/82.9 (half gain)',
+  ok('Drive34 portrait FOV rest/50/152 = 74/78.2/84.9 (half gain)',
     near(steadyFov(0, 74), 74) && near(steadyFov(50, 74), 78.2)
-      && near(steadyFov(152, 74), 82.9),
+      && near(steadyFov(152, 74), 84.9),
     `${steadyFov(0, 74).toFixed(1)}/${steadyFov(50, 74).toFixed(1)}/${steadyFov(152, 74).toFixed(1)}`);
+  ok('Drive60 w02 FOV non-saturating 40->120 widening',
+    steadyFov(60)-steadyFov(40) > 2.4 && steadyFov(120)-steadyFov(100) > 2.4
+    && steadyFov(160)-steadyFov(80) > 9,
+    `${steadyFov(40).toFixed(1)}/${steadyFov(80).toFixed(1)}/${steadyFov(120).toFixed(1)}/${steadyFov(160).toFixed(1)}`);
   ok('Drive34 reduced-motion FOV = baseFov at speed (58/74)',
     near(steadyFov(96, 58, true), 58) && near(steadyFov(96, 74, true), 74));
   ok('Drive34 reverse FOV stays near base (no widening backwards)',
@@ -327,6 +333,109 @@ ok('cam unknown/invalid = no override',
   f.ch.snapTo(0, 5.5);
   ok('Drive57 w04 snapTo zeroes aim (spawn frame at rest)',
     Math.abs(f.step(0, 1 / 60, true)) < .01);
+}
+// Drive63 lane08: speed cues must keep separating 60/100/140/180
+// (look-ahead capped at 104kmh, pullback at 113; 120+ framed
+// identically). Village curve below the old caps bit-identical;
+// tails bounded (look <=9.1m, pullback <=2.0m) so no runaway.
+{
+  const kmh = [60, 100, 140, 180];
+  const fov = kmh.map(speedFovGain);
+  const look = kmh.map(k => speedLookAhead(k / 3.6));
+  const pull = kmh.map(k => speedPullback(k / 3.6));
+  const steps = (a: number[]) => a.slice(1).map((v, i) => v - a[i]);
+  ok('Drive63 FOV gain steps >=5deg per 40kmh to 180',
+    steps(fov).every(d => d >= 5), fov.map(v => v.toFixed(1)).join('/'));
+  ok('Drive63 look-ahead steps >=0.4m per 40kmh to 180 (was flat 120+)',
+    steps(look).every(d => d >= .4), look.map(v => v.toFixed(2)).join('/'));
+  ok('Drive63 pullback steps >=0.28m per 40kmh to 180 (was flat 120+)',
+    steps(pull).every(d => d >= .28), pull.map(v => v.toFixed(2)).join('/'));
+  ok('Drive63 village framing bit-identical (look/pull @100kmh)',
+    Math.abs(look[1] - 7.222) < .001 && Math.abs(pull[1] - .972) < .001
+    && Math.abs(speedLookAhead(50 / 3.6) - 3.611) < .001);
+  ok('Drive63 tails bounded (no nausea runaway; lane13 bounds below)',
+    speedLookAhead(100) < 9.55 && speedPullback(100) < 2.3
+    && speedFovGain(0) === 0 && speedLookAhead(0) === 0);
+}
+// Drive64 lane13: per-20kmh step floors to 180 (lane08 gated only
+// 40kmh steps; its exp tails decayed to look 0.18m / pull 0.12m
+// per 20kmh at 160-180) + speed micro-shake (was: no speed term,
+// 180 glass-still like 80). Village anchors unchanged.
+{
+  const kmh = [100, 120, 140, 160, 180];
+  const st = (f: (k: number) => number) =>
+    kmh.slice(1).map((k, i) => f(k) - f(kmh[i]));
+  ok('Drive64 FOV step >=2.5deg/20kmh 100-180',
+    st(speedFovGain).every(d => d >= 2.5),
+    st(speedFovGain).map(d => d.toFixed(2)).join('/'));
+  ok('Drive64 look step >=0.24m/20kmh 100-180 (was 0.18 top)',
+    st(k => speedLookAhead(k / 3.6)).every(d => d >= .24),
+    st(k => speedLookAhead(k / 3.6)).map(d => d.toFixed(3)).join('/'));
+  ok('Drive64 pull step >=0.14m/20kmh 100-180 (was 0.12 top)',
+    st(k => speedPullback(k / 3.6)).every(d => d >= .14),
+    st(k => speedPullback(k / 3.6)).map(d => d.toFixed(3)).join('/'));
+  ok('Drive64 shake amp/hz steps constant to 180, silent <=40',
+    st(speedShakeAmp).every(d => d >= .005)
+    && st(speedShakeHz).every(d => d >= .85)
+    && speedShakeAmp(0) === 0 && speedShakeAmp(40) === 0
+    && Math.abs(speedShakeAmp(80) - .0112) < 1e-9
+    && Math.abs(speedShakeAmp(180) - .0392) < 1e-9
+    && speedShakeAmp(400) === .05 && speedShakeAmp(NaN) === 0,
+    [80, 120, 180].map(k => speedShakeAmp(k).toFixed(4)).join('/'));
+  ok('Drive64 tails still bounded (look<9.55 pull<2.3)',
+    speedLookAhead(100) < 9.55 && speedPullback(100) < 2.3
+    && Math.abs(speedLookAhead(100 / 3.6) - 7.222) < .001
+    && Math.abs(speedPullback(100 / 3.6) - .972) < .001);
+  // Rendered shake: RMS lens-Y deviation at steady speed, last 2s
+  // of 6s (dist/look settled; 1s settle left cm trend). 160 must vibrate >> 80; reduced
+  // motion, on-foot and reverse must stay still.
+  const rmsY = (kmhIn: number, opts: any = {}) => {
+    const c: any = { position: { x: 0, y: 0, z: 0,
+        copy(v: any) { this.x = v.x; this.y = v.y; this.z = v.z; } },
+      lookAt() {}, roll: 0, rotateZ(a: number) { this.roll = a; },
+      fov: 58, updateProjectionMatrix() {} };
+    const ch = new ChaseCamera(c);
+    ch.snapTo(0, 8.5); ch.reducedMotion = !!opts.reduced;
+    const ys: number[] = []; let maxRoll = 0;
+    for (let i = 0; i < 360; i++) {
+      ch.update(1 / 60, i / 60, { x: 0, y: 0, z: 0 }, 0,
+        kmhIn / 3.6, 0, !!opts.onFoot, [], []);
+      if (i >= 240) { ys.push(c.position.y);
+        maxRoll = Math.max(maxRoll, Math.abs(c.roll)); }
+    }
+    const m = ys.reduce((a, b) => a + b, 0) / ys.length;
+    return { rms: Math.sqrt(ys.reduce((a, b) => a + (b - m) ** 2, 0)
+      / ys.length), maxRoll };
+  };
+  const r80 = rmsY(80), r160 = rmsY(160);
+  ok('Drive64 rendered shake 160 >> 80 (RMS lens Y)',
+    r80.rms > .002 && r160.rms > r80.rms * 1.8
+    && r160.maxRoll > .003,
+    `80=${(r80.rms * 1000).toFixed(1)}mm 160=${(r160.rms * 1000).toFixed(1)}mm roll=${r160.maxRoll.toFixed(4)}`);
+  ok('Drive64 shake gated: reduced-motion/on-foot/reverse still',
+    rmsY(160, { reduced: true }).rms < .0005
+    && rmsY(160, { onFoot: true }).rms < .0005
+    && rmsY(-60).rms < .0005,
+    [rmsY(160, { reduced: true }), rmsY(160, { onFoot: true }),
+     rmsY(-60)].map(r => (r.rms * 1000).toFixed(2) + 'mm').join('/'));
+}
+// Drive66 lane08 (rebased): close view stays proportionally close
+// at 180 — settled gap vs chase = .45*(base + speedPullback(50)).
+// lane08 rigid anchors/vignette dropped: Drive65 laneF views.ts
+// already ships per-vehicle anchors + speedCue vignette/shake.
+{
+  const settled = (scale: number) => {
+    const c: any = mkCam(); const ch = new ChaseCamera(c);
+    ch.snapTo(0, 7.4); ch.baseDist = 7.4 * (scale < 1 ? .55 : 1);
+    ch.pullbackScale = scale;
+    for (let i = 0; i < 360; i++)
+      ch.update(1 / 60, i / 60, { x: 0, y: 0, z: 0 }, 0, 50, 0, false, [], []);
+    return ch.dist;
+  };
+  const gap = settled(1) - settled(.55);
+  ok('Drive66 close view stays close at 180 (pullback scaled)',
+    Math.abs(gap - (7.4 * .45 + .45 * speedPullback(50))) < .05,
+    `gap=${gap.toFixed(2)}m`);
 }
 console.log(fails ? `${fails} FAIL` : 'chase.test: PASS');
 if (fails) throw new Error(fails + ' FAILURES');

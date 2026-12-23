@@ -187,6 +187,15 @@ function bootErrSurface(bodyPresent = true) {
   // the browser boot (Gate0 still Ratin's Chrome drive).
   ok(mainSrc.includes('if (PROOF) (window as any).__stage'),
     '__stage mutators install only under ?proof=1');
+  // Drive64 lane19 P0 NaN freeze: staging boundaries validate, frame
+  // body runs under FrameGuard with state repair (executed logic is
+  // in finiteGuard.test.ts; this guards the main.ts wiring).
+  ok(mainSrc.includes('validTeleport(x, z, heading)')
+    && mainSrc.includes('validVelocityKmh(kmh)'),
+    '__stage teleport/velocity reject non-finite input');
+  ok(mainSrc.includes('frameGuard.run(() => frameBody(now), recoverFrameState)')
+    && mainSrc.includes('sanitizePose(v, lastGoodPose)'),
+    'frame body guarded + poisoned pose repaired to last good');
   const saveGuard = mainSrc.slice(mainSrc.indexOf('function saveNow()'),
     mainSrc.indexOf('saveT = 0;'));
   ok(/\bPROOF\b/.test(saveGuard) && /\bPROOF_CAM\b/.test(saveGuard)
@@ -228,8 +237,21 @@ function bootErrSurface(bodyPresent = true) {
   // muffle once, zeroed on foot/airborne — Drive36 w10 contract).
   ok(mainSrc.includes('audio.footstep(footstepKind(surfaceAt(v.x, v.z).kind, depthAt(v.x, v.z))'),
     'footsteps route through footstepKind (ford/johad audible)');
-  ok(mainSrc.includes("audio.setSkid(onFoot || (suspPose as any).airborne ? 0 : screechRaw, dt,"),
-    'screech routes raw slip to setSkid, zeroed on foot/airborne');
+  ok(mainSrc.includes('audio.setTyreScratch(agg.params, agg.pan)')
+    && mainSrc.includes('audio.setSkid(0, dt, muffle, skidPan, 0)'),
+    'Drive61 wC per-tyre scratch voice, old skid muted');
+  // Drive64 lane17 SOURCE GUARDS: scratch lock normalised per
+  // gaadi (tractor lock was dead) + gear reaches exhaust plan.
+  ok(mainSrc.includes('lockSlip: LOCK_SLIP[v.id]')
+    && mainSrc.includes('stallRpmScale : 1, readout.gear,'),
+    'Drive64 lane17 lockSlip + gear wired to audio');
+  // Drive68 lane13 audio wiring guards: accel pull, beta/gear
+  // scratch gates, indoor/dialogue ambience, held-horn re-react.
+  ok(mainSrc.includes('(readout.accel ?? 0) * (v.speed < -0.1 ? -1 : 1)')
+    && mainSrc.includes('betaDeg: slipMag() * 57.2958, gear: readout.gear')
+    && mainSrc.includes('indoorNow, dlg ? .45 : 1')
+    && mainSrc.includes('else if (honkCd <= 0 && !onFoot && !dlg) honk()'),
+    'Drive68 lane13 accel/beta/indoor/held-horn wired');
   // Drive51 w10 SOURCE GUARDS (whole-gameplay probe): E was the only
   // verb gated on pickupBusy. T-talk (dialogue staging walks the hero
   // root the pickup step-in owns — 1.3m drag off stance in probe,
@@ -262,7 +284,7 @@ function bootErrSurface(bodyPresent = true) {
   ok(tsAt > 0 && mainSrc.slice(tsAt, tsAt + 500)
       .includes('if (pickupBusy()) return true;'),
     'trySeat consumed mid-grasp (pickupBusy)');
-  ok(mainSrc.includes('if (onFoot && !dlg && !pickupBusy()) { // Drive25')
+  ok(mainSrc.includes('if (onFoot && !riding && !sit.seat && !dlg && !pickupBusy() && !heightBlocked())') // Drive59 w03 + Drive62 lane12 roof suppression
       && mainSrc.includes('!carrying && !pickupBusy() && !opening.active'),
     'vehicle/seat prompts suppressed mid-grasp (pickupBusy)');
   // Drive51 w12 SOURCE GUARDS: staging bound is the pure dlgStagePlan
@@ -409,5 +431,173 @@ function bootErrSurface(bodyPresent = true) {
       && mainSrc.includes('pfx * towEndSign *')
       && mainSrc.includes('Math.atan2(ux * towEndSign, uz * towEndSign)'),
     'chosen tow end drives rope point + straightening heading');
+}
+// Drive61 wE SOURCE GUARD: seedhi ladder wiring. ladders.ts is
+// unit-tested pure; these guards keep main.ts/testLoop from
+// silently unwiring it (E dispatch both handlers, tap action,
+// climb substep, roof support, prompt line, visual placement).
+{
+  const testLoopSrc = readFileSync(join(here, 'world/testLoop.ts'), 'utf8');
+  ok(mainSrc.includes("from './world/ladders'")
+      && mainSrc.includes('function tryLadder(): boolean'),
+    'main imports ladders + defines tryLadder verb');
+  // Drive63 lane02: tap fallthroughs also reach tryLadder, so the
+  // count is >2; both E handlers + tap branch must stay wired.
+  ok((mainSrc.match(/!tryLadder\(\)/g) ?? []).length >= 2
+      && mainSrc.includes("promptAction === 'ladder'"),
+    'E dispatch (touch+keyboard) and tap prompt reach tryLadder');
+  ok(mainSrc.includes('stepClimb(1 / 60, input)')
+      && mainSrc.includes('roofSupportAt(v.x, v.z, footYOf(foot, terrainY))')
+      && mainSrc.includes('clampToRoof(roof.ladder, v.x, v.z)'),
+    'climb substep + roof support + parapet clamp wired');
+  ok(mainSrc.includes('seedhi chadho (chhat pe jao)')
+      && mainSrc.includes("ladder: climb.state"),
+    'ladder prompt line + __state probe present');
+  ok(testLoopSrc.includes('for (const lad of LADDERS)')
+      && testLoopSrc.includes("cls: 'nonSolid', material: 'wood',"),
+    'testLoop draws every ladder, nonSolid collider');
+}
+
+// Drive62 lane12 SOURCE GUARDS (lane03 P0-1/2/3): E verbs + prompts
+// height-gated (roof/falling teleport), seat prompt gated on !riding,
+// roof save persists footOffset and restores through support snap.
+{
+  const saveSrc = readFileSync(join(here, 'save.ts'), 'utf8');
+  ok(mainSrc.includes('const heightBlocked = () => climb.active || falling || foot.offset > 1.2;'),
+    'shared heightBlocked mirrors switch/F foot.offset>1.2 pattern');
+  const verb = (name: string, end: string) => {
+    const a = mainSrc.indexOf(`function ${name}`); const b = mainSrc.indexOf(end, a);
+    return a > 0 && b > a ? mainSrc.slice(a, b) : ''; };
+  const seat = verb('trySeat(): boolean {', 'function tryHouse');
+  ok(seat.indexOf('heightBlocked()') > seat.indexOf('sit.stand()')
+      && seat.indexOf('heightBlocked()') < seat.indexOf('nearestFree'),
+    'trySeat: stand exempt, claim height-gated before nearestFree');
+  const house = verb('tryHouse(): boolean {', 'let riding');
+  ok(house.includes('if (heightBlocked()) return false;')
+      && house.indexOf('heightBlocked()') < house.indexOf('houseStepThrough'),
+    'tryHouse height-gated before step-through teleport');
+  const horse = verb('tryHorse(): boolean {', '// Drive29 W04');
+  ok(horse.indexOf('dismountHorse()') < horse.indexOf('heightBlocked()')
+      && horse.indexOf('heightBlocked()') < horse.indexOf('.mountHorse('),
+    'tryHorse: dismount exempt, mount height-gated');
+  const parcel = verb('tryParcel(): boolean {', 'if (carrying) parcelDist');
+  ok(parcel.includes('if (heightBlocked()) return false;')
+      && parcel.indexOf('heightBlocked()') < parcel.indexOf('beginPickup()'),
+    'tryParcel height-gated before pickup');
+  const enter = verb('tryEnter() {', 'function tryShove');
+  ok(enter.indexOf('heightBlocked()') > enter.indexOf('if (riding)')
+      && enter.indexOf('heightBlocked()') < enter.indexOf('enterParked(p)'),
+    'tryEnter height-gated (after riding refusal) before enterParked');
+  // Prompts mirror verbs: no XZ-only promise from a roof; seat line
+  // must not promise E while riding (E dismounts).
+  const nearSeatAt = mainSrc.indexOf('const nearSeat =');
+  const nearSeat = mainSrc.slice(nearSeatAt, nearSeatAt + 320);
+  ok(nearSeat.includes('onFoot && !riding') && nearSeat.includes('!heightBlocked()'),
+    'nearSeat gated on !riding + !heightBlocked');
+  for (const [label, frag] of [
+    ['nearHorse', 'const nearHorse ='], ['houseSt', 'const houseSt ='],
+    ['parcelNear', 'const parcelNear =']] as const) {
+    const a = mainSrc.indexOf(frag);
+    ok(a > 0 && mainSrc.slice(a, a + 320).includes('!heightBlocked()'),
+      `${label} prompt height-gated`);
+  }
+  ok(mainSrc.includes('riding || sit.seat || heightBlocked()) return out;'),
+    'doorCandidates (B/tap prompt) height-gated');
+  // Roof save/restore: height written with XZ, parsed clamped,
+  // applied via snapHeroFoot (roof XZ -> roof support; climb XZ ->
+  // ground) before the first-frame support snap.
+  ok(mainSrc.includes('footOffset: onFoot && !riding ? Math.max(0, Math.min(9, foot.offset)) : 0'),
+    'saveNow persists clamped footOffset (0 seated/driving/riding)');
+  ok(saveSrc.includes('footOffset?: number;'),
+    'SavePayload footOffset optional (legacy saves load as ground)');
+  ok(mainSrc.includes("typeof sv.footOffset === 'number'")
+      && mainSrc.includes('Math.max(0, Math.min(9, sv.footOffset))'),
+    'restore parses footOffset as clamped number only');
+  ok(mainSrc.includes('if (savedFootOffset > 1.2) { foot.offset = savedFootOffset; snapHeroFoot(); }'),
+    'restore applies saved height through support snap');
+}
+// Drive63 lane01 (lane03 P1-5/6): V/C camera is driving-only
+// (KeyV/KeyC handlers gate !onFoot; C on foot is crouch), so the
+// foot hint must not teach it and both driving hints must. B/C are
+// reserved in settings, so door prompt teaches plain B (Tap coarse).
+{
+  const footHint = mainSrc.slice(mainSrc.indexOf(": onFoot ? `${bindingLabel(settings,'forward')}"),
+    mainSrc.indexOf(": v.id === 'cycle' ? `${bindingLabel(settings,'forward')} dabaa"));
+  ok(footHint.includes('C jhuko') && !footHint.includes('Ctrl') && footHint.includes('B darwaza')
+      && !footHint.includes('V/C camera'),
+    'foot hint: C=crouch (never Ctrl: Ctrl+W closes tab), B=door, no dead V/C camera');
+  ok((mainSrc.match(/V\/C camera/g) ?? []).length === 2,
+    'V/C camera taught exactly in cycle + vehicle driving hints');
+  ok(mainSrc.includes("doorPrompt(doorPick, COARSE ? 'Tap' : 'B')"),
+    'door prompt label Tap/B only (KeyB reserved, never remapped away)');
+  // Drive67 lane12: no Ctrl anywhere in input/teaching (Ctrl+W
+  // closes the tab); camera rides live heroCrouch/heroLift, not
+  // the never-stepped jump.crouchW; touch lift cuts the jump.
+  ok(!mainSrc.includes('ControlLeft') && !mainSrc.includes('ControlRight')
+      && !mainSrc.includes('Ctrl/C'),
+    'no Ctrl crouch binding or teaching anywhere in main');
+  ok(mainSrc.includes('footOff + heroLift - camCrouchDrop')
+      && mainSrc.includes('stepCamCrouchDrop(camCrouchDrop'),
+    'chase target: jump lift raises, crouch drop lowers (live state)');
+  ok(mainSrc.includes("onRelease: code => { if (code === 'Space') releaseJump(heroJump); }")
+      && mainSrc.includes('◉ koodo · 🚪 darwaza · C jhuko'),
+    'touch Space lift = short hop; touch foot hint teaches koodo+jhuko');
+}
+
+// Drive64 lane12: burnout end-to-end wiring lock (input -> sim
+// -> FX had no glue guard): W+S canonical codes map to
+// throttle+burnout (cycle excluded), readout.burnout feeds
+// smoke/screech/wheel-spin, stamp is rate-gated.
+{
+  ok(mainSrc.includes("keys.has('KeyW') || keys.has('ArrowUp'))")
+      && mainSrc.includes("keys.has('KeyS') || keys.has('ArrowDown'))")
+      && mainSrc.includes("{ throttle: 1, burnout: true }")
+      && mainSrc.includes("v.id !== 'cycle'"),
+    'W+S (canonical, remap-safe) -> burnout input, cycle excluded');
+  ok(mainSrc.includes('const burnNow = (readout.burnout ?? 0) > .05')
+      && mainSrc.includes('burnout: burnNow')
+      && mainSrc.includes('(readout.wheelSpin ?? 0)')
+      && mainSrc.includes('burnout: readout.burnout ?? 0'),
+    'readout.burnout/wheelSpin feed marks, smoke, spin, scratch');
+  ok(mainSrc.includes('burnoutStampDue(moved, simT - skidStampT[i])'),
+    'burnout stamp rate-gated in emitSkid (lane12)');
+}
+
+// Drive64 lane15: remaining dead teaching. Remappable actions
+// (forward/back/left/right/strongBrake/handbrake) must be taught
+// by bindingLabel/glyph, never hard W/S/Shift/Space/A/D; riding/
+// seated/climb (onFoot=true) must not inherit the foot hint.
+{
+  for (const dead of ['W = dulki', 'Shift+W', 'Space = baad',
+      'W dulki/canter', 'Space kood', 'W chadho, S utro',
+      'Space koodo'])
+    ok(!mainSrc.includes(dead), `no hard-key teaching: ${dead}`);
+  ok(mainSrc.includes("bindingLabel(settings,'handbrake')} koodo"),
+    'foot jump taught as handbrake binding (Space default, remappable)');
+  ok(mainSrc.includes("riding ? '▲ dulki") && mainSrc.includes('sit.seat ?')
+      && mainSrc.includes('climb.active ?'),
+    'riding/seated/climb have own coarse+keyboard hints');
+  ok(mainSrc.includes('!riding && nearNpc')
+      && mainSrc.includes("if (riding) { say('Ghode pe baithe baat nahi"),
+    'talk line + T verb gated while riding');
+  ok(mainSrc.includes('!onFoot || riding || sit.seat || Math.abs(v.speed) >= 2.2'),
+    'tryParcel gated mounted/seated (E dismounts/stands first)');
+  ok(mainSrc.includes('!sit.seat && !climb.active) { // C toggles crouch'),
+    'C crouch toggle gated seated/climbing (no latch, no false say)');
+  ok(mainSrc.includes('🚪 dabao') && mainSrc.includes('Baithe ho — pehle utho'),
+    'door refusal teaches 🚪 coarse / stand-first seated');
+}
+
+// Drive70 lane15: impact material + pan wiring guards (crash was
+// material-blind, pan dead — no caller passed it).
+{
+  ok(mainSrc.includes("'masonry'); // lane15 wall")
+      && mainSrc.includes("'masonry'); // lane15 gritty"),
+    'lane15 wall crash/scrape use masonry voice');
+  ok((mainSrc.match(/'body'\)/g) ?? []).length >= 5
+      && mainSrc.includes("'wood'); // lane15 fence"),
+    'lane15 person/animal/herd/landing body, fence wood');
+  ok(mainSrc.includes('lane15 body thud + pan'),
+    'lane15 distant body crash pans by heading side');
 }
 console.log(`main-glue.test: ${n} checks ok`);

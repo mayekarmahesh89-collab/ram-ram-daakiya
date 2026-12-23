@@ -61,6 +61,7 @@ import {
 import { dirname, join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { Script } from 'node:vm';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -83,7 +84,9 @@ function scanSrcRefs() {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(ts|tsx|js|mjs|html)$/.test(e.name)) {
+      // Test files are not shipped; their dynamic fixture paths must not
+      // trip the shipped-code dynamic-GLB guard (Drive63 lane15 tyreWhite).
+      else if (/\.(ts|tsx|js|mjs|html)$/.test(e.name) && !/\.test\.(ts|tsx|js|mjs)$/.test(e.name)) {
         const text = readFileSync(p, 'utf8');
         for (const m of text.matchAll(/['"`](?:\.?\/)?assets\/([\w.-]+\.glb)['"`]/g))
           refs.add(m[1]);
@@ -200,9 +203,19 @@ for (const f of [...referenced].sort()) {
     if (String(e.message).includes('licence metadata')) throw e;
     fail(`${f}: GLB JSON chunk unparseable (${e.message}) — corrupt asset`);
   }
-  const b64 = buf.toString('base64');
+  // Drive62 lane10: gzip before base64. GLB JSON (NPC animation
+  // accessor/bufferView tables) and unquantised float attributes
+  // compress hard; measured (Drive62, 17 GLBs after house-b dedup)
+  // 6,669,460 raw -> 3,273,802 gzip, base64 8,892,632 -> 4,365,088 B
+  // (see breakdown print). Runtime inflates via
+  // DecompressionStream('gzip') (assets.ts embeddedBytesAsync) —
+  // no fetch/XHR/eval, zero-fetch guard unchanged. Header/licence
+  // checks above run on the RAW bytes; sha is of the raw GLB.
+  // mtime:0 keeps the bundle byte-reproducible.
+  const gz = gzipSync(buf, { level: 9, mtime: 0 });
+  const b64 = gz.toString('base64');
   glbs[f] = b64;
-  rows.push({ f, raw: buf.length, b64: b64.length,
+  rows.push({ f, raw: buf.length, gz: gz.length, b64: b64.length,
     sha: createHash('sha256').update(buf).digest('hex').slice(0, 12) });
 }
 const guard = `<script>window.__PANEL_BUNDLE__=true;(()=>{`
@@ -259,8 +272,8 @@ const glbRaw = rows.reduce((s, r) => s + r.raw, 0);
 const glbB64 = rows.reduce((s, r) => s + r.b64, 0);
 console.log(`bundle size breakdown (${referenced.size} GLBs, ${manRefs ? 'manifest' : 'src-scan'} authority):`);
 for (const r of [...rows].sort((a, b) => b.raw - a.raw))
-  console.log(`  ${r.f.padEnd(22)} raw ${kib(r.raw).padStart(10)}  base64 ${kib(r.b64).padStart(10)}  sha256:${r.sha}`);
-console.log(`  ${'GLB subtotal'.padEnd(22)} raw ${kib(glbRaw).padStart(10)}  base64 ${kib(glbB64).padStart(10)}`);
+  console.log(`  ${r.f.padEnd(22)} raw ${kib(r.raw).padStart(10)}  gzip ${kib(r.gz).padStart(10)}  base64 ${kib(r.b64).padStart(10)}  sha256:${r.sha}`);
+console.log(`  ${'GLB subtotal'.padEnd(22)} raw ${kib(glbRaw).padStart(10)}  gzip ${kib(rows.reduce((s, r) => s + r.gz, 0)).padStart(10)}  base64 ${kib(glbB64).padStart(10)}`);
 console.log(`  ${jsFiles[0].padEnd(22)} JS  ${kib(Buffer.byteLength(js)).padStart(10)}`);
 console.log(`  ${'HTML shell'.padEnd(22)}     ${kib(shellBytes).padStart(10)}`);
 console.log(`  TOTAL ${total.toLocaleString()} B (${(total / 1048576).toFixed(2)} MiB) / budget ${(BUDGET / 1048576).toFixed(2)} MiB`
