@@ -13,7 +13,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
-const EXPECTED_LABEL = 'Drive70+walkfix'; // Drive43
+const EXPECTED_LABEL = 'Drive75+walkfix'; // Drive43
 // Previous drive's label, derived so this file never carries the stale
 // literal (bundle grep for it must stay x0; see label checks below).
 const PREV_LABEL = `Drive${Number(EXPECTED_LABEL.match(/\d+/)[0]) - 1}+walkfix`;

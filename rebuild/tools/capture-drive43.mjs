@@ -111,19 +111,37 @@ function buildWorld() {
       if (n !== 1) { console.error(`ANCHOR FAIL ${name}: ${n} matches`); process.exit(2); }
       s = s.replace(from, to);
     } else {
-      const at = s.indexOf(needle);
-      if (at < 0 || s.indexOf(needle, at + 1) >= 0) {
-        console.error(`ANCHOR FAIL ${name}: needle not unique`); process.exit(2);
+      // Drive71 #14 hardening: needle need not be unique in the bundle
+      // (e.g. a second light adds another .shadow.mapSize.set(); minifier
+      // renames broke the old literal shadow512 anchor in Drive66+).
+      // Try the regex in a bounded window around EVERY needle hit and
+      // require exactly one window to match — still fail loud (exit 2)
+      // on 0 or >1, never guess. Windows stay bounded: no unbounded
+      // regex over the multi-MB bundle / base64 GLBs.
+      const hits = [];
+      for (let at = s.indexOf(needle); at >= 0; at = s.indexOf(needle, at + 1)) {
+        const lo = Math.max(0, at - 96), win = s.slice(lo, at + 256);
+        if (from.test(win)) hits.push([lo, win]);
       }
-      const lo = Math.max(0, at - 64), win = s.slice(lo, at + 256);
-      if (!from.test(win)) { console.error(`ANCHOR FAIL ${name}: no regex at needle`); process.exit(2); }
-      s = s.slice(0, lo) + win.replace(from, to) + s.slice(at + 256);
+      if (hits.length !== 1) {
+        console.error(`ANCHOR FAIL ${name}: ${hits.length} regex windows ` +
+          `at needle ${JSON.stringify(needle)} (want exactly 1)`);
+        process.exit(2);
+      }
+      const [lo, win] = hits[0];
+      s = s.slice(0, lo) + win.replace(from, to) + s.slice(lo + win.length);
     }
     patches.push(name);
   };
-  patch('antialias:!0', 'antialias:!1', 'aa-off');
-  patch('const a=t.shadowMapSize===2048?2048:1024;n.shadow.mapSize.set(a,a)',
-    'const a=512;n.shadow.mapSize.set(a,a)', 'shadow512');
+  // Drive71 #14: was literal 'antialias:!0' (minifier/spacing brittle).
+  patch(/antialias\s*:\s*(?:!0|true)/, 'antialias:!1', 'aa-off', 'antialias');
+  // Drive71 #14: was literal 'const a=t.shadowMapSize...n.shadow...'
+  // — minifier renamed a/n to s/i by Drive66, anchor matched 0 and
+  // every capture died exit 2. Match names generically, backref the
+  // size var into set(), allow const/let/var + spacing drift.
+  patch(/(?:const|let|var) (\w+)\s*=\s*\w+\.shadowMapSize\s*===\s*2048\s*\?\s*2048\s*:\s*1024\s*;\s*(\w+)\.shadow\.mapSize\.set\(\1,\s*\1\)/,
+    'const $1=512;$2.shadow.mapSize.set($1,$1)', 'shadow512',
+    '.shadow.mapSize.set(');
   if (SHADOW_OFF) {
     patch(/(\w+)\.shadowMap\.enabled=!0;\1\.shadowMap\.type=\w+/,
       '$1.shadowMap.enabled=!1;window.__shadowDirty=()=>{}',

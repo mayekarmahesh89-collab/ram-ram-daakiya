@@ -183,7 +183,10 @@ function blocks(e, agent) {
   // pair oscillate a truck centre through the postbox (seed-29
   // TUNNEL at 17.3m/s; substep travel .10 still tunnelled, so it
   // was never a step-size fault). Bunds/chabutra (.32-.34) still
-  // block vehicles here and in runtime.
+  // block vehicles HERE (probe stays conservative); runtime since
+  // Drive72 lane05 lets a tractor mount chabutra/plinth rear-first
+  // (sim/obstacle.ts stepCapM) — probe modelling it as a wall is
+  // the safe direction (no false pass), kept deliberately.
   if (agent.kind === 'vehicle' && e.cls === 'steppable' &&
       (e.y1 ?? 1) <= 0.20) return false;
   const rise = (e.y1 ?? 1) - agent.footY;
