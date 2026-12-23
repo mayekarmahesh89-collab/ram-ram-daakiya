@@ -58,7 +58,7 @@ for (const id of ['truck', 'pickup', 'sedan'] as VehicleId[]) {
     f.step(dt, IN(1));
     if (t60 < 0 && f.speed * 3.6 >= 60) t60 = (i + 1) * dt;
   }
-  const anchor = { truck: 9.62, pickup: 7.25, sedan: 7.47 }[id as string];
+  const anchor = { truck: 9.62, pickup: 7.25, sedan: 7.22 }[id as string]; // Drive72 lane02 sedan gearAccel
   chk(`${id} full-W 0-60 anchor`, Math.abs(t60 - (anchor ?? 0)) < .05,
     `${t60.toFixed(2)}s vs ${anchor}`);
 }

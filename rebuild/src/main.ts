@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, SPECS, PARCEL_KG, type VehicleId, type Readout } from './sim/vehicles';
 import { Suspension, squashDelta, cornerSpeed, camberDelta, bulgeScale, cornerTravelLoad } from './sim/suspension';
-import { wheelRockBumps } from './sim/rockBump'; // Drive60 w07 per-tyre rock lift
+import { wheelBumps } from './sim/rockBump'; // Drive60 w07 rock lift + Drive72 lane05 platform lift
 import { scrubGroupKey, bodyScrubApplies } from './sim/obstacle'; // Drive67+69 lane10 scrub dedup/leading-circle
 import { exhaustSmoke, TRACTOR_STACK } from './sim/exhaust'; // v04b
 import { MASS, vehicleImpact, scrapeFriction, sustainedPush, wallDeflectRate, parkedLateralDecel, footprintOffsets, circleBoxPush, circleCirclePush, buildingSpeedKeep, wallTangentialKeep, grindPinKeep, ContactGate, footprintFollowGap, personFollowGap, trafficLookahead, trafficBrakeTarget, trafficBrakeDecel, ellipseArcAhead, TRAFFIC_BRAKE_SERVICE, separationShare, freshImpact, trafficSwerveVel, circleFootprintPush, driverExitCandidates, npcCullIndices } from './sim/collision';
@@ -11,7 +11,7 @@ import { crushImpact, startCrush, stepCrush, crushPose, lowSpeedAvoid, downBodyS
 import { LOOP, heightAt, surfaceAt, waterDepthAt, mudDepthAt, canalOff, clampWorld, type SurfaceKind } from './world/height'; // B35 canonical surface + B39 depth truth
 import { MARK_STYLES, markBaseAlpha, markFadeAlpha, nextMarking,
   paintGate, scrubHalfW, segmentCount, MARK_GAP_BREAK_M,
-  burnoutStampDue } from './world/skidMarks'; // Drive37 X07 skid/drift marks
+  burnoutStampDue, dustRoost } from './world/skidMarks'; // Drive72 lane09 dust roost law // Drive37 X07 skid/drift marks
 import { ChaseCamera, parseProofCam, CHASE_PITCH } from './camera/chase'; // w33 + Drive51 w17 pitch
 import { CAM_VIEWS, nextCamView, viewAnchor, heroHiddenInView, speedCue, rigidShake, rigidLookAhead, shiftKick, camViewLabel, FOOT_CAM_DISTS, FOOT_CAM_LABELS, nextFootCam, rigidEyeY, rigidViewActive } from './camera/views'; // Drive70 lane08 entry gate (from Drive69 lane08) // Drive65 laneF anchors/cue; Drive68 lane08 rigid shake/look + shift kick
 import { chooseDialoguePose, scoreDialoguePose, panelFraming,
@@ -37,7 +37,7 @@ import { JUMP, createJump, pressJump, releaseJump, stepJump, jumpPose,
 import { clampInteriorCamera, stepInteriorLens, interiorExitTarget, DAKGHAR_ROOM, HAVELI_ROOM, DAKGHAR_DOOR, HAVELI_DOOR, landmarkDoorState, landmarkStepThrough, type InteriorRoom } from './world/dakghar'; // Drive31 w02 + Drive33 glide + Drive36 w09 haveli room + Drive37 X02 exit routing
 import { HOUSES, houseDoorState, houseStepThrough, houseDoorLeaf, houseFrontHint, clampHouseCamera, stepHouseLens, houseExitTarget } from './world/houseInterior'; // Drive59 w01 enterable houses
 import { FAR_HUTS, hutDoorState, hutStepThrough, hutDoorLeaf, hutWrongSideHint, clampHutCamera, stepHutLens, hutExitTarget, type FarHut } from './world/farHuts'; // Drive67 lane01 enterable far huts
-import { spawnGroundBlock, searchSpawnPose, spawnRelocatedMsg,
+import { spawnGroundBlock, seedDryBlock, searchSpawnPose, spawnRelocatedMsg,
   spawnRejectMsg, type SpawnBlock } from './world/spawnGuard'; // Drive63 lane03 P1-7 spawn placement guard
 import type { BuildingPlacement } from './world/buildings';
 import { createFootState, footYOf, isClimbContact, supportAt,
@@ -53,7 +53,7 @@ import { ENTRY, entryGate, buildEntry, driverEject, doorstep,
   type EntryPath, type EntryPhase } from './world/entryPath'; // Drive29 W04
 import { PARKED_MAX, PARKED_SEED, TRAFFIC_INITIAL, TRAFFIC_CRUISE,
   trafficReplacement, pickEnterCandidate, enterPrompt, refusalPrompt,
-  claimDriver, nextVehicleUid, npcOccupant,
+  claimDriver, nextVehicleUid, npcOccupant, vehicleLabel, shouldSeed, // Drive72 lane04 labels; Drive75 seed gate
   PLAYER_OCCUPANT, ENTER_REACH, type EnterCandidate } from './world/fleet'; // Drive59 w03 drive every car
 import { gaitFor, gaitRate, liftFor, stanceGroundY, footstepStride,
   skatePct, cadenceSpm, rateClampHit, turnCap, yawAccelCap, shuffleSpeed, bankFor, footAccelCap,
@@ -63,7 +63,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
   approachVelocity, gaitSpeed, NPC_ACCEL_STROLL, NPC_ACCEL_HOME,
   NPC_ACCEL_CARRY, NPC_ACCEL_CARRY_EMPTY, NPC_ACCEL_FLEE, NPC_ACCEL_SIDESTEP,
   NPC_DODGE_SPEED, NPC_LEANHOP_SPEED, NPC_STAGGER_CAP, NPC_HOME_SPEED,
-  strollWait, strollProfile, vehicleThreat, shouldDodge, dodgeVelocity,
+  strollWait, strollProfile, homeReturnThreshold, vehicleThreat, shouldDodge, dodgeVelocity,
   hornReaction, waveDelay, useCarryClip, npcVariant,
   approachCorridor } from './world/npcGait'; // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
 import { stationBeat, stationBeatYaw, attentiveLatch } from './world/stationIdle'; // Drive44 w14 station beats + Drive56 w09 turn blend
@@ -799,15 +799,15 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
       // Drive29 w05: THIS tyre's canonical dust/bump (wheelSurfS
       // [3]/[2]) — centre surfNow/surfBump roosted from a grass
       // tyre when the centre sat on dirt and vice versa.
-      const dustRate = wheelSurfS[i][3] * wheelSurfS[i][2]
-        * Math.min(1, spd / 9) * 26
-        + (ws > .55 ? 30 * wheelSurfS[i][3] : 0); // B35 kind dust
-      if (i >= 2 && dustRate > 0) {
-        dustAcc += dustRate * dt * .5;
+      // Drive72 lane09: dustRoost law (was spd/9 + spd/12 inline,
+      // saturated 32/43kmh — 40 and 80 offroad threw identical dust).
+      const roost = dustRoost(spd, wheelSurfS[i][3], wheelSurfS[i][2], ws);
+      if (i >= 2 && roost.rate > 0) {
+        dustAcc += roost.rate * dt * .5;
         while (dustAcc >= 1) {
           dustAcc -= 1;
           spawnDust(wx, heightAt(wx, wz), wz, -vel.vx, -vel.vz,
-            Math.min(1, spd / 12 + ws * .4), false, wheelSurfKind[i]);
+            roost.strength, false, wheelSurfKind[i]);
         }
       }
       // Drive29 per-tyre spray/roost from WaterModel truth (B27 §2):
@@ -970,6 +970,7 @@ chase.yaw = v.heading;
 let savedShor = 0; let savedMission: any = null;
 let savedFootOffset = 0; // Drive62 lane12: roof save must not reload inside the building
 let pendingFleetGone: string[] = []; // Drive36 w08: restore/opening cap despawns, noticed once HUD shows
+let pendingSeedGone: string[] = []; // Drive72 lane04: seeded gaadi that found no clear ground, noticed once HUD shows
 if (!AUTO && !TALK && !PROOF && !params.has('fresh')) { // Drive47 w14: ?proof=1 boot touches no save (no load/purge)
   // Drive27 W07: storage in save.ts (legacy purge, first VALID save
   // wins: drive25 else drive23); applying it stays here.
@@ -1055,6 +1056,21 @@ const rocksNear = (x: number, z: number) => registry.query(x, z, 1.1, { includeA
         hw: (c.shape as { hw: number }).hw, hd: (c.shape as { hd: number }).hd,
         rot: (c.shape as { rot: number }).rot,
         y0: c.y0, y1: c.y1, material: c.material, cls: c.cls });
+// Drive72 lane05: built-platform candidates for per-tyre lift
+// (veranda/chabutra/plinth). Query r=1.0 covers corner-contact
+// travel a<=.63 (tractor rear) plus the inside case (sd<0).
+const platformsNear = (x: number, z: number) =>
+  registry.query(x, z, 1.0, { classes: ['steppable'] })
+    .filter(c => (c.material === 'concrete' || c.material === 'mud'
+        || c.material === 'brick')
+      && (c.shape.kind === 'obb' || c.shape.kind === 'circle'))
+    .map(c => c.shape.kind === 'circle'
+      ? { x: c.x, z: c.z, r: c.shape.r, y0: c.y0, y1: c.y1,
+          material: c.material, cls: c.cls }
+      : { x: c.x, z: c.z, hw: (c.shape as { hw: number }).hw,
+          hd: (c.shape as { hd: number }).hd,
+          rot: (c.shape as { rot: number }).rot,
+          y0: c.y0, y1: c.y1, material: c.material, cls: c.cls });
 const entSusp = new WeakMap<object, { s: Suspension; x: number; z: number; h: number; spd: number }>();
 function entityPose(ent: object, id: VehicleId, x: number, z: number,
     h: number, fwd: number, yawRate: number | undefined, dt: number) {
@@ -1070,7 +1086,7 @@ function entityPose(ent: object, id: VehicleId, x: number, z: number,
   const yaw = Math.max(-1.5, Math.min(1.5, yawRate ??
     ((h - st.h + Math.PI * 3) % (Math.PI * 2) - Math.PI) / Math.max(dt, 1e-4)));
   st.x = x; st.z = z; st.h = h; st.spd = fwd;
-  st.s.setBumpInput(wheelRockBumps(id, sp, x, z, h, rocksNear)); // Drive60 w07
+  st.s.setBumpInput(wheelBumps(id, sp, x, z, h, rocksNear, platformsNear)); // Drive60 w07 + Drive72 lane05
   return { pose: st.s.step(dt, x, z, h, heightAt, accel,
     Math.max(-1, Math.min(1, fwd * yaw / 9.81))), yaw };
 }
@@ -1543,7 +1559,11 @@ function saveNow() {
     x: v.x, z: v.z, heading: v.heading, id: v.id, shor, rupees, missionIdx, carrying, onFoot,
     footOffset: onFoot && !riding ? Math.max(0, Math.min(9, foot.offset)) : 0, // Drive62 lane12 roof/climb height rides with XZ
     izzat, deliveries, streak, missionT, parcelDist, missionKind, doorIdx, missionSeq, parcelKind,
-    talked: npcs.slice(0, 6).map(n => n.talked), openingBeat: opening.beat, // B55 resume; w10 Amro=6th
+    // Drive71 lane16: cast + grass carriers (indices stable, drivers
+    // append after and are culled) — slice(0,6) dropped carrier
+    // talked, so Kamla/Rajbala/Balwan replayed intros every reload
+    // despite restore already looping all npcs.
+    talked: npcs.slice(0, 6 + carriers.length).map(n => n.talked), openingBeat: opening.beat, // B55 resume; w10 Amro=6th
     pedalLearned: pedalTeach.learned, // w86 tap-W lesson retire flag
     settings: normalizeSettings({ ...settings, audio: audio.getSettings() }), // w10 ONE schema, siblings kept
     parked: parked.slice(-PARKED_MAX).map(p => ({ id: p.id, x: p.x, z: p.z, heading: p.heading, seeded: !!p.seeded })), // Drive59 w03 cap+seeded
@@ -1883,7 +1903,7 @@ function switchVehicle(id: VehicleId) {
       { const loc = toLocal(mine.x, mine.z, mine.heading, v.x, v.z);
         if (!entryGate(id, loc.x, loc.z).ok) {
           say('Driver wale darwaze ki taraf aao, phir ' + enterLbl() + ' dabao'); return; } }
-      enterParked(mine); say('Back in the ' + id); return;
+      enterParked(mine); say('Back in the ' + vehicleLabel(id)); return;
     }
   }
   // Drive7: the old vehicle STAYS in the world where it is (rolling if
@@ -1929,7 +1949,7 @@ function switchVehicle(id: VehicleId) {
   say(spot.relocated
     ? spawnRelocatedMsg(id, spot.dist, spot.fromBlock)
       + ' · ' + exitLbl() + ' bahar niklo' + fleetGoneSuffix(fleetGone)
-    : 'Gaadi: ' + id + ' · ' + exitLbl() + ' bahar niklo' + fleetGoneSuffix(fleetGone),
+    : 'Gaadi: ' + vehicleLabel(id) + ' · ' + exitLbl() + ' bahar niklo' + fleetGoneSuffix(fleetGone),
     spot.relocated || fleetGone.length > 0);
   chase.alignTo(v.heading); // Drive25 merge: ease behind new gaadi (was enter/hijack only)
   resetInterp(); saveNow(); // drive12: switch saves now, not on the 2s timer
@@ -3627,6 +3647,24 @@ function facingDegTo(x: number, z: number) {
 // traffic instance) + the shared fleet picker for tryEnter, the
 // contextual prompt, trySeat and tryHorse — prompt=E always matches
 // what E actually does.
+// Drive72 lane04: enter LOS runs hero -> footprint EDGE, not hero
+// -> vehicle centre. The centre segment crosses the vehicle's own
+// footprint, so any prop collider (r>.3) or building box touching
+// the far half of the gaadi refused entry from the clear side —
+// a sedan parked by a house/tree was unenterable standing at its
+// door ("can't get into sedan"). Edge point = nearest centreline
+// point pulled toward the hero to just inside the footprint skin.
+function losToVehicle(qx: number, qz: number, qh: number,
+                      qid: VehicleId): boolean {
+  const fp = FOOTPRINT[qid], fx = Math.sin(qh), fz = Math.cos(qh);
+  const dx = v.x - qx, dz = v.z - qz;
+  const along = Math.max(-fp.half, Math.min(fp.half, dx * fx + dz * fz));
+  const cx = qx + fx * along, cz = qz + fz * along;
+  const ex = v.x - cx, ez = v.z - cz, ed = Math.hypot(ex, ez);
+  if (ed <= fp.r) return false; // hero already at/inside the skin
+  const tx = cx + ex / ed * fp.r * .9, tz = cz + ez / ed * fp.r * .9;
+  return losBlocked(v.x, v.z, tx, tz);
+}
 function buildEnterCandidates():
     EnterCandidate<typeof parked[number] | Traffic>[] {
   const out: EnterCandidate<typeof parked[number] | Traffic>[] = [];
@@ -3635,7 +3673,7 @@ function buildEnterCandidates():
     out.push({ ref: q, kind: 'parked', id: q.id, x: q.x, z: q.z,
       heading: q.heading, surfaceDist: d,
       speed: Math.hypot(q.vx, q.vz),
-      losBlocked: d <= ENTER_REACH && losBlocked(v.x, v.z, q.x, q.z),
+      losBlocked: d <= ENTER_REACH && losToVehicle(q.x, q.z, q.heading, q.id),
       occupant: q.occupant });
   }
   for (const t of traffic) {
@@ -3646,7 +3684,7 @@ function buildEnterCandidates():
     out.push({ ref: t, kind: 'traffic', id: t.id, x: q.x, z: q.z,
       heading: q.heading, surfaceDist: d,
       speed: Math.hypot(tv.vx, tv.vz) * 3.6,
-      losBlocked: d <= ENTER_REACH && losBlocked(v.x, v.z, q.x, q.z),
+      losBlocked: d <= ENTER_REACH && losToVehicle(q.x, q.z, q.heading, t.id),
       occupant: t.occupant });
   }
   return out;
@@ -3698,7 +3736,7 @@ function tryEnter() {
   // tryParcel already ran first, so this only fires when the press
   // is not yet legal. Prio: say() is suppressed mid-opening else.
   if (opening.enterBlocked(carrying)) {
-    say('Pehle Dakghar se parcel uthao — phir cycle pe baitho', true); return; }
+    say('Pehle Dakghar se parcel uthao — phir gaadi mein baitho', true); return; } // Drive72 lane04: was cycle-only wording at any gaadi
   // Drive59 w03: shared picker — nearest LEGAL instance of any type,
   // parked or traffic, either side; refusal teaches the nearest one.
   const pick = pickEnter();
@@ -3719,7 +3757,7 @@ function tryEnter() {
     return; }
   if (best.kind === 'parked') {
     const p = best.ref as typeof parked[number];
-    enterParked(p); say('Back in the ' + p.id); // drive8: shared path, eased camera
+    enterParked(p); say('Back in the ' + vehicleLabel(p.id)); // drive8: shared path, eased camera
     return;
   } else {
     const t = best.ref as Traffic;
@@ -3756,7 +3794,7 @@ function tryEnter() {
     onFoot = false; restagePassengerProof(); startEntry('hijack'); // Drive29 W04 yank path + w33 proof
     shor = Math.min(100, shor + 25); izzat = Math.max(0, izzat - 4); // Drive25 W26
     rep.note(t.id + ' chheen li, driver bhaag gaya', simT, 25); // B56
-    say('Hijacked the ' + t.id + ' — driver fled! Shor +' + 25);
+    say('Hijacked the ' + vehicleLabel(t.id) + ' — driver fled! Shor +' + 25);
     // Drive29 W04: driver is ejected along the reverse door path
     // (seat -> doorstep -> flee point) by the entry loop, then
     // handed to the flee NPC state — was: teleported to the exit
@@ -4923,6 +4961,12 @@ function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
           : onFoot ? { onPushable: (id: string) => { const vel = v.velocity(); knockRoadProp(id, vel.vx, vel.vz, v.x + fx * off, v.z + fz * off, true, 75); } }
           : { stepOverM: VEHICLE_STEP_OVER_M, // Drive63 lane04: animals block (flesh law in applyPush)
               vehicle: v.id,
+              // Drive72 lane05: leading axle by travel direction —
+              // reversing onto the porch is rear-tyre law, forward
+              // is front-tyre law (sim/obstacle.ts stepCapM).
+              vehicleAxle: (v.speed < -.05
+                || (Math.abs(v.speed) <= .05 && throttle < 0))
+                ? 'rear' as const : 'front' as const,
               // Drive67 lane10 P0: vehicleSpeed was NEVER passed, so
               // Drive65's speed-aware scrub (scrubAtSpeed) was dead
               // in-game and every crossing paid raw scrub for the
@@ -5012,6 +5056,7 @@ function resolveBodyWorld(x: number, z: number, heading: number, id: VehicleId,
         undefined, 1.7,
         { stepOverM: VEHICLE_STEP_OVER_M,
           vehicle: id, vehicleSpeed: Math.hypot(vx, vz),
+          vehicleAxle: velFwd < -.05 ? 'rear' as const : 'front' as const, // Drive72 lane05
           // Drive68 lane10: knock with the body's REAL velocity +
           // mass. Was fx*4 for everyone: a parked gaadi creeping
           // at .2m/s launched cones at 3.4m/s, a truck at 15m/s
@@ -5329,14 +5374,14 @@ let airT = 0; // drive15 airborne duration for landing thump
 // Drive8 camera pull-in obstacles: static world circles (snapshot after
 // buildWorld) + parked/traffic footprint circles refreshed per frame;
 // building OBBs passed separately to chase.update.
-const camObstacles: { x: number; z: number; r: number }[] = colliders.filter(c => !isLowStep(c)); // w05
+const camObstacles: { x: number; z: number; r: number; y0: number; y1: number }[] = colliders.filter(c => !isLowStep(c)); // w05 + Drive72 heights for sightline occlusion
 const CAM_STATIC = camObstacles.length;
 // DRIVE17: parked/traffic gaadis as OBBs for camera pull-in. The old
 // 3 footprint circles left a concave scallop along each side (truck
 // circles r1.1 at +-2.1/0: ray through the gap settled the lens
 // 0.10m INSIDE the truck side); the box (hw=r, hd=half+r, contains
 // all 3 circles) has no scallop. Buildings already pass as boxes.
-const camBoxes: { x: number; z: number; hw: number; hd: number; rot: number }[] = [];
+const camBoxes: { x: number; z: number; hw: number; hd: number; rot: number; y0?: number; y1?: number }[] = []; // Drive72 y0/y1 sightline
 let interiorLens: { x: number; y: number; z: number } | null = null; // Drive33 interior glide state
 let interiorRoom: InteriorRoom = DAKGHAR_ROOM; // Drive36 w09: room owning the glide (exit routing)
 let interiorHouse: BuildingPlacement | null = null; // Drive59 w01: house owning the glide, if any
@@ -6585,7 +6630,7 @@ function frameBody(now: number) {
     // with the noise dead, 4.5-9.6cm peak-peak wired; tarmac amp=0 so
     // breakers/bridges unchanged). setBumpInput stays unused: the
     // per-tyre ground function already carries the same signal.
-    if (!onFoot) { susp.setBumpInput(wheelRockBumps(v.id, SPECS[v.id], v.x, v.z, v.heading, rocksNear)); // Drive60 w07
+    if (!onFoot) { susp.setBumpInput(wheelBumps(v.id, SPECS[v.id], v.x, v.z, v.heading, rocksNear, platformsNear)); // Drive60 w07 + Drive72 lane05
       suspPose = susp.step(1 / 60, v.x, v.z, v.heading, groundBumpy,
       readout.accel, readout.latG); // signed latG
       // Drive9 load wiring: per-axle loads (front pair / rear pair
@@ -6737,7 +6782,7 @@ function frameBody(now: number) {
     // bone dip (hips/thigh/shin via heroCrouchPose cw) never ran
     // and touchdown was pure group scaleY shrink. Wire squash.
     hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0, heroCrouch.amount,
-      heroJump.squash); // w01 pose, w08 physics
+      heroJump.squashEased); // w01 pose; Drive72 eased landW (was one-frame dip)
     hero.group.position.set(ix, gyStance + footOff + b5Lift + heroLift, iz); // w05 step; Drive60 w08 jump lift
     hero.group.scale.y = crouchPose(heroCrouch.amount).scaleY
       * jumpPose(heroJump).stretchY; // Drive60 w08 procedural pose (no clip)
@@ -7334,13 +7379,15 @@ function frameBody(now: number) {
     // B6: Tau/Seth have Walk_Carry now (transplanted GLBs), so a
     // displaced station NPC walks home instead of anchoring forever;
     // stroll stays Ramesh/Sunita-only (watering/chai stations).
+    // Drive71 lane16: threshold is per-person (npcGait) — Amro was
+    // missing from the station regex and stranded displaced.
     // Steering to a capped cruise, not accel~distance: flee accel
     // 0.6*dist toward a home 16 m away reached ~9 m/s in Idle pose
     // (hijack driver = farmer GLB) — the worst remaining statue-glide.
     const homeDist = Math.hypot(n.home[0]-n.x, n.home[1]-n.z);
     if (canWalkNpc(n) && n.state === 'idle' && !talking && n !== helperNpc &&
         !(n.name === 'Ramesh' && opening.suppressHud && opening.beat !== 'ride') &&
-        (homeDist > 4 || (/Ramphal|Banwari/.test(n.name) && homeDist > .8))) {
+        homeDist > homeReturnThreshold(n.name)) {
       const want = seekVelocity(n.x, n.z, n.home[0], n.home[1], NPC_HOME_SPEED);
       ({ vx: n.vx, vz: n.vz } = approachVelocity(
         n.vx, n.vz, want.vx, want.vz, NPC_ACCEL_HOME, dt)); // W03
@@ -8014,6 +8061,7 @@ function frameBody(now: number) {
       brakePedal: readout.brakePedal ?? 0, handbrake: input.handbrake,
       throttle: input.throttle, absPulse: v.absPulse, side: sides[i],
       lockSlip: LOCK_SLIP[v.id], // Drive64 lane17: locked axle audible on every gaadi
+      kind: v.id, // Drive71 lane09: per-gaadi screech identity
     })));
     const duck = 1 - .5 * bite;
     agg.params.scratchGain *= duck; agg.params.toneGain *= duck;
@@ -8111,6 +8159,13 @@ function frameBody(now: number) {
     animals.step(dt, { x: v.x, z: v.z, speed: v.speed, onFoot,
       vx: pv.vx, vz: pv.vz,
       halfWidth: onFoot ? 0 : FOOTPRINT[v.id].r }); } // w09 + w16 + Drive68 dodge corridor
+  // Drive71 lane03 residual: barrel phase advanced inside
+  // animals.step after hero pose built; translate whole rider
+  // onto rendered saddle (pose preserved, tack stays fixed).
+  if (riding) { const bb = animals.rideBodyBobNow(riding);
+    if (bb !== null && isFinite(bb)) {
+      const dy = Math.max(-.15, Math.min(.15, bb - ridePose.bodyBob));
+      hero.group.position.y += dy; ridePose.bodyBob += dy; } }
   colliderDebug?.update(cam);
   // target.y = real ground height (was 0, which left the landing thump
   // inert): dropping off a canal bank now registers in chase.update.
@@ -8133,7 +8188,12 @@ function frameBody(now: number) {
     && !(footOff > 1.8 && b.y1 < footOff - .2))); // w05
   for (const q of [...parked, ...traffic.map(t => ({ ...trafficPoseKnocked(t), id: t.id }))]) {
     const fp = FOOTPRINT[q.id];
-    camBoxes.push({ x: q.x, z: q.z, hw: fp.r, hd: fp.half + fp.r, rot: q.heading });
+    // Drive72 lane03: roof height per gaadi — chase sightline
+    // occlusion skips what the lens sees over (cycle/scooter/bike
+    // beside the hero used to pull/slide the camera like a truck).
+    camBoxes.push({ x: q.x, z: q.z, hw: fp.r, hd: fp.half + fp.r, rot: q.heading,
+      y0: 0, y1: { cycle: 1.1, scooter: 1.25, bike: 1.25, auto: 1.85,
+        sedan: 1.5, pickup: 1.9, lorry: 2.6, tractor: 2.4, truck: 3.0 }[q.id] ?? 2 });
   }
   // Drive15: landing thump from suspension airborne state.
   const airNow = !onFoot && !!(suspPose as any).airborne;
@@ -8470,6 +8530,9 @@ function frameBody(now: number) {
     if (pendingFleetGone.length && stage >= 1 && msgT <= 0) { // w08 restore-cap notice, once HUD can show it
       say('Fleet full — purani ' + pendingFleetGone.join(', ') + ' hat gayi', true);
       pendingFleetGone = []; }
+    if (pendingSeedGone.length && stage >= 1 && msgT <= 0) { // Drive72 lane04 seed notice
+      say(pendingSeedGone.join(', ') + ' khadi nahi ho payi — 1-9 dabake bula lo', true);
+      pendingSeedGone = []; }
     // w21: opacity-0 HUD/minimap/credits were still clickable and
     // screen-reader present (invisible 132px diary button top-right,
     // credits pill over the no-UI wake frame). Visibility + pointer
@@ -8534,11 +8597,11 @@ function frameBody(now: number) {
     // B59 pure HUD render; build label kept (Ratin version proof),
     // caller-owned since w21 so hud.ts can't ship a stale drive.
     hud.innerHTML = hudHtml({ buildLabel: BUILD_LABEL,
-      onFoot, vehicleId: v.id, kmh: readout.kmh,
+      onFoot, vehicleId: vehicleLabel(v.id), kmh: readout.kmh, // Drive75: HUD names Tacoma, not raw id
       gear: v.speed < -.05 ? 'R' : readout.gear,
       rpm: readout.rpm, rpmFrac: readout.rpmFrac,
       showGear: !onFoot && v.id !== 'cycle', shifting: readout.shifting, // Drive68 lane08 gear flash
-      maxKmh: SPECS[v.id].maxKmh, limiter: !!readout.limiter, // Drive69 lane09 speed bar + shift light
+      maxKmh: SPECS[v.id].maxKmh, limiter: !!readout.limiter, revKmh: SPECS[v.id].revKmh, // Drive69 lane09 bar+shift; Drive71 reverse scale
       arrowDeg, carrying, urgent: urgent(), parcelKind,
       targetName: mp.name, targetIsDoor: missionKind === 'door',
       distM: dist, tLeftS: tLeft, goldLeftS: Math.ceil(GOLD_FRAC * missionPar() - missionT), deliveries,
@@ -8657,12 +8720,20 @@ if (params.has('passenger')) {
 // village spots poseClear-verified at boot with small nudges. Runs at
 // end of boot: poseClear needs FOOTPRINT/colliders/traffic live.
 {
-  const have = new Set(parked.map(q => q.id));
-  if (!onFoot) have.add(v.id);
+  // Drive75: hero-driven non-seeded gaadi (boot seated in pickup) no
+  // longer suppresses the seeded village instance; dry accept gate so
+  // relocation can never land in johad reeds/wet ground.
+  const heroSeed = onFoot ? null
+    : { id: v.id, seededUid: seededUids.has(playerUid ?? '') };
   for (const spot of PARKED_SEED) {
-    if (have.has(spot.id) || parked.length >= PARKED_MAX) continue;
-    const clear = findClearPose(spot.x, spot.z, spot.heading, spot.id);
-    if (!clear) continue; // spot blocked by a restored save: skip, never overlap
+    if (!shouldSeed(spot.id, parked, heroSeed)) continue;
+    const clear = findClearPose(spot.x, spot.z, spot.heading, spot.id,
+      true, (cx, cz) => !seedDryBlock(cx, cz, spot.heading,
+        FOOTPRINT[spot.id]));
+    if (!clear) { // Drive72 lane04: never vanish silently (Tacoma-gone class)
+      console.warn('seeded vehicle found no clear ground', spot.id, spot.x, spot.z);
+      pendingSeedGone.push(vehicleLabel(spot.id)); continue;
+    }
     const m = spawnVehicleMesh(spot.id, paintVariantSeq++ % 3);
     m.position.set(clear.x, .06, clear.z); m.rotation.y = spot.heading;
     scene.add(m);
@@ -8670,7 +8741,10 @@ if (params.has('passenger')) {
     parked.push({ mesh: m, id: spot.id, x: clear.x, z: clear.z,
       heading: spot.heading, vx: 0, vz: 0, yawVel: 0,
       uid, occupant: null, seeded: true });
-    seededUids.add(uid); have.add(spot.id);
+    if (clear.relocated) console.warn('seeded vehicle relocated',
+      spot.id, spot.x, spot.z, '->', clear.x, clear.z,
+      clear.dist.toFixed(1) + 'm', clear.fromBlock);
+    seededUids.add(uid);
   }
 }
 applySettings(); // w10 boot: sensitivity/reduced/HUD scale from save

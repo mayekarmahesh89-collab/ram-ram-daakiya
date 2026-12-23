@@ -84,28 +84,63 @@ export interface ObstacleProfile {
    *  scattered stone .29). Light caps stay below the .25-.29
    *  stones that must still block them. */
   stoneBumpM: number;
+  /** Drive72 lane05: GLB-measured tyre radii (sim/vehicles.ts SPECS
+   *  wheelRF/wheelR) + driven axle. A porch/veranda edge is a SQUARE
+   *  RISER, not a bund slope: whether a tyre mounts it is h vs R of
+   *  the LEADING axle (stepCapM below), which the material gate
+   *  alone could not express — concrete veranda .286 / mud chabutra
+   *  .32 / mud plinth .34 wall-stopped every vehicle, tractor rear
+   *  tyre R .827 included (Ratin Drive72). */
+  wheelRF: number;
+  wheelRR: number;
+  drivenAxle: 'front' | 'rear';
 }
 
 export const OBSTACLE_PROFILE: Record<VehicleId, ObstacleProfile> = {
   // Bund crest .34, biggest scattered stone .29: tractor/truck/
   // pickup enter farms over the bund and roll small rocks;
   // auto/scooter/cycle bund-block and use the track gap — real.
-  tractor: { massKg: MASS.tractor, climbM: .48, rollOverM: .42, smallR: .55, pushMassKg: 900, stoneBumpM: .48 },
-  truck:   { massKg: MASS.truck,   climbM: .44, rollOverM: .38, smallR: .55, pushMassKg: 900, stoneBumpM: .44 },
-  pickup:  { massKg: MASS.pickup,  climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40 },
-  auto:    { massKg: MASS.auto,    climbM: .22, rollOverM: .18, smallR: .35, pushMassKg: 1400, stoneBumpM: .26 },
-  scooter: { massKg: MASS.scooter, climbM: .12, rollOverM: .10, smallR: .22, pushMassKg: 1400, stoneBumpM: .17 },
-  cycle:   { massKg: MASS.cycle,   climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20 },
+  tractor: { massKg: MASS.tractor, climbM: .48, rollOverM: .42, smallR: .55, pushMassKg: 900, stoneBumpM: .48, wheelRF: .546, wheelRR: .827, drivenAxle: 'rear' },
+  truck:   { massKg: MASS.truck,   climbM: .44, rollOverM: .38, smallR: .55, pushMassKg: 900, stoneBumpM: .44, wheelRF: .36, wheelRR: .36, drivenAxle: 'rear' },
+  pickup:  { massKg: MASS.pickup,  climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40, wheelRF: .364, wheelRR: .364, drivenAxle: 'rear' },
+  auto:    { massKg: MASS.auto,    climbM: .22, rollOverM: .18, smallR: .35, pushMassKg: 1400, stoneBumpM: .26, wheelRF: .27, wheelRR: .27, drivenAxle: 'rear' },
+  scooter: { massKg: MASS.scooter, climbM: .12, rollOverM: .10, smallR: .22, pushMassKg: 1400, stoneBumpM: .17, wheelRF: .23, wheelRR: .23, drivenAxle: 'rear' },
+  cycle:   { massKg: MASS.cycle,   climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20, wheelRF: .298, wheelRR: .332, drivenAxle: 'rear' },
   // Drive59 integrator w05xw07: sedan low car (bund-block, gap entry),
   // lorry mini-truck climbs like pickup, bike like scooter+.
-  sedan:   { massKg: MASS.sedan,   climbM: .18, rollOverM: .15, smallR: .35, pushMassKg: 1400, stoneBumpM: .24 },
-  lorry:   { massKg: MASS.lorry,   climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40 },
-  bike:    { massKg: MASS.bike,    climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20 },
+  sedan:   { massKg: MASS.sedan,   climbM: .18, rollOverM: .15, smallR: .35, pushMassKg: 1400, stoneBumpM: .24, wheelRF: .31, wheelRR: .31, drivenAxle: 'front' },
+  lorry:   { massKg: MASS.lorry,   climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40, wheelRF: .268, wheelRR: .268, drivenAxle: 'rear' },
+  bike:    { massKg: MASS.bike,    climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20, wheelRF: .309, wheelRR: .309, drivenAxle: 'rear' },
 };
 
 /** Low props only: crate .64 / sacks .85 / charpai .53 push;
  *  handpump 1.43 / dung stack 1.2 stay walls (see header). */
 export const PUSH_MAX_TOP_M = .95;
+
+/** Drive72 lane05 square-riser step cap for one axle, m. Driven
+ *  axle torque about the riser corner (~W*sqrt(2Rh-h^2)) mounts
+ *  h <= .60R; a pushed (non-driven) axle, shoved by the driven
+ *  one, h <= .55R; absolute cap .36 so the peepal ring (.39) and
+ *  anything taller stays a wall for everyone. Tractor: rear .36
+ *  (abs cap), front .300 — mounts veranda .286 either way, mounts
+ *  chabutra .32 / haveli plinth .34 rear-first only. Pickup/truck
+ *  rear .218/.216: a small 21cm step rear-first, veranda kerb
+ *  blocks. Every other cap sits under the .20 slab bypass, so no
+ *  light gaadi behaviour moves. Axle absent = driven axle
+ *  (classification-only callers; main passes travel direction). */
+export const STEP_ABS_CAP_M = .36;
+export type Axle = 'front' | 'rear';
+export function stepCapM(id: VehicleId, axle?: Axle): number {
+  const p = OBSTACLE_PROFILE[id];
+  const a = axle ?? p.drivenAxle;
+  const R = a === 'front' ? p.wheelRF : p.wheelRR;
+  return Math.min(STEP_ABS_CAP_M, (a === p.drivenAxle ? .60 : .55) * R);
+}
+/** Largest step cap either axle (rockBump platform-lift gate: a
+ *  trailing tyre already committed by the leading axle still gets
+ *  its lift, never a sink). */
+export const maxStepCapM = (id: VehicleId): number =>
+  Math.max(stepCapM(id, 'front'), stepCapM(id, 'rear'));
 
 export type ObstacleResponse = 'block' | 'rollover' | 'push';
 
@@ -152,9 +187,9 @@ export function obstacleHeight(c: ObstacleContact): number {
  *  response owns that) and for ground slabs under the legacy .20 m
  *  step-over (decks/aprons/breakers stay free). */
 export function obstacleResponse(
-  id: VehicleId, c: ObstacleContact, speedMps?: number,
+  id: VehicleId, c: ObstacleContact, speedMps?: number, axle?: Axle,
 ): { response: ObstacleResponse; scrub: number } {
-  const r = obstacleResponseRaw(id, c);
+  const r = obstacleResponseRaw(id, c, axle);
   return speedMps === undefined ? r
     : { response: r.response, scrub: scrubAtSpeed(r.scrub, speedMps) };
 }
@@ -172,7 +207,7 @@ export function scrubAtSpeed(scrub: number, speedMps?: number): number {
 }
 
 function obstacleResponseRaw(
-  id: VehicleId, c: ObstacleContact,
+  id: VehicleId, c: ObstacleContact, axle?: Axle,
 ): { response: ObstacleResponse; scrub: number } {
   const p = OBSTACLE_PROFILE[id];
   const h = obstacleHeight(c); // exposed height, datum-free for earth/stone
@@ -213,8 +248,9 @@ function obstacleResponseRaw(
     // by exposed height against this vehicle's climb limit below.
     if (c.material !== 'earth' && c.material !== 'stone' && c.y1 <= .2)
       return { response: 'rollover', scrub: 0 };
-    // Terrain climbs only (w12 material gate): earth bund/khal,
-    // stone. Mud/brick/concrete platforms block everyone.
+    // Terrain climbs (w12 material gate): earth bund/khal, stone —
+    // SLOPES, judged by climbM. Built platforms are square risers,
+    // judged by wheel radius below (Drive72 lane05).
     if ((c.material === 'earth' || c.material === 'stone')
         && h <= p.climbM + H_EPS) {
       // Scrub grows with crest height, shrinks with mass: tractor
@@ -222,6 +258,34 @@ function obstacleResponseRaw(
       // pickup (2100) ~0.36. Torque pays, momentum helps; body
       // pitch comes from heightAt/suspension riding the profile.
       const scrub = 2.6 * Math.max(0, h - .2) * Math.sqrt(2100 / p.massKg);
+      return { response: 'rollover', scrub };
+    }
+    // Drive72 lane05: built platform square riser (house veranda
+    // .286 concrete, chaupal chabutra .32 mud, haveli plinth .34
+    // mud). Was: material gate blocked EVERY vehicle — a 28.6cm
+    // platform edge judged like the 2.84m wall behind it, tractor
+    // rear tyre R .827 reversing onto the porch included. Now the
+    // leading axle's tyre radius decides (stepCapM): tractor
+    // mounts, pickup/truck mount a small 21cm step rear-first,
+    // light gaadi still meet a visible kerb. Gates keep it honest:
+    // steppable only (climbable furniture unchanged), built
+    // materials only, ground-based only (y0<=.02; stacked floors
+    // y0 .29/.34 excluded), h<=climbM as well as the step cap.
+    // Wall/posts/porch-mass behind the platform are hard colliders
+    // and still block the body — mount the porch, never the house.
+    // Scrub graded by (h/R)^2 and mass (torque pays): tractor rear
+    // veranda .32, front .74, pickup rear 21cm step 1.00 m/s^2 raw,
+    // speed-aware upstream so crawl+throttle always wins.
+    // Per-tyre lift follows the same gate (rockBump platformLiftAt)
+    // so the tyre rides ON the platform, never sinks through it.
+    if (c.cls === 'steppable' && c.y0 <= .02
+        && (c.material === 'concrete' || c.material === 'mud'
+          || c.material === 'brick')
+        && h > .2 && h <= Math.min(stepCapM(id, axle), p.climbM) + H_EPS) {
+      const a = axle ?? p.drivenAxle;
+      const R = a === 'front' ? p.wheelRF : p.wheelRR;
+      const scrub = Math.min(2.2,
+        3 * (h / R) * (h / R) * Math.sqrt(2100 / p.massKg));
       return { response: 'rollover', scrub };
     }
     // Drive70 lane10: a small roundish loose stone just above
@@ -303,9 +367,32 @@ function pushScrub(p: ObstacleProfile, h: number): number {
  *  grain sacks slows hard, never dead-stops on a sack). */
 export function knockScrub(id: VehicleId, c: ObstacleContact,
     speedMps?: number): number {
-  const r = obstacleResponse(id, c);
-  const raw = r.scrub > 0 ? r.scrub
-    : pushScrub(OBSTACLE_PROFILE[id], obstacleHeight(c));
+  // Drive71 lane10: every gaadi on the knock path in
+  // colliders.ts) paid pushScrub — (0.7+h)*sqrt(2100/m) capped
+  // 2.2 — so EVERY knockable saturated the cap for cycle/
+  // scooter/auto/bike: a 12kg charpai (.53m wood) scrubbed an
+  // auto exactly like 100kg grain sacks (.85m burlap), and the
+  // auto's 2.2 decel exceeded its 1.55 full-throttle accel at
+  // road speed. Grade by prop bulk (height x footprint, footprint
+  // capped so a long charpai is not a wall) and material mass
+  // feel (burlap grain > wood > cardboard parcels): sacks still
+  // cap a cycle and nearly stop a scooter at crawl, a crate/
+  // charpai costs a light gaadi a hard shove, not a wall in
+  // decel form. Heavy gaadi overpaid too (pickup coast 3 m/s
+  // through a 15kg crate exited 2.08, dv .92; truck through
+  // parcels scrub 1.26 for 20kg cardboard): a knockable prop
+  // moves away, so its scrub is a graded shove, not the
+  // bulldoze pushScrub — that law stays for non-knockable
+  // vehiclePushable solids via obstacleResponse. Speed-aware
+  // upstream as before.
+  const bulk = .10 + .38 * Math.max(0, obstacleHeight(c))
+    * Math.min(1, Math.max(0, c.footprintR));
+  const matK = c.material === 'burlap' ? 1.15
+    : c.material === 'wood' ? .8
+    : c.material === 'cardboard' ? .55
+    : c.material === 'plastic' ? .3 : .9;
+  const raw = Math.min(2.2, bulk * matK
+    * Math.sqrt(2100 / OBSTACLE_PROFILE[id].massKg));
   return scrubAtSpeed(raw, speedMps);
 }
 

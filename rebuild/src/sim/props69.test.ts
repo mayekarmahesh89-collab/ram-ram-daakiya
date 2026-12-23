@@ -28,7 +28,7 @@ const chk = (n: string, ok: boolean, e = '') => {
   const sacks = { cls: 'hard', y0: 0, y1: .85, footprintR: .55,
     material: 'burlap', vehiclePushable: true };
   chk('truck sacks scrub >0 road speed',
-    knockScrub('truck', sacks, 8) > .5,
+    knockScrub('truck', sacks, 8) > .12 /* Drive71 graded shove, was >.5 */,
     `scrub=${knockScrub('truck', sacks, 8).toFixed(2)}`);
   chk('crawl scrub < road scrub (throttle wins)',
     knockScrub('truck', sacks, .5) < knockScrub('truck', sacks, 8) * .5);

@@ -75,16 +75,26 @@ chk('cycle crate blocks', obstacleResponse('cycle', crate).response === 'block')
 chk('auto sacks block', obstacleResponse('auto', sacks).response === 'block');
 chk('scooter crate blocks', obstacleResponse('scooter', crate).response === 'block');
 
-// CASE houses still block — and platforms are not terrain (w12 gate).
+// CASE houses still block. Drive72 lane05: built platforms are
+// square risers judged by leading-tyre radius — tractor (rear
+// R .827, default driven axle) mounts chabutra/plinth, every
+// other gaadi still meets a kerb, peepal ring blocks everyone.
 for (const id of ['tractor', 'truck', 'pickup', 'auto', 'scooter', 'cycle'] as const) {
   chk(`${id} house blocks`, obstacleResponse(id, house).response === 'block');
   chk(`${id} house wall on plinth blocks`,
     obstacleResponse(id, houseWallOnPlinth).response === 'block');
   chk(`${id} pole blocks`, obstacleResponse(id, pole).response === 'block');
   chk(`${id} haystack blocks`, obstacleResponse(id, haystack).response === 'block');
-  chk(`${id} mud chabutra blocks`, obstacleResponse(id, chabutra).response === 'block');
-  chk(`${id} mud plinth blocks`, obstacleResponse(id, plinth).response === 'block');
   chk(`${id} brick peepal ring blocks`, obstacleResponse(id, peepalRing).response === 'block');
+  if (id === 'tractor') {
+    chk('tractor mounts mud chabutra rear-first (Drive72)',
+      obstacleResponse(id, chabutra).response === 'rollover');
+    chk('tractor mounts mud plinth rear-first (Drive72)',
+      obstacleResponse(id, plinth).response === 'rollover');
+  } else {
+    chk(`${id} mud chabutra blocks`, obstacleResponse(id, chabutra).response === 'block');
+    chk(`${id} mud plinth blocks`, obstacleResponse(id, plinth).response === 'block');
+  }
 }
 
 // Registry integration: bund capsule split at a track gap (testLoop
@@ -141,9 +151,11 @@ registry.clear();
 // pays scrub (light gaadi no longer wall-stop), hero climb is not a
 // shove, no-onPushable callers (NPCs) keep the old wall law.
 chk('knockScrub: cycle pays on sacks', knockScrub('cycle', sacks) > 0);
-chk('knockScrub: truck = push scrub',
-  Math.abs(knockScrub('truck', crate)
-    - obstacleResponse('truck', crate).scrub) < 1e-9);
+// Drive71 lane10: knockable scrub is a graded shove, below the
+// bulldoze pushScrub (prop moves away; see obstacle.ts).
+chk('knockScrub: truck crate graded below push scrub',
+  knockScrub('truck', crate) > 0
+  && knockScrub('truck', crate) < obstacleResponse('truck', crate).scrub);
 chk('knockScrub: scooter pays more than truck',
   knockScrub('scooter', crate) > knockScrub('truck', crate));
 registry.register({ id: 'crate@0,20:crate', x: 0, z: 20,
