@@ -254,11 +254,24 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
   // entry on centre-seat vehicles keeps x=0, door vehicles never mirror.
   const sx = s.seat[0];
   const hand: [number, number, number] = [m * s.hand[0], s.hand[1], s.hand[2]];
-  const frame: [number, number, number] = s.door ? [...s.door.frame] : hand;
-  // Door vehicles: the wheel is on the driver side whichever door
-  // you came through — grip stays canonical, hand/frame mirror.
+  // Drive71 lane11: frame grab mirrors with the hand. It stayed
+  // canonical (driver B-pillar) on passenger-side entry/exit/
+  // hijack, so the planted near hand targeted a point 1.40-1.87m
+  // across the cab from the sill root (truck worst) vs arm .544m
+  // — IK clamp left the palm floating mid-cab on all 4 door
+  // vehicles. Mirrored frame = passenger B-pillar, same reach
+  // geometry as the driver side by symmetry.
+  const frame: [number, number, number] = s.door
+    ? [m * s.door.frame[0], s.door.frame[1], s.door.frame[2]] : hand;
+  // Door vehicles: settle/exit-start grip is the NEAR rim grip for
+  // the entering hand (R on gripR driver-side, L on gripL when
+  // sliding across). Was gripR for both: the left hand crossed
+  // the wheel to the far grip, then swapped at attachSeated.
+  // gripL = gripR mirrored about the seat/wheel centre x.
   const grip: [number, number, number] = s.kind === 'door'
-    ? [...s.grip] : [m * s.grip[0], s.grip[1], s.grip[2]];
+    ? [side === 1 ? 2 * s.seat[0] - s.grip[0] : s.grip[0],
+       s.grip[1], s.grip[2]]
+    : [m * s.grip[0], s.grip[1], s.grip[2]];
   // Only the driver door is modelled (hinge split); passenger-side
   // entry slides across with no door swing.
   const doorSwing = !!s.door && side === -1;
@@ -368,13 +381,19 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
     keys.push(K(t, sillX, sillY, s.doorZ, faceIn * .45, .35, 1, frame,
       step ? 1 : 0, step, .22, 'swing', false, 1));
     t = swingStart + swingT;
-    keys.push(K(t, sx, seatY, s.seat[2], 0, .8, 1, frame,
+    // Drive71: cross-cab hand transfers frame->near grip during
+    // the slide (root ends at driver seat, passenger frame is
+    // 1.1-1.4m behind across the cab); driver side keeps the
+    // zero-slide frame plant.
+    keys.push(K(t, sx, seatY, s.seat[2], 0, .8, 1,
+      crossCab ? grip : frame,
       step ? .6 : 0, step, s.lean, 'swing', false, 1));
     // Settle: hand pulls the door shut on the handle, then slides
     // handle->grip; seated weight to 1. (Open vehicles: same keys,
     // doorT inert, hand just pauses on the rail/grip point.)
     t += settleT * .55;
-    keys.push(K(t, sx, seatY, s.seat[2], 0, .92, 1, hand, 0, step,
+    keys.push(K(t, sx, seatY, s.seat[2], 0, .92, 1,
+      crossCab ? grip : hand, 0, step,
       s.lean, 'settle', false, 0));
     t += settleT * .45;
     keys.push(K(t, sx, seatY, s.seat[2], 0, 1, 1, grip, 0, step,
@@ -387,10 +406,12 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
     keys.push(K(t, sx, seatY, s.seat[2], 0, 1, 1, grip, 0, step,
       s.lean, 'settle', false));
     t += reachT * .5;
-    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .15, .85, .85, hand,
+    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .15, .85, .85,
+      crossCab ? grip : hand,
       step ? .3 : 0, step, .16, 'reach', false, 0));
     t += reachT * .5;
-    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .3, .75, 1, hand,
+    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .3, .75, 1,
+      crossCab ? grip : hand,
       step ? .6 : 0, step, .2, 'reach', false, 1));
     t += swingT * .55;
     keys.push(K(t, sillX, sillY, s.doorZ, faceIn * .7, .3, 1, frame,

@@ -1,6 +1,9 @@
 // Drive59 w01 — every house enterable: N/N enter+exit proof.
 // Run: node --experimental-strip-types src/world/houseEnter.test.ts
-import { BUILDING_REGISTRY, HOUSE_COLLIDERS } from './buildings.ts';
+import { BUILDING_REGISTRY, HOUSE_COLLIDERS, obbSeparation, visualOBB,
+  placeholderSpec } from './buildings.ts';
+import { FAR_HUTS } from './farHuts.ts';
+import { silhouetteSpec } from './houseLod.ts';
 import { HOUSES, HOUSE_DOOR, HOUSE_INNER, houseToWorld, houseToLocal,
   houseDoorWorld, houseDoorState, houseStepThrough, houseDoorLeaf,
   houseFrontHint,
@@ -268,6 +271,15 @@ ok(entered === 6 && exited === 6,
   ok(havOut, 'haveli walk-out hall->chabutra clear');
   ok(havOpen(-2, 38, .4) === 0 && havOpen(-2, 35.6, .4) === 0,
     'haveli hall centre + back aisle open');
+  // Drive74: full darwaza route chabutra (-2,44.7) -> door step
+  // (-2,42.1) -> darwaza (-2,41.3) -> tester point (-2,37) -> back
+  // aisle (-2,35.6), penetration-free at hero r.35, leaves open.
+  // The Drive73 push-out to (-2,34.1) was stock inside the hall
+  // (animals.test Drive74), not this geometry.
+  let havRoute = insideHaveli(-2, 37) && havOpen(-2, 37, .4) === 0;
+  for (let z = 44.7; z >= 35.6; z -= .05)
+    if (havOpen(-2, z, z > 41.15 ? .32 : .4) > 0) havRoute = false;
+  ok(havRoute, 'Drive74 haveli route chabutra->darwaza->(-2,37)->back aisle clear');
   const havShut = penOf([...havCols, ...leafCols(HAVELI_DOOR, 0)]);
   ok(havShut(-2, 41.3, .34) > 0, 'haveli shut leaves block door centre');
   ok(havOpen(-2, 41.3, .34) === 0, 'haveli open leaves clear door centre');
@@ -394,6 +406,59 @@ ok(houseFrontHint(0, 0) === null, 'front hint null far away');
   ok(mainSrc.includes('hutWrongSideHint(v.x, v.z)') &&
     mainSrc.includes('hutHintLine'),
     'main wires hut wrong-side hint into prompt stack');
+}
+
+// Drive71 lane06 #6 overlap/vanish matrix (pure half; GLB raycast
+// evidence in lane REPORT): every dwelling pair separated, cull
+// sphere conservative, LOD/placeholder same OBB (no shrink/pop
+// overlap at swap), interior liners sealed into the GLB walls.
+{
+  const dwell = [...BUILDING_REGISTRY,
+    ...FAR_HUTS.map(h => ({ id: h.id, x: h.x, z: h.z, rotY: h.rotY,
+      hw: 2.0 * h.s, hd: 1.7 * h.s, h: 4.4 * h.s, cx: 0, cz: 0,
+      url: null, landmark: false, enterable: true,
+      cull: 'never' as const, lods: ['merged'] }))];
+  ok(dwell.length === 14, `14 dwellings in matrix (${dwell.length})`);
+  let minSep = 1e9, minPair = '';
+  for (let i = 0; i < dwell.length; i++)
+    for (let j = i + 1; j < dwell.length; j++) {
+      const sep = obbSeparation(dwell[i], dwell[j]);
+      if (sep < minSep) { minSep = sep; minPair = `${dwell[i].id}~${dwell[j].id}`; }
+      ok(sep > 0, `no overlap ${dwell[i].id}/${dwell[j].id} sep=${sep.toFixed(2)}`);
+    }
+  ok(minSep > 2, `closest dwellings clear by >2m (${minPair} ${minSep.toFixed(2)}m)`);
+  for (const b of HOUSES) {
+    const v = visualOBB(b);
+    // testLoop compaction sphere r9.5 @y2.6 must cover the whole OBB
+    // or a house vanishes while still on screen at some angle.
+    ok(Math.hypot(v.hw, v.hd, v.h / 2) < 9.5,
+      `${b.id} OBB half-diag inside compaction sphere r9.5`);
+    const sp = silhouetteSpec(b), ph = placeholderSpec(b);
+    ok(sp.hw === v.hw && sp.hd === v.hd && sp.h === v.h,
+      `${b.id} silhouette = visual OBB (no shrink at LOD swap)`);
+    ok(ph.w === 2 * v.hw && ph.d === 2 * v.hd && ph.h === v.h,
+      `${b.id} placeholder = visual OBB (no pop at GLB load)`);
+  }
+  for (const b of BUILDING_REGISTRY.filter(b => b.landmark))
+    ok(b.cull === 'never', `${b.id} landmark never frustum-culled`);
+  // Liner seal: GLB shell is all backface from inside, so liner
+  // ends must embed past the inner faces (door-gap edges excepted).
+  const box = (n: string) => HOUSE_INTERIOR_BOXES.find(bx => bx.name === n)!;
+  const lf = box('liner-front'), lbw = box('liner-back-w'),
+    lbe = box('liner-back-e'), lw = box('liner-west'), le = box('liner-east'),
+    ce = box('ceiling'), fl = box('floor');
+  ok(lf.x - lf.w / 2 < HOUSE_INNER.minX && lf.x + lf.w / 2 > HOUSE_INNER.maxX,
+    'liner-front ends embed in side walls');
+  ok(lbw.x - lbw.w / 2 < HOUSE_INNER.minX && lbe.x + lbe.w / 2 > HOUSE_INNER.maxX,
+    'liner-back ends embed in side walls');
+  ok(lw.z - lw.d / 2 < HOUSE_INNER.minZ && lw.z + lw.d / 2 > HOUSE_INNER.maxZ &&
+     le.z - le.d / 2 < HOUSE_INNER.minZ && le.z + le.d / 2 > HOUSE_INNER.maxZ,
+    'liner side ends embed in front/back walls');
+  ok(ce.x - ce.w / 2 < HOUSE_INNER.minX && ce.z + ce.d / 2 > HOUSE_INNER.maxZ &&
+     fl.x + fl.w / 2 > HOUSE_INNER.maxX && fl.z - fl.d / 2 < HOUSE_INNER.minZ,
+    'ceiling/floor ends embed in walls');
+  ok(lf.y + lf.h / 2 >= ce.y - ce.h / 2 && lf.y - lf.h / 2 <= fl.y + fl.h / 2,
+    'liner top/bottom meet ceiling/floor (no horizontal slit)');
 }
 console.log(`houseEnter: ${pass} PASS / ${fail} FAIL ` +
   `(houses ${entered}/6 enter, ${exited}/6 exit; dakghar+haveli gated above = 8/8)`);

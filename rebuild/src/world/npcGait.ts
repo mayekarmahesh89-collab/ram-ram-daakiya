@@ -179,6 +179,21 @@ export function strollProfile(name: string): StrollProfile {
   return { radius: 3, cruise: .95, pauseMin: 4, pauseSpan: 6 };
 }
 
+// Drive71 lane16: home-return trigger distance. Station cast
+// (Tau/Seth/Amro — no stroll) walk back once displaced past .8m;
+// the two strollers keep 4m so home-return never fights a stroll
+// target inside their radius (Ramesh 3.4 / Sunita 2.4). Was: main
+// regex Ramphal|Banwari only, so Amro (Drive29 w10, the far
+// mission target, no stroll) displaced 1.2-3.9m by a dodge/knock/
+// helper-push idled there forever — even 4.1m stranded at 3.69m
+// once she crossed back under 4 (sim, npcGait.test). Behind the
+// Peepal house wall that is a delivery soft-lock: LOS gates talk
+// and she never walks out. Unknown/transient names get the
+// station law (a fled driver finishes the last metres home).
+export function homeReturnThreshold(name: string): number {
+  return name === 'Ramesh' || name === 'Sunita' ? 4 : .8;
+}
+
 // Drive42 w10: additive arm-swing boost for plain Walk_Loop only
 // (never Walk_Carry_Loop: loaded hands stay on the load). FK of the
 // shipped GLBs: hand fore-aft sweep .28-.34 m peak-peak, anti-phase

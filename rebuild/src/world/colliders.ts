@@ -113,9 +113,9 @@ export interface QueryOptions {
 }
 
 export interface LegacyCircle { x: number; z: number; r: number; id: string;
-  cls: ColliderClass; y1: number } // Drive30 w05: low-step filtering
+  cls: ColliderClass; y0: number; y1: number } // Drive30 w05 + Drive72 y0 (camera sightline)
 export interface LegacyBox { x: number; z: number; hw: number; hd: number; rot: number; id: string;
-  cls: ColliderClass; y1: number }
+  cls: ColliderClass; y0: number; y1: number }
 
 /** Push-out contact, shape-compatible with collision.ts Push. */
 export interface Contact {
@@ -778,9 +778,9 @@ export class ColliderRegistry {
       if (c.role === 'animal' || !LEGACY_SOLID.has(c.cls)) continue;
       const s = c.shape;
       if (s.kind === 'circle') {
-        this.legacyCircleArr.push({ x: c.x, z: c.z, r: s.r, id: c.id, cls: c.cls, y1: c.y1 });
+        this.legacyCircleArr.push({ x: c.x, z: c.z, r: s.r, id: c.id, cls: c.cls, y0: c.y0, y1: c.y1 });
       } else if (s.kind === 'obb') {
-        this.legacyBoxArr.push({ x: c.x, z: c.z, hw: s.hw, hd: s.hd, rot: s.rot, id: c.id, cls: c.cls, y1: c.y1 });
+        this.legacyBoxArr.push({ x: c.x, z: c.z, hw: s.hw, hd: s.hd, rot: s.rot, id: c.id, cls: c.cls, y0: c.y0, y1: c.y1 });
       } else if (s.kind === 'capsule2d') {
         // Drive29 w06: low steppable capsules (bunds/tracks/breakers)
         // had no legacy collider and must not flood legacy loops.
@@ -792,7 +792,7 @@ export class ColliderRegistry {
           const t = i / n;
           this.legacyCircleArr.push({
             x: ax + (bx - ax) * t, z: az + (bz - az) * t, r: s.r,
-            id: `${c.id}#seg${i}`, cls: c.cls, y1: c.y1,
+            id: `${c.id}#seg${i}`, cls: c.cls, y0: c.y0, y1: c.y1,
           });
         }
       }
@@ -848,8 +848,10 @@ export function visualBounds(shape: Shape, x: number, z: number):
  *  through the postbox (seed-29 probe TUNNEL — not a substep-size
  *  fault: travel cap .10 still tunnelled). Drive59 w05: bunds/khal/
  *  stones are rollover+scrub for vehicles that can climb them
- *  (opts.vehicle, sim/obstacle.ts); chabutra/plinth (mud) still
- *  block. Hero climb (.35) and NPC
+ *  (opts.vehicle, sim/obstacle.ts); Drive72 lane05: built platforms
+ *  (veranda/chabutra/plinth) rollover+scrub for a leading axle whose
+ *  tyre radius mounts the riser (opts.vehicleAxle), block otherwise.
+ *  Hero climb (.35) and NPC
  *  skipLowSteppable laws are unchanged. Probe blocks() mirrors. */
 export const VEHICLE_STEP_OVER_M = .2;
 export function registryContacts(px: number, pz: number, r: number,
@@ -857,6 +859,10 @@ export function registryContacts(px: number, pz: number, r: number,
   opts?: { skipRole?: string; skipLowSteppable?: boolean;
     stepOverM?: number; skipId?: string;
     vehicle?: string;
+    /** Drive72 lane05: leading axle by travel direction (reverse =
+     *  'rear') for the square-riser platform law (sim/obstacle.ts
+     *  stepCapM). Absent = driven axle. */
+    vehicleAxle?: 'front' | 'rear';
     /** Drive65 laneH: actor speed m/s for speed-aware scrub
      *  (sim/obstacle.ts scrubAtSpeed). Absent = legacy raw scrub. */
     vehicleSpeed?: number;
@@ -925,7 +931,7 @@ export function registryContacts(px: number, pz: number, r: number,
     }
     if (opts?.vehicle) {
       const { response, scrub } = obstacleResponse(
-        opts.vehicle as never, hit, opts.vehicleSpeed);
+        opts.vehicle as never, hit, opts.vehicleSpeed, opts.vehicleAxle);
       if (response !== 'block') {
         if (scrub > 0) opts.onScrub?.(hit, scrub, response);
         continue; // roll over / push through: not a wall

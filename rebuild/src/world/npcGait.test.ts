@@ -11,7 +11,8 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
   hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR,
   npcVariant, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
   npcKneeDrive, approachCorridor, HORSE_CORRIDOR, strollProfile,
-  VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP } from './npcGait.ts';
+  VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP, homeReturnThreshold,
+  NPC_HOME_SPEED, NPC_ACCEL_HOME } from './npcGait.ts';
 import { dadiPose, CHARPAI_SURFACE } from './seats.ts'; // B45 registry
 
 let fail = 0;
@@ -449,6 +450,38 @@ chk('lane13 horn: fast in-path dodges, never waves at oncoming',
   chk('Drive70 stroll cruise inside stride-match band',
     r.cruise <= 1.0 && s.cruise >= .7,
     `authored Walk_Loop ~0.93-0.98`);
+}
+
+// Drive71 lane16: Amro home-return (was stranded displaced <=4m).
+{
+  chk('Drive71 station cast incl Amro return past .8m',
+    ['Tau Ramphal', 'Seth Banwari', 'Amro'].every(
+      n => homeReturnThreshold(n) === .8));
+  chk('Drive71 strollers keep 4m (no fight with stroll radius)',
+    homeReturnThreshold('Ramesh') === 4
+      && homeReturnThreshold('Sunita') === 4
+      && strollProfile('Ramesh').radius < 4
+      && strollProfile('Sunita').radius < 4);
+  // Faithful idle-loop sim (main: seek+approach, integrate, .25^dt
+  // idle damp): displaced Amro reaches her mark; old 4m law did not.
+  const sim = (thr: number, d0: number) => {
+    let x = d0, vx = 0; const dt = 1 / 60;
+    for (let t = 0; t < 30; t += dt) {
+      if (Math.abs(x) > thr) {
+        const w = seekVelocity(x, 0, 0, 0, NPC_HOME_SPEED);
+        vx = approachVelocity(vx, 0, w.vx, 0, NPC_ACCEL_HOME, dt).vx;
+      }
+      x += vx * dt; vx *= Math.pow(.25, dt);
+      if (Math.abs(x) <= .8) return t;
+    }
+    return Infinity;
+  };
+  chk('Drive71 Amro displaced 2m home in <3s (old law: never)',
+    sim(homeReturnThreshold('Amro'), 2) < 3 && sim(4, 2) === Infinity,
+    `new ${sim(.8, 2).toFixed(2)}s`);
+  chk('Drive71 Amro displaced 3.9m home in <6s (old law: never)',
+    sim(homeReturnThreshold('Amro'), 3.9) < 6 && sim(4, 3.9) === Infinity,
+    `new ${sim(.8, 3.9).toFixed(2)}s`);
 }
 
 console.log(fail ? `B6 TRACE FAIL ${fail}` : 'B6 TRACE PASS');

@@ -234,17 +234,25 @@ const post: [number, number, number] = [.48, .14, .09];
 const indigo: [number, number, number] = [.16, .20, .42];
 const khaki: [number, number, number] = [.55, .50, .34];
 export const HOUSE_INTERIOR_BOXES: HouseBox[] = [
-  { name: 'floor', w: 12.0, h: .05, d: 5.65, x: -.18, y: .275, z: .525, c: [.52, .41, .29] },
-  { name: 'ceiling', w: 12.0, h: .10, d: 5.65, x: -.18, y: 2.60, z: .525, c: dark },
+  // Drive71 lane06 (#6 vanish-by-angle): liner/floor/ceiling ends
+  // embed >=4cm into the GLB walls. The GLB shell is FrontSide
+  // opaque, so from inside every wall tri is a culled backface
+  // (raycast: 231/231 backface-first from room centre, 8 dirs) —
+  // the liners are the only interior wall, and the old exact-fit
+  // ends left 1cm corner slits (liner x[-6.18,5.82] vs inner faces
+  // [-6.19,5.83]) that showed outside as hairlines at grazing
+  // angles. Proud faces unchanged; ends hidden inside the wall.
+  { name: 'floor', w: 12.10, h: .05, d: 5.75, x: -.18, y: .275, z: .525, c: [.52, .41, .29] },
+  { name: 'ceiling', w: 12.10, h: .10, d: 5.75, x: -.18, y: 2.60, z: .525, c: dark },
   // Liners proud of GLB inner faces (front/back/sides), dado band.
-  { name: 'liner-front', w: 12.0, h: 2.26, d: .06, x: -.18, y: 1.42, z: 3.33, c: lime },
-  { name: 'liner-back-w', w: 3.05, h: 2.26, d: .06, x: -4.66, y: 1.42, z: -2.28, c: lime },
-  { name: 'liner-back-e', w: 7.7, h: 2.26, d: .06, x: 1.98, y: 1.42, z: -2.28, c: lime },
-  { name: 'liner-lintel', w: 1.24, h: .31, d: .06, x: -2.53, y: 2.40, z: -2.28, c: lime },
-  { name: 'liner-west', w: .06, h: 2.26, d: 5.65, x: -6.15, y: 1.42, z: .525, c: lime },
-  { name: 'liner-east', w: .06, h: 2.26, d: 5.65, x: 5.79, y: 1.42, z: .525, c: lime },
-  { name: 'dado-front', w: 12.0, h: .8, d: .07, x: -.18, y: .69, z: 3.325, c: dado },
-  { name: 'dado-back-e', w: 7.7, h: .8, d: .07, x: 1.98, y: .69, z: -2.275, c: dado },
+  { name: 'liner-front', w: 12.10, h: 2.34, d: .06, x: -.18, y: 1.42, z: 3.33, c: lime },
+  { name: 'liner-back-w', w: 3.13, h: 2.34, d: .06, x: -4.70, y: 1.42, z: -2.28, c: lime },
+  { name: 'liner-back-e', w: 7.78, h: 2.34, d: .06, x: 2.02, y: 1.42, z: -2.28, c: lime },
+  { name: 'liner-lintel', w: 1.24, h: .35, d: .06, x: -2.53, y: 2.42, z: -2.28, c: lime },
+  { name: 'liner-west', w: .06, h: 2.34, d: 5.75, x: -6.15, y: 1.42, z: .525, c: lime },
+  { name: 'liner-east', w: .06, h: 2.34, d: 5.75, x: 5.79, y: 1.42, z: .525, c: lime },
+  { name: 'dado-front', w: 12.10, h: .8, d: .07, x: -.18, y: .69, z: 3.325, c: dado },
+  { name: 'dado-back-e', w: 7.78, h: .8, d: .07, x: 2.02, y: .69, z: -2.275, c: dado },
   // Door frame proud on the veranda face (leaf = main.ts hinged door).
   { name: 'jamb-w', w: .16, h: 2.05, d: .30, x: -3.22, y: 1.32, z: -2.62, c: wood },
   { name: 'jamb-e', w: .16, h: 2.05, d: .30, x: -1.84, y: 1.32, z: -2.62, c: wood },

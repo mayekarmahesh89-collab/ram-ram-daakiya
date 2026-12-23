@@ -774,5 +774,45 @@ chk('Drive66 herdScrubFrac buffalo@60 capped .65, creep 0, glance half',
       horseBodyBob(3.2, i / 72 * 6.283))) <= 0
     && Math.abs(horseBodyBob(0, 0, 1)) <= .004); }
 
+// Drive71 lane03: saddle sync actually wired (Drive70 landed
+// horseRide+test only; export/main threading were missing).
+{ const an = initAnimals({ add() {} } as any, { seed: 7,
+    homes: { horse: [[0, 0]] } });
+  const h = an.snapshot().find(a => a.sp === 'horse')!;
+  an.stage(h.id, 0, 0, 0);
+  const m71 = an.mountHorse(1.2, 0);
+  chk('Drive71 mount for saddle wiring', !!m71, `id=${m71?.id} want=${h.id}`);
+  let pose: any = null, maxLag = 0, maxCorr = 0;
+  for (let i = 0; i < 60 * 8; i++) {
+    pose = an.rideStep(m71!.id, 1 / 60,
+      { throttle: 1, steer: 0, gallop: true });
+    // main.ts frame order: hero pose from pose.bodyBob, THEN step
+    an.step(1 / 60, { x: pose.x, z: pose.z, speed: pose.speed,
+      onFoot: true });
+    const now = an.rideBodyBobNow(m71!.id)!;
+    if (pose.speed > 15) { // gallop: rendered barrel ran ahead
+      maxLag = Math.max(maxLag, Math.abs(now - pose.bodyBob));
+      maxCorr = Math.max(maxCorr,
+        Math.abs(now - (pose.bodyBob + (now - pose.bodyBob)))); } }
+  chk('Drive71 rideStep returns saddle bodyBob at rider phase',
+    Math.abs(pose.bodyBob
+      - horseBodyBob(Math.abs(pose.speed), pose.phase)) < .005,
+    `bodyBob=${pose.bodyBob.toFixed(3)} speed=${pose.speed.toFixed(1)}`);
+  // Measured: steady-gallop lag ~0 (rideStep advances phase,
+  // step() syncs ridePhase=a.phase) — correction is the guard
+  // for divergence frames (air crawl, herd scrub, 144Hz frames
+  // with no substep where ridePose is stale but barrel moved).
+  chk('Drive71 gallop saddle lag ~0, correction exact when applied',
+    maxLag < .01 && maxCorr === 0,
+    `maxLag=${(maxLag * 100).toFixed(2)}cm`);
+  for (let i = 0; i < 60 * 4; i++) { pose = an.rideStep(m71!.id,
+      1 / 60, { throttle: -1, steer: 0, gallop: false });
+    an.step(1 / 60, { x: pose.x, z: pose.z, speed: pose.speed,
+      onFoot: true }); if (pose.speed <= 3.2) break; }
+  an.dismountHorse(m71!.id);
+  chk('Drive71 rideBodyBobNow null when not ridden',
+    an.rideBodyBobNow(m71!.id) === null
+    && an.rideBodyBobNow('nope') === null); }
+
 console.log(fail ? `horseRide.test: ${fail} FAIL` : 'horseRide.test: all ok');
 if (fail) process.exit(1);

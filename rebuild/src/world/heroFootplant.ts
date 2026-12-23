@@ -40,10 +40,25 @@ export interface PlantState {
   // here and decayed at PLANT_OFFSET_SPEED, so the foot glides the
   // same distance over ~150ms instead of snapping in 1 frame.
   ox: number; oz: number;
+  // Drive71 lane02: lifted adjustment step. Drive70's gather was a
+  // ground slide at .45 m/s, and its 40mm start threshold left a
+  // <=40mm frozen offset for up to PLANT_MAX_AGE after a stop,
+  // then a 1.4 m/s ground glide at age-out (FK probe, walk-stop:
+  // feet frozen L -.040 / R -.071 rel origin 3.2-4.5s, then L
+  // glided 32mm on the ground; settle 1.7-2.1s across phases).
+  // Gather now lifts the foot on a sin arc (peak scaled by step
+  // length), starts immediately past 40mm or after .30s stopped
+  // past 15mm (idle ankle wander is <=9mm pp, so 15mm cannot
+  // chase sway), and runs to an 8mm end deadband.
+  gather: boolean;
+  gatherTotal: number; // step length at gather start (m)
+  lift: number;        // current IK target raise (m, smoothed)
+  still: number;       // continuous stopped time (s)
 }
 
 export function createPlant(): PlantState {
-  return { planted: false, x: 0, z: 0, w: 0, age: 0, ox: 0, oz: 0 };
+  return { planted: false, x: 0, z: 0, w: 0, age: 0, ox: 0, oz: 0,
+    gather: false, gatherTotal: 0, lift: 0, still: 0 };
 }
 
 export interface PlantObs {
@@ -68,6 +83,7 @@ export interface PlantObs {
 
 export interface PlantOut {
   targetX: number; targetZ: number; // IK ankle target XZ
+  lift: number; // IK ankle target raise above ground plane (m)
   w: number;
   planted: boolean;
   event: 'plant' | 'release' | null;
@@ -99,6 +115,16 @@ export const PLANT_MAX_HIP_REACH = .46;
 export const PLANT_OFFSET_SPEED = 1.4;
 export const PLANT_GATHER_SPEED = .45;
 export const PLANT_GATHER_MIN = .04;
+// Drive71 lane02 lifted-step constants (see PlantState). Peak
+// lift .16x step length capped 42mm (human adjustment step
+// ~30-50mm for a .3-.45m gather, ~10mm for a 3cm settle);
+// step speed peaks 2.6x step length capped .95 m/s with a
+// sin ease, so a .45m gather takes ~.64s airborne instead of
+// 1.0s of ground slide, a 15cm step ~.5s.
+export const PLANT_GATHER_END = .008;
+export const PLANT_GATHER_LATE_MIN = .015;
+export const PLANT_GATHER_LATE_T = .30;
+export const PLANT_GATHER_LIFT = .042;
 
 const clamp = (x: number, a: number, b: number) =>
   Math.max(a, Math.min(b, x));
@@ -144,6 +170,18 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
     const hipReach = Math.hypot(s.x - o.hipX, s.z - o.hipZ);
     const lift = o.soleDist > PLANT_SOLE_OFF
       || o.ankleDist > PLANT_ANKLE_OFF;
+    // Drive71 lane02: stopped with the plant already within
+    // the gather deadband of the ankle, age-out has nothing
+    // to refresh — the old re-latch glided the foot that
+    // <=15mm on the ground every PLANT_MAX_AGE forever in
+    // idle (FK: 7mm glide ~1.35s after settling). Reset age
+    // silently; larger offsets are the gather's job, and
+    // travelling age-out (slow stance) is untouched.
+    if (s.age > PLANT_MAX_AGE && !lift
+        && Math.abs(o.originFwdVel) < .08
+        && Math.hypot(o.ankleX - s.x, o.ankleZ - s.z)
+          <= PLANT_GATHER_LATE_MIN)
+      s.age = 0;
     const ageOut = s.age > PLANT_MAX_AGE;
     if (lift || reach > PLANT_MAX_REACH
         || hipReach > PLANT_MAX_HIP_REACH || ageOut) {
@@ -165,19 +203,42 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
       }
     }
   }
-  // Drive70 lane01: stopped gather (see PLANT_GATHER_SPEED). Runs
-  // before the age-out can fire, so the split stance left by a
-  // stop gathers to the idle ankle in ~0.5s instead of freezing
-  // for up to PLANT_MAX_AGE then snapping. Age resets while
-  // gathering so age-out cannot re-latch mid-gather.
-  if (o.enabled && s.planted && Math.abs(o.originFwdVel) < .08) {
+  // Drive70 lane01 stopped gather + Drive71 lane02 lifted step
+  // (see PlantState). Runs before the age-out can fire, so the
+  // split stance left by a stop gathers to the idle ankle
+  // instead of freezing for up to PLANT_MAX_AGE then snapping.
+  // Age resets while gathering so age-out cannot re-latch
+  // mid-step. Never gathers while travelling: stance lock is
+  // untouched at walk/run speed, and a step interrupted by
+  // walking again just decays its lift (below).
+  const stopped = Math.abs(o.originFwdVel) < .08;
+  s.still = o.enabled && stopped ? s.still + dt : 0;
+  let liftTarget = 0;
+  if (o.enabled && s.planted && stopped) {
     const gx = o.ankleX - s.x, gz = o.ankleZ - s.z;
     const gd = Math.hypot(gx, gz);
-    if (gd > PLANT_GATHER_MIN) {
-      const step = Math.min(gd, PLANT_GATHER_SPEED * dt);
-      s.x += gx / gd * step; s.z += gz / gd * step;
-      s.age = 0;
+    if (!s.gather && (gd > PLANT_GATHER_MIN
+        || (s.still > PLANT_GATHER_LATE_T
+          && gd > PLANT_GATHER_LATE_MIN))) {
+      s.gather = true; s.gatherTotal = gd;
     }
+    if (s.gather) {
+      if (gd <= PLANT_GATHER_END) {
+        s.gather = false;
+      } else {
+        s.gatherTotal = Math.max(s.gatherTotal, gd);
+        const prog = clamp(1 - gd / s.gatherTotal, 0, 1);
+        const arc = Math.sin(Math.PI * prog);
+        const vmax = clamp(2.6 * s.gatherTotal, .34, .95);
+        const step = Math.min(gd, vmax * (.3 + .7 * arc) * dt);
+        s.x += gx / gd * step; s.z += gz / gd * step;
+        s.age = 0;
+        liftTarget = clamp(.16 * s.gatherTotal, .010,
+          PLANT_GATHER_LIFT) * arc;
+      }
+    }
+  } else {
+    s.gather = false;
   }
   // Drive70 lane01: a (re-)latch this call moved the plant onto
   // the ankle; keep the previously applied correction as a
@@ -189,6 +250,18 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
       PLANT_OFFSET_SPEED * dt * (o.enabled ? 1 : 3));
     s.ox -= s.ox / od * decay; s.oz -= s.oz / od * decay;
   }
+  // Drive71 lane02: a residual-offset glide while stopped (the
+  // age-out path the late gather mostly pre-empts) also lifts
+  // a little instead of dragging; rate-limited below, so the
+  // lift can never pop the foot up in one frame. Lift rises
+  // at .30 m/s (sin arc derivative peaks ~.22), falls at .55
+  // (landing / interrupted step), faster when disabled
+  // (seated/entry beats own the legs).
+  if (o.enabled && stopped && !s.gather && od > .01)
+    liftTarget = Math.max(liftTarget, clamp(.25 * od, 0, .02));
+  s.lift += clamp(liftTarget - s.lift,
+    -(o.enabled ? .55 : 1.2) * dt, .30 * dt);
+  if (s.lift < .0005 && liftTarget === 0) s.lift = 0;
   // Weight ramps: in over ~28ms (Drive45 w03, was 35: correction
   // is zero at latch by construction, so faster-in is not a snap;
   // full weight inside 2 frames at 60fps), out over ~110ms (was
@@ -216,6 +289,7 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
   const d = Math.hypot(dx, dz);
   if (d > PLANT_MAX_CORR) { dx *= PLANT_MAX_CORR / d; dz *= PLANT_MAX_CORR / d; }
   return { targetX: o.ankleX + dx, targetZ: o.ankleZ + dz,
+    lift: s.lift * s.w,
     w: s.w, planted: s.planted, event };
 }
 

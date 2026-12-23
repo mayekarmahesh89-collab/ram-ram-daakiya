@@ -73,12 +73,51 @@ export const PARKED_SEED: SeedSpot[] = [
   { id: 'scooter', x: -27.5, z: 54.5, heading: Math.PI / 2 },  // west of Dakghar
   { id: 'auto',    x: 9,     z: 41, heading: Math.PI / 2 },  // chaupal east, johad west edge clear
   { id: 'tractor', x: -44,   z: -26,  heading: .6 },           // field by the grass charpai
-  { id: 'pickup',  x: 30,    z: 18,   heading: Math.PI },      // sarson field track
+  // Drive72 lane04: pickup was (30,18) — 59 m from hero spawn, 38 m
+  // off any route, sunk in a sarson field: Ratin "Tacoma gone". The
+  // Tacoma now stands on the Dakghar track east of spawn, in the
+  // first frame's neighbourhood. Sedan (34,52) and bike (-20,50)
+  // were INSIDE building OBBs and lorry (-52,18) in mud, so
+  // findClearPose silently relocated all three at boot (seed loop
+  // ignored relocated/dist) — "can't get into sedan" started with
+  // the sedan not being where the table claimed. Every spot below
+  // is spawnGroundBlock-null as authored (lane04 test gates it),
+  // off the traffic lane, >=10 m from the next seed.
+  { id: 'pickup',  x: -3,    z: 51,   heading: Math.PI / 2 },  // Dakghar track east, 13 m from spawn
   { id: 'truck',   x: -38,   z: -44,  heading: Math.PI / 2 },  // south-west open ground
-  { id: 'sedan',   x: 34,    z: 52,   heading: Math.PI / 2 },  // Drive59 w07 east open ground
-  { id: 'lorry',   x: -52,   z: 18,   heading: .6 },           // Drive59 w07 west field edge
-  { id: 'bike',    x: -20,   z: 50,   heading: Math.PI / 2 },  // Drive59 w07 Dakghar west
+  { id: 'sedan',   x: 8,     z: 26,   heading: Math.PI / 2 },  // Drive75: south-west/dry+density-clean (was 10,31; relocation landed 14.2,32.7 wet reeds)
+  { id: 'lorry',   x: -14,   z: 31,   heading: Math.PI / 2 },  // Drive72 integrator: density-clean west track, dry ground
+  { id: 'bike',    x: -28,   z: 41,   heading: Math.PI / 2 },  // Dakghar south-west, clear of the building
 ];
+
+/** Drive72 lane04: player-facing names. The Tacoma was labelled
+ *  only "pickup" in every prompt/HUD line, so a player looking for
+ *  the Tacoma never saw the word. Ids stay internal. */
+export const VEHICLE_LABEL: Record<FleetVehicleId, string> = {
+  pickup: 'Tacoma pickup', cycle: 'cycle', tractor: 'tractor',
+  scooter: 'scooter', auto: 'auto', truck: 'truck',
+  sedan: 'sedan taxi', lorry: 'mini lorry', bike: 'bike',
+};
+export const vehicleLabel = (id: FleetVehicleId): string =>
+  VEHICLE_LABEL[id] ?? id;
+
+/** Drive75 Tacoma-gone fix: a hero-driven instance must NOT suppress
+ *  the seeded village instance of its type unless it IS that seeded
+ *  instance (boot seated in a fresh pickup used to skip the seeded
+ *  Tacoma at (-3,51) entirely). Suppress only when a seeded parked
+ *  instance of the type exists, the hero is driving the seeded uid,
+ *  or the parked cap is full. A player's own non-seeded parked/driven
+ *  gaadi coexists with the seeded one (cap PARKED_MAX bounds total). */
+export function shouldSeed(
+  spotId: FleetVehicleId,
+  parked: readonly { id: FleetVehicleId; seeded?: boolean }[],
+  hero: { id: FleetVehicleId; seededUid: boolean } | null,
+): boolean {
+  if (parked.length >= PARKED_MAX) return false;
+  if (parked.some(q => q.id === spotId && q.seeded)) return false;
+  if (hero && hero.id === spotId && hero.seededUid) return false;
+  return true;
+}
 
 /** Traffic roster: the loop keeps TRAFFIC_MAX instances; replacements
  *  rotate through ALL nine types (was: respawn copied the hijacked id,
@@ -169,8 +208,8 @@ export function enterPrompt(label: string, id: FleetVehicleId,
     kind: 'parked' | 'traffic', coarse: boolean): string {
   const tap = coarse ? 'Tap ' : '';
   return kind === 'traffic'
-    ? tap + label + ' — ' + id + ' hijack karo!'
-    : tap + label + ' — ' + id + ' mein baitho';
+    ? tap + label + ' — ' + vehicleLabel(id) + ' hijack karo!'
+    : tap + label + ' — ' + vehicleLabel(id) + ' mein baitho';
 }
 export function refusalPrompt(r: NonNullable<EnterPick<unknown>['refusal']>,
     label: string): string {
@@ -178,9 +217,9 @@ export function refusalPrompt(r: NonNullable<EnterPick<unknown>['refusal']>,
     case 'too-fast':
       return 'hijack? ' + Math.round(r.kmh)
         + ' km/h, pehle roko (raaste mein khade ho)';
-    case 'rolling': return r.id + ' ludhak rahi hai, rukne do';
+    case 'rolling': return vehicleLabel(r.id) + ' ludhak rahi hai, rukne do';
     case 'wall': return 'deewar beech mein hai, dusri taraf se aao';
     case 'door': return 'gaadi ke darwaze ki taraf aao, phir ' + label + ' dabao';
-    case 'occupied': return r.id + ' mein koi baitha hai';
+    case 'occupied': return vehicleLabel(r.id) + ' mein koi baitha hai';
   }
 }

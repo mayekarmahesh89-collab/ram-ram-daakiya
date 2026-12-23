@@ -210,5 +210,78 @@ const obs = (ankleX: number, ankleZ: number, sole: number, ankle: number,
   chk('no gather while travelling', near(t.z, .28, .001)
     && near(tOut.targetZ, .28, .001));
 }
+// Drive71 lane02: lifted adjustment step + late gather. FK
+// baseline: <=40mm stop offset froze up to 1.4s then glided on
+// the ground; >40mm gathered as a .45 m/s ground slide.
+{
+  // Big gather lifts on an arc: 0 at start, peak 25-45mm,
+  // back to ~0 when gathered; XZ still continuous.
+  const g = createPlant();
+  stepPlant(g, obs(0, .45, .01, .14, 0, 0, 1 / 60, true, 0, 0));
+  let out = stepPlant(g, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+  const liftStart = out.lift;
+  let peak = 0, maxStep = 0, prevZ = out.targetZ, frames = 0;
+  for (let i = 0; i < 90; i++) {
+    out = stepPlant(g, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+    peak = Math.max(peak, out.lift);
+    maxStep = Math.max(maxStep, Math.abs(out.targetZ - prevZ));
+    prevZ = out.targetZ;
+    if (Math.abs(g.z) > .008) frames = i;
+  }
+  chk('gather lift starts at 0', liftStart <= .006);
+  chk('gather lift peak 25-45mm', peak >= .025 && peak <= .045);
+  chk('gather lift lands to 0', out.lift <= .002);
+  chk('lifted gather continuous (<=30mm/frame)', maxStep <= .03);
+  chk('lifted gather done <1s to 8mm', Math.abs(g.z) <= .01
+    && frames < 60);
+  // Late gather: 32mm offset does not move during the first
+  // .25s stopped (crossfade), then steps in well before the
+  // 1.4s age-out instead of freezing + gliding.
+  const s = createPlant();
+  stepPlant(s, obs(0, .032, .01, .14, 0, 0, 1 / 60, true, 0, 0));
+  let early = 0, latePeak = 0;
+  for (let i = 0; i < 15; i++)
+    early = stepPlant(s, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0)).targetZ;
+  chk('late gather waits out crossfade', near(early, .032, .002));
+  for (let i = 0; i < 45; i++) {
+    const o = stepPlant(s, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+    latePeak = Math.max(latePeak, o.lift);
+  }
+  chk('late gather settles <1s total', Math.abs(s.z) <= .01);
+  chk('late gather small lift (5-20mm)',
+    latePeak >= .005 && latePeak <= .02);
+  // Idle sway deadband: 10mm offset never gathers (no shuffle
+  // chasing the <=9mm pp idle ankle wander).
+  const d = createPlant();
+  stepPlant(d, obs(0, .010, .01, .14, 0, 0, 1 / 60, true, 0, 0));
+  let dMaxStep = 0, dPrev = .010;
+  for (let i = 0; i < 180; i++) { // 3s: past two age-outs
+    const o = stepPlant(d, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+    dMaxStep = Math.max(dMaxStep, Math.abs(o.targetZ - dPrev));
+    dPrev = o.targetZ;
+  }
+  chk('deadband offset never gathers', near(d.z, .010, .002)
+    && d.lift === 0);
+  chk('idle age-out no periodic glide', dMaxStep <= .001);
+  // No lift while travelling, even with a big plant offset.
+  const t = createPlant();
+  stepPlant(t, obs(0, .28, .01, .14));
+  let tLift = 0;
+  for (let i = 0; i < 30; i++)
+    tLift = Math.max(tLift,
+      stepPlant(t, obs(0, .1, .005, .13, 0, .15)).lift);
+  chk('no lift while travelling', tLift === 0);
+  // Interrupted step: walking resumes mid-gather, lift decays
+  // to 0 quickly (no floating stance foot).
+  const r = createPlant();
+  stepPlant(r, obs(0, .45, .01, .14, 0, 0, 1 / 60, true, 0, 0));
+  for (let i = 0; i < 20; i++)
+    stepPlant(r, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+  let rOut = stepPlant(r, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, -1, 1.6));
+  for (let i = 0; i < 12; i++)
+    rOut = stepPlant(r, obs(0, -.05 * i, .005, .13, 0, .02 * i,
+      1 / 60, true, -1, 1.6));
+  chk('interrupted step lift decays', rOut.lift <= .002);
+}
 console.log(`heroFootplant: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);

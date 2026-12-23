@@ -40,11 +40,24 @@ export interface JumpState {
   air: boolean;
   coyote: number;   // seconds of coyote grace left
   buffer: number;   // seconds of buffered press left
-  squash: number;   // 0..1 landing squash, decays in stepJump
+  squash: number;   // 0..1 landing squash, ramps in then decays
   airT: number;     // seconds airborne (landing thump / pose)
+  // Drive72 lane03: eased pose channels. jumpPose used to read
+  // vy/squash raw: pitch snapped 13.3deg and squash .725 in the
+  // single takeoff/touchdown frame (probe) — the body teleported
+  // into the lean and the landing dip. Pose now eases (tau
+  // ~.09 s pitch/stretch, squash ramps over ~.08 s to its peak
+  // then decays), so takeoff reads as extension and landing as
+  // absorption. Physics (apex/air/landVy) unchanged.
+  posePitch: number;
+  poseStretch: number;
+  squashPeak: number;
+  squashT: number; // seconds since touchdown (Infinity = none)
+  squashEased: number; // envelope output for pose (main landW)
 }
 export const createJump = (groundY = 0): JumpState => ({
   y: groundY, vy: 0, air: false, coyote: 0, buffer: 0, squash: 0, airT: 0,
+  posePitch: 0, poseStretch: 1, squashPeak: 0, squashT: Infinity, squashEased: 0,
 });
 /** Space pressed (edge, not repeat): arm the buffer. */
 export function pressJump(s: JumpState): void { s.buffer = JUMP.bufferS; }
@@ -69,7 +82,15 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
   const ev: JumpEvent = { tookOff: false, landed: false, fallSpeed: 0, lift: 0 };
   if (!(dt > 0)) { ev.lift = Math.max(0, s.y - groundY); return ev; }
   s.buffer = Math.max(0, s.buffer - dt);
+  // Drive72: squash envelope for the POSE — ramp to peak in
+  // .12 s (knees give), then decay. s.squash itself keeps its
+  // armed-peak semantics (tests/HUD); squashEased is what the
+  // body renders. Was: full dip in the touchdown frame.
   s.squash = Math.max(0, s.squash - dt * 5);
+  s.squashT += dt;
+  s.squashEased = s.squashT < .12
+    ? s.squashPeak * Math.sin(Math.PI / 2 * s.squashT / .12)
+    : Math.max(0, s.squashPeak * Math.exp(-(s.squashT - .12) * 5));
   if (!s.air) {
     if (groundY < s.y - JUMP.ledgeDropM) {
       // Walked/ran off a ledge: fall, with coyote grace to still jump.
@@ -99,9 +120,18 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
       s.coyote = JUMP.coyoteS;
       // Squash scales with touchdown speed, capped: a ledge drop
       // thumps, a hop barely dips. Buffered press re-jumps next step.
-      s.squash = Math.min(1, ev.fallSpeed / 6);
+      s.squashPeak = Math.min(1, ev.fallSpeed / 6);
+      s.squash = s.squashPeak; s.squashT = 0; s.squashEased = 0;
     }
   }
+  // Drive72: ease pose channels toward their targets (see state).
+  { const k = Math.max(-1, Math.min(1, s.vy / JUMP.v0));
+    const pitchT = s.air ? 0.10 + 0.14 * k : 0;
+    const stretchT = s.air ? 1 + 0.03 * Math.max(0, k)
+      : 1 - 0.04 * s.squashEased;
+    const e = 1 - Math.exp(-dt / .09);
+    s.posePitch += (pitchT - s.posePitch) * e;
+    s.poseStretch += (stretchT - s.poseStretch) * e; }
   ev.lift = Math.max(0, s.y - groundY);
   return ev;
 }
@@ -109,10 +139,15 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
  *  rise, level at apex, brace on the fall. Pitch rad, + = forward. */
 export function jumpPose(s: JumpState): { pitch: number; stretchY: number } {
   // Drive62 lane07: landing absorption is mostly joint flexion
-  // now (main.ts wires s.squash into setJumpCrouch landW, bone
-  // hips dip ~.11m at full squash); group scaleY only hints it.
-  // Was 0.10 with landW hard-wired 0: the whole dip was a 7%
-  // whole-body shrink in one frame, no knee/hip bend at all.
+  // (main.ts wires s.squash into setJumpCrouch landW); group
+  // scaleY only hints it. Drive72: return the EASED channels
+  // stepJump maintains — raw vy/squash snapped pitch 13.3deg
+  // and squash .725 in one frame. States built by hand in
+  // tests (no stepJump) fall back to the raw targets.
+  if (s.posePitch !== undefined && s.poseStretch !== undefined
+      && (s.posePitch !== 0 || s.poseStretch !== 1
+        || s.squashT < Infinity))
+    return { pitch: s.posePitch, stretchY: s.poseStretch };
   if (!s.air) return { pitch: 0, stretchY: 1 - 0.04 * s.squash };
   const k = Math.max(-1, Math.min(1, s.vy / JUMP.v0));
   return { pitch: 0.10 + 0.14 * k, stretchY: 1 + 0.03 * Math.max(0, k) };

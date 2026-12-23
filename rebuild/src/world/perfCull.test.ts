@@ -166,5 +166,21 @@ ok(gridCullKey(84, 0) !== gridCullKey(0, 84), 'grid x/z not aliased');
     'D68 spawn frame estimate inside 150/350k law');
   ok(C.after.worstTris.tris + C.residualD59.tris <= C.lawTris,
     'D68 worst-tris pose estimate inside tri law'); }
+// Drive71 lane15: distance-culled meshes (bunds/tracks/banks/
+// interiors) also AABB-frustum-test in updateWorldInstances;
+// hysteresis state lives on dc.on, never read back from
+// mesh.visible (which now carries the frustum result).
+{
+  // @ts-ignore node builtin in test
+  const { readFileSync } = await import('node:fs');
+  const tl = readFileSync(new URL('./testLoop.ts', import.meta.url), 'utf8');
+  ok(tl.includes('dc.on = dc.on'), 'bund hysteresis state off mesh.visible');
+  ok(tl.includes('_compactFrustum.intersectsBox(dc.box)'),
+    'distance-culled AABB frustum test wired');
+  ok(!tl.includes('dc.mesh.visible = dc.mesh.visible'),
+    'no visible read-back hysteresis');
+  ok((tl.match(/box: distCullBox\(/g) ?? []).length === 4,
+    'all 4 distance-cull registrations carry an AABB');
+}
 console.log(`perfCull tests: ${pass} PASS / ${fail} FAIL`);
 if (fail) process.exit(1);
