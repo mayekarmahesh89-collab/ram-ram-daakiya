@@ -5,7 +5,7 @@
 declare const process: any;
 import { MARK_STYLES, MARK_EDGE, MARK_GAP_BREAK_M, markBaseAlpha,
   markFadeAlpha, nextMarking, paintGate, scrubHalfW, segmentCount,
-  edgeAlpha, type PaintGateInput } from './skidMarks.ts';
+  edgeAlpha, burnoutStampDue, type PaintGateInput } from './skidMarks.ts';
 
 let pass = 0, fail = 0;
 const ok = (name: string, cond: boolean, extra = '') => {
@@ -134,6 +134,36 @@ ok('soft edge: 0 at rim, 1 centre, symmetric',
   edgeAlpha(0) === 0 && edgeAlpha(1) === 0 && edgeAlpha(.5) === 1
   && near(edgeAlpha(.15), edgeAlpha(.85))
   && edgeAlpha(MARK_EDGE) === 1 && edgeAlpha(.15) > .4 && edgeAlpha(.15) < .6);
+
+// Drive64 lane12: burnout stamp gate. Ungated, emitSkid stamped
+// every frame: 600 seg/tyre/10s straight AND donut (ring 4000
+// recycled ~33s, ~100x alpha overlap). Simulate emitSkid's
+// spacing logic with the gate: straight creep still stamps a
+// growing patch (~8/s), donut rear keeps .30m arc spacing.
+{
+  const emitCount = (tyreSpeed: number, fps = 60, secs = 10) => {
+    let last = 0, x = 0, segs = 0, lastStamp = -1e9;
+    for (let i = 0; i < fps * secs; i++) {
+      x += tyreSpeed / fps;
+      let moved = Math.abs(x - last);
+      if (moved < .30 && burnoutStampDue(moved, i / fps - lastStamp)) {
+        lastStamp = i / fps; last = x - .30; moved = .30;
+      }
+      if (moved < .30) continue;
+      segs++; last = x;
+    }
+    return segs;
+  };
+  const straight = emitCount(.17), donut = emitCount(3.5);
+  ok('burnout stamp: straight patch ~8/s, not 60/s (lane12)',
+    straight >= 60 && straight <= 100, `${straight} seg/tyre/10s`);
+  ok('burnout stamp: donut arc keeps .30m spacing (lane12)',
+    donut >= 100 && donut <= 130, `${donut} seg/tyre/10s`);
+  ok('burnout stamp gate edges (lane12)',
+    burnoutStampDue(.003, .12) && !burnoutStampDue(.003, .05)
+    && !burnoutStampDue(.06, 1) && !burnoutStampDue(NaN, 1)
+    && !burnoutStampDue(.003, NaN));
+}
 
 console.log(`skidMarks: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);

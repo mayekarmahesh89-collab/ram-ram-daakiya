@@ -58,6 +58,37 @@ const clamp = (x: number, a: number, b: number) =>
  *  so pace only has to fade the near-zero/shuffle start:
  *  none below rate .15, full by .55 (walk ~0.67 m/s, run
  *  engage pace .80, sprint full). Reverse-safe. */
+/** Drive65 laneE: gait-life weights by body region. The old
+ *  single weight (1-idleW)*lifeAmp*(1-carryWeight) in
+ *  assets.ts gated EVERY walk/run law off while carrying —
+ *  flight warp, stance narrowing, pelvis damping, swing
+ *  dorsiflexion, knee drive — because carry IK owns the ARMS.
+ *  Carrying is the core loop, so the delivery run kept the
+ *  raw clip: 82% airborne at every speed, cadence 129spm /
+ *  stride 2.14m at the 4.6 normal-carry cap (warped law:
+ *  178spm / 1.55m / 68.7% airborne; fragile 3.6: 110spm /
+ *  1.97m vs 167 / 1.30 / 62.8%), 383mm duck stance and 70mm
+ *  pelvis sway at heavy walk. Drive64's speed-dependent
+ *  warp made it worse: base rate now divides by the warp
+ *  average, so unwarped carrying cadence fell further.
+ *  Split: leg/pelvis/warp full while carrying (legs are
+ *  free; ground IK re-plants after, carry IK re-solves arms
+ *  to the grips after heroLife), arm laws off (carry IK),
+ *  thorax counter-yaw/roll at 40% (a load stabilises the
+ *  trunk; full counter-rotation would swing the grip frame
+ *  the carry pose authored), spine lean off (carryPose
+ *  leanPitch owns it — heroLean would cancel its load
+ *  back-lean). Seated/idle still gate everything via
+ *  lifeAmp/idleW, unchanged. */
+export function heroGaitWeights(idleW: number, lifeAmp: number,
+                                carryWeight: number):
+    { leg: number; arm: number; trunk: number; lean: number } {
+  const base = clamp(1 - idleW, 0, 1) * clamp(lifeAmp, 0, 1);
+  const carry = clamp(carryWeight, 0, 1);
+  return { leg: base, arm: base * (1 - carry),
+    trunk: base * (1 - .6 * carry), lean: base * (1 - carry) };
+}
+
 export function gaitPace(rate: number): number {
   return clamp((Math.abs(rate) - .15) / .40, 0, 1);
 }
@@ -68,7 +99,16 @@ export function gaitPace(rate: number): number {
  *  Drive53 w01 cadence bridge (gaitRate) makes the switch read
  *  140 -> 125spm engage / 122 -> 126spm drop, so the thresholds
  *  no longer carry the cliff. Gate on Ratin's Chrome drive.
- *  Idle<->Walk unchanged. */
+ *  Idle<->Walk unchanged.
+ *  Drive58 w06: engage 2.6 -> 2.35, drop 2.2 -> 2.0. Ratin:
+ *  "run is fast walk" — at the old engage the Walk clip was
+ *  already at 140spm fast-walk before Run ever showed, and the
+ *  sprint burst spent its first ~0.5s in that frantic walk.
+ *  Bridge at 2.35 reads 132 -> 123spm (7% step, was 11% at
+ *  2.6), drop at 2.0 reads 120 -> 130spm; class-B 3.0 /
+ *  fragile 3.6 still sit stably inside Run, walk cap 1.6
+ *  still 0.75 m/s clear of the engage (no threshold flicker
+ *  at cruise). */
 export function gaitFor(current: HeroGait, effSpeed: number,
                         vmag: number, dlgStage: boolean): HeroGait {
   // Drive37 W01: effSpeed is actual displacement now, so legs can
@@ -77,11 +117,11 @@ export function gaitFor(current: HeroGait, effSpeed: number,
   if (current === 'Idle_Loop')
     return effSpeed > .22 ? 'Walk_Loop' : 'Idle_Loop';
   if (current === 'Walk_Loop') {
-    if (vmag > 2.6) return 'Run_Loop';
+    if (vmag > 2.35) return 'Run_Loop';
     if (effSpeed < .14 && !dlgStage) return 'Idle_Loop';
     return 'Walk_Loop';
   }
-  return vmag < 2.2 ? 'Walk_Loop' : 'Run_Loop';
+  return vmag < 2.0 ? 'Walk_Loop' : 'Run_Loop';
 }
 
 /** Signed clip rate for a signed ground speed (reverse plays the
@@ -127,8 +167,62 @@ export function gaitRate(gait: HeroGait, rateSpeed: number,
                          dlgStage: boolean): number {
   const v = dlgStage ? DLG_STAGE_SPEED : rateSpeed;
   if (gait === 'Run_Loop') {
-    const boost = v > 0 ? .131 * Math.max(0, 4.6 - v) : 0;
-    return clamp(v / RUN_AUTHORED + boost, GAIT_RATE_MIN, GAIT_RATE_MAX);
+    // Drive63 lane13: run still read as fast walk because the
+    // Drive60 warp (flight 1.15x / contact .95x) only cut the
+    // clip's 82% airborne cycle fraction to 79% — a float, not
+    // a run (human jog/sprint flight is ~30-45% of cycle).
+    // Warp is now flight 1.60x / contact .80x (heroFlightWarp
+    // below): airborne fraction 69.5%, cycle-average 1.356.
+    // That is the honest procedural ceiling, NOT 30-45%: a
+    // 45% fraction needs a 5.6x flight/contact warp ratio,
+    // which would blur the swing leg and slow-mo stance into
+    // a different defect. Only a retargeted/new run clip (the
+    // w30b GLB that never shipped, header) closes the rest.
+    // Base rate is therefore set by effective cadence alone
+    // (the old stride-match + boost term would compound with
+    // the stronger warp to ~192spm at 4.6 m/s): base cadence
+    // 112spm at the 2.35 engage rising to 134 at the 5.0 cap
+    // = effective 152 -> 159 @3.0 -> 166 @3.6 -> 177 @4.6 ->
+    // 182spm @5.0, stride .93 -> 1.13 -> 1.30 -> 1.56 ->
+    // 1.65m (walk cap is 112spm / .86m: cadence +36% at
+    // engage, stride 1.9x at sprint — a distinct gait).
+    // Engage cadence step 135 walk -> 152 run (+13%, inside
+    // the .38s crossfade); drop @2.2 reads 134 -> 150.
+    // Plant-lock demand .084*|5.55 - v/(r*.80)| (contact
+    // warp-aware) peaks .203m at 5.0, inside PLANT_MAX_CORR
+    // .22; raw contact skate is plant-absorbed and reported
+    // by skatePct (24% engage, ~2% @3.0, 30% sprint).
+    // Reverse run (knock-back) stays exact linear, no warp
+    // floor: assets.ts only warps gaitRate > 0.
+    if (v <= 0) return clamp(v / RUN_AUTHORED,
+      GAIT_RATE_MIN, GAIT_RATE_MAX);
+    // Drive64 lane06: warp strength is speed-dependent now
+    // (runWarpAtSpeed below): jog speeds had plant-lock demand
+    // .006-.067m of the .22 cap unused, so the warp spends it
+    // there (flight 2.30x / contact .68x at engage, airborne
+    // fraction 69.5 -> 57.4%, contact 120 -> 168ms/foot) and
+    // eases to the Drive63 1.60/.80 at the 5.0 sprint cap,
+    // where demand already peaks .203m. Effective cadence
+    // target is unchanged (152 engage -> 182 sprint), so base
+    // rate divides by the warp cycle-average at this speed:
+    // rate .552 engage / .640 @3.6 / .785 sprint (was
+    // .656/.717/.785). Raw contact skate rises mid-band
+    // (24% @3.0, was 2%) — plant-absorbed, demand
+    // .084*|5.55-v/(r*contactWarp)| peaks .203 at sprint,
+    // .176 @3.6, .060 at engage, all inside PLANT_MAX_CORR.
+    // Drive67 lane02: cadence target raised (engage 152 -> 164,
+    // 3.0 160 -> 170, 3.6 167 -> 175, 4.6 178 -> 184, 5.0
+    // 182 -> 188spm; step .93 -> .86m engage, 1.64 -> 1.60
+    // sprint). Human jog is 160-175spm: at 152 the engage was
+    // a bounding fast-walk cadence, and the higher cadence is
+    // what lets the stronger jog warp below spend plant budget
+    // on flight fraction instead of stride length. Engage step
+    // walk 136 -> run 164 (+21%, GTA walk->jog step, inside the
+    // .38s crossfade); drop @2.0 reads 161 -> 133.
+    const eff = clamp(121.0 + 6.68 * (v - 2.35), 112, 138.7)
+      * RUN_WARP_AVG;
+    return clamp(eff / (171 * runWarpAtSpeed(v).avg),
+      GAIT_RATE_MIN, .83);
   }
   const x = Math.abs(v) / WALK_AUTHORED;
   let mag = x >= 1 ? x / (1 + .24 * (x - 1))
@@ -156,8 +250,12 @@ export function gaitRate(gait: HeroGait, rateSpeed: number,
   if (x > 1) {
     const av = Math.abs(v);
     const t = clamp((av - WALK_AUTHORED) / .25, 0, 1);
-    mag += .16 * t * t * (3 - 2 * t) *
-      Math.exp(-(((av - 1.85) / .32) ** 2));
+    // Drive60 w01: bump .16/.32 -> .20/.45, centre 1.80: walk
+    // cap cadence 107 -> ~112spm, step .90 -> .86m (human brisk
+    // ~115spm/.83m); wider sigma keeps rate monotonic 0..4
+    // (a narrow tall bump made 1.8 m/s step faster than 2.0).
+    mag += .20 * t * t * (3 - 2 * t) *
+      Math.exp(-(((av - 1.80) / .45) ** 2));
   }
   return clamp(Math.sign(v) * mag, GAIT_RATE_MIN, GAIT_RATE_MAX);
 }
@@ -194,8 +292,16 @@ export function heroArmBoost(zL: number, zR: number, rate: number):
   const pace = gaitPace(rate);
   const damp = .70 * clamp((1.05 - Math.abs(rate)) / .70, 0, 1) * pace;
   const c = clamp((zL - zR) / 2, -.30, .30);
-  return { l: -.38 * zL * pace + damp * c,
-    r: -.28 * zR * pace + damp * c,
+  // Drive58 w06 gains .38/.28 -> .48/.20: composed sweep was
+  // L ~.40 / R ~.42m at the brisk cap — equalised but still a
+  // stroll's arm swing at 107spm. Amplifying L harder and
+  // damping R less lifts both toward .43/.46m (personAnim FK)
+  // without the ratio overshooting past 1.
+  // Drive67 lane02 gains .48/.20 -> .56/.16: FK hand sweep at
+  // walk cap was L .407 / R .455m (ratio .89); drive L harder,
+  // damp R less, both toward ~.44/.47 (personAnim FK).
+  return { l: -.56 * zL * pace + damp * c,
+    r: -.16 * zR * pace + damp * c,
     s: clamp((zL - zR) / .37, -1, 1) * pace };
 }
 
@@ -219,9 +325,21 @@ export function heroArmBoost(zL: number, zR: number, rate: number):
  *  rate .55, reverse-safe: width asymmetry is pose, not
  *  direction); caller gates with the same w as heroArmBoost
  *  (carrying/seated excluded). */
-export function heroArmWidth(rate: number): { l: number; r: number } {
+export function heroArmWidth(rate: number, run = false):
+    { l: number; r: number } {
   const pace = gaitPace(rate);
-  return { l: -.055 * pace, r: .035 * pace };
+  // Drive60 w01 winged-arm fix. Drive56 equalised the hands
+  // RELATIVE to each other (L -.055 / R +.035) but both stayed
+  // winged out in absolute terms: live FK hand x means
+  // +.376/-.338m vs shoulders +-.180, elbows +-.28 — arms angled
+  // ~25deg out, half the duck silhouette from the chase camera.
+  // Common-mode adduction on top of the same relative
+  // correction: L -.26 / R -.17 (R X- adducts, FK sign above;
+  // the old +.035 was abducting the right arm further).
+  // Predicted hand x ~+.30/-.27, elbows ~.22, still clear of
+  // thigh (x ~.09) and satchel. Run takes 85% (pump clearance).
+  const k = (run ? .85 : 1) * pace;
+  return { l: -.26 * k, r: -.17 * k };
 }
 
 /** Drive49 w04 run arm equalisation. heroArmBoost above is
@@ -248,7 +366,22 @@ export function heroRunArmBoost(zL: number, zR: number, rate: number):
     { l: number; r: number } {
   const pace = gaitPace(rate);
   const c = clamp((zL - zR) / 2, -.30, .30);
-  return { l: -.60 * c * pace, r: .60 * c * pace };
+  // Drive58 w06 gains .60/.60 -> .85/.35: equalisation alone
+  // left the sprint arm pump at L ~.44 / R ~.50m — a jog's
+  // swing, one reason Run read as fast walk. Driving L harder
+  // and damping R less pumps BOTH arms (FK personAnim: sweeps
+  // up, ratio stays >=.82) instead of meeting in the middle.
+  // Drive60 w01 gains -.85/.35 -> -1.05/.45: pump L .50/R .55
+  // was only ~25% over walk sweep; run hands must travel
+  // cheek-to-hip. Ratio guard in personAnim Drive60 block.
+  // Drive63 lane13 gains -1.05/.45 -> -1.15/.42: with the
+  // flight warp now carrying cadence, arm pump amplitude is
+  // the remaining fast-walk tell; drive L harder, damp R
+  // less. FK sweep/ratio re-probe owed in personAnim.
+  // Drive67 lane02 gains -1.15/.42 -> -1.30/.30: FK run sweep
+  // was L .548 / R .534m at both engage and sprint (pose is
+  // rate-invariant); pump both toward ~.58/.56, ratio kept.
+  return { l: -1.30 * c * pace, r: .30 * c * pace };
 }
 
 /** Drive44 w03 thorax counter-rotation. FK audit of shipped
@@ -295,7 +428,12 @@ export function heroCounterYaw(zL: number, zR: number, rate: number,
   // (hips+thorax, what the chase camera sees) stays at the
   // Drive44 -.056s/-.085s; FK sim showed hips alone cut shoulder
   // pp 6.6 -> 4.6deg. Separation hips-vs-shoulders is what grows.
-  const total = -(run ? .111 : .074) * s;
+  // Drive60 w01: thorax total cut (walk .074 -> .048, run
+  // .111 -> .070) because pelvis-yaw damping now rotates the
+  // whole trunk with the hips; keeping the old total put
+  // shoulder yaw at 12.5deg pp, MORE than the damped pelvis
+  // (9.6) — over-rotation. Net shoulder ~7deg pp walk.
+  const total = -(run ? .070 : .042) * s;
   return { hips: (run ? .026 : .018) * s, spine: total * .22,
     spine1: total * .33, spine2: total * .45, neck: -total * .5 };
 }
@@ -328,9 +466,12 @@ export function heroCounterYaw(zL: number, zR: number, rate: number,
 export function heroCounterRoll(hipRoll: number, rate: number):
     { spine: number; spine1: number; spine2: number; neck: number } {
   const pace = gaitPace(rate);
-  const total = -.55 * clamp(hipRoll, -.12, .12) * pace;
+  // Drive60 w01: .55 -> .40 (neck .18 -> .12 via ratio below)
+  // because pelvis roll itself is now damped 8.0 -> 6.4deg pp;
+  // old gain over-stabilised shoulders to 2.2 / head 0.9deg pp.
+  const total = -.40 * clamp(hipRoll, -.12, .12) * pace;
   return { spine: total * .30, spine1: total * .35,
-    spine2: total * .35, neck: total * (.18 / .55) };
+    spine2: total * .35, neck: total * (.12 / .40) };
 }
 
 /** Drive47 w04 stance-width narrowing. FK probe of shipped
@@ -358,11 +499,135 @@ export function heroCounterRoll(hipRoll: number, rate: number):
  *  re-widening. Caller gates with the same w as counter-yaw/
  *  roll: carrying (wide load stance) and seated excluded,
  *  idle planted-feet layer untouched, walkfix clips intact. */
-export function heroStanceNarrow(rate: number, run: boolean):
+export function heroStanceNarrow(rate: number, run: boolean,
+                                 ankleH = .13):
     { l: number; r: number } {
   const pace = gaitPace(rate);
-  const m = run ? .05 : .06 * pace;
+  // Drive60 w01 phase-dependent ankle separation. Uniform
+  // adduction (walk .06 / run .05) left live stance width
+  // 209mm walk / 344mm run (halfW 106/172mm; human step width
+  // ~80-120mm walk, narrower running) because raising it
+  // uniformly drove the SWING ankle across the midline
+  // (ankMin already 3mm walk). Split by phase, measured from
+  // ankle height: stance leg adducts hard (walk .095 / run
+  // .135 rad, plant latch moves inboard with it), swing leg
+  // adducts LESS than before (walk .03 / run .045) so passing
+  // clearance grows instead of shrinking. Run pace: flat-ish
+  // (engage rate now .80, pace 1; keep .85 floor so the
+  // walk->run crossfade never re-widens).
+  // Own gate, no high fade-out: heroSwingGate fades above
+  // .45m for dorsiflexion, but a folded run-recovery leg must
+  // stay swing-narrow, not re-adduct at stance strength.
+  const swing = smooth(ankleH, .17, .23);
+  const stanceM = run ? .145 : .105;
+  const swingM = run ? .045 : .030;
+  const m = (stanceM + (swingM - stanceM) * swing) *
+    (run ? Math.max(.85, pace) : pace);
   return { l: -m, r: m };
+}
+
+// ---- Drive58 w06 duck-walk laws ----
+// Ratin: "legs sideways like duck, run is fast walk." FK audit
+// of shipped hero.glb (160-frame cycle, group space): stance
+// foot splay is NOT the defect (progression ~+8deg composed,
+// human) — the SWING foot is. Walk swing toe pitch averages
+// -77deg (toe pointed straight down, ballet point held through
+// swing) so the toe vector yaws +53deg mean / 88deg p90
+// outward: from the chase camera each swinging leg reads
+// turned sideways. Run swing is the same point plus a heel-
+// kick fold (toe back, splay ~120deg mean). Knee flexion in
+// walk swing peaks 57deg and the thigh only reaches +27deg
+// forward (run +45deg, a jog's knee drive). Three phase-free
+// laws below, all measured from the pure clip pose in assets.ts
+// (ankle height / toe pitch / ankle fore-aft vs hips, group
+// space), composed FK-simulated in personAnim.test.ts:
+//   walk swing splay 53 -> 12deg mean (p90 88 -> 16), stance
+//   progression +7.9deg kept, stance half-width 142mm, no
+//   midline crossover (ankle min 10mm own side), knee flexion
+//   swing max 57 -> 65deg; run knee height max .548 -> .565m,
+//   front-swing splay ~+2deg, stance +7.1deg.
+
+const smooth = (x: number, a: number, b: number) => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+/** Swing gate from ankle height above the group origin (m):
+ *  stance ankle sits .12-.15 walk / .17-.23 run, swing .21-.32
+ *  walk. Fades back out above .45m: in run recovery the shin
+ *  is folded (ankle .42-.64, toe back is a natural heel kick)
+ *  and the dorsiflexion axis inverts there (FK probe: Foot X-
+ *  at recovery deepens toe pitch instead of lifting the toe). */
+export function heroSwingGate(ankleH: number): number {
+  return smooth(ankleH, .16, .24) * (1 - smooth(ankleH, .45, .60));
+}
+
+/** Swing-foot dorsiflexion: Foot X offset (rad, negative =
+ *  toe up, FK-probed) cancelling the clip's pointed toe down
+ *  to a human swing pitch (walk -37deg, run -49deg target;
+ *  clip swing mean -77/-64deg). Proportional to the measured
+ *  excess toe pitch, capped .62 rad, swing-gated so stance
+ *  foot roll and toe-off push-off (ankle low, gate ~0) are
+ *  untouched — the plant latch and sole IK see the same ankle
+ *  XZ as before (foot rotation cannot skate the plant). */
+export function heroFootDorsiflex(toePitch: number, ankleH: number,
+                                  rate: number, run: boolean): number {
+  const target = run ? -.85 : -.65;
+  const excess = clamp(target - toePitch, 0, .62);
+  return -excess * heroSwingGate(ankleH) * gaitPace(rate);
+}
+
+/** Hip yaw magnitude (rad) tracking the leg forward: caller
+ *  applies +mag to LeftUpLeg Y, -mag to RightUpLeg Y (FK
+ *  probe: LeftUpLeg Y+ swings the trailing leg inboard under
+ *  the body — knee offset +33 -> -8mm at .30 rad — and toes
+ *  the stance foot out ~+3deg at .05 rad, human progression).
+ *  Base .05 walk / .04 run plus a swing component so the
+ *  swinging knee tracks forward instead of winging out, then
+ *  plants at stance width as the gate closes. Sized so the
+ *  swing ankle never crosses the midline (FK min 10mm). */
+export function heroHipYaw(ankleH: number, rate: number,
+                           run: boolean): number {
+  // Drive60 w01: base up (walk .05 -> .065, run .04 -> .07)
+  // because pelvis-yaw damping + stance adduction took foot
+  // progression to 3.6deg walk / 0.9deg run (pigeon-toed);
+  // human progression is ~7-10deg.
+  const base = run ? .07 : .065;
+  const swing = run ? .05 : .06;
+  return (base + swing * heroSwingGate(ankleH)) * gaitPace(rate);
+}
+
+/** Knee drive: thigh X offset (negative = hip flexion, knee
+ *  up/forward, FK-probed) + shin X offset (positive = knee
+ *  flexion) for the swing leg. Thigh drive gates on the ankle
+ *  travelling from behind the hips to just ahead (zrel =
+ *  ankle fore-aft vs hips, m) while airborne, fading before
+ *  foot strike so the plant point / stride length is the
+ *  clip's own (no skate change); shin flex gates on the ankle
+ *  still trailing, lifting the foot through early swing.
+ *  Run thigh -.24 rad is the distinct-gait component the clip
+ *  lacks (thigh forward max +45deg = jog); walk -.08 with
+ *  shin +.14 takes swing knee flexion 57 -> 65deg. */
+export function heroKneeDrive(ankleH: number, ankleZrel: number,
+                              rate: number, run: boolean):
+    { thigh: number; shin: number } {
+  // Forward only: reverse plays the clip backwards, so the
+  // position gates would drive the knee at the wrong phase.
+  // (Dorsiflexion/hip-yaw are pose corrections, reverse-safe.)
+  const pace = rate < 0 ? 0 : gaitPace(rate);
+  const air = smooth(ankleH, .18, .26) * (1 - smooth(ankleH, .40, .55));
+  const drive = air * smooth(ankleZrel, -.50, -.15) *
+    (1 - smooth(ankleZrel, .20, .40));
+  const trail = smooth(ankleH, .18, .26) *
+    (1 - smooth(ankleZrel, -.05, .15));
+  // Drive60 w01: run thigh -.24 -> -.34 (knee lift was only
+  // +25mm over walk, kneeY .565 vs .540 — a jog shuffle, not a
+  // run), shin .10 -> .16 heel recovery; walk -.08 -> -.10.
+  // Drive63 lane13: run thigh -.34 -> -.38, matching the
+  // higher cadence/lean; fade before strike unchanged, so
+  // plant point and stride stay the clip's own.
+  return { thigh: -(run ? .38 : .10) * drive * pace,
+    shin: (run ? .16 : .14) * trail * pace };
 }
 
 /** Drive43 w01 spine lean law (drive42b walk flaw 5): main.ts
@@ -378,10 +643,263 @@ export function heroStanceNarrow(rate: number, run: boolean):
  *  ~.016 rad inside the .38s crossfade. Slight back-lean in
  *  reverse unchanged. Radians, + = top forward; assets splits
  *  it over Spine/Spine1/Spine2 with a neck counter. */
+// ---- Drive60 w01 duck-walk round 2 + jump/crouch laws ----
+// Drive58 fixed swing toe splay; Ratin still reads duck. Live FK
+// probe of the composed pose (probe in REPORT.md) found the
+// remaining tells Drive58 never measured: pelvis lateral sway
+// 70mm pp (human ~40), pelvis yaw 15.9deg pp walk / 20.4 run
+// (human ~8-10), hands winged at x +-.36m, run stance 344mm
+// wide, run cadence 123-154spm with 82% flight. Laws below are
+// phase-free (measured from the pure clip pose in assets.ts).
+
+/** Pelvis sway/yaw/roll damping. Caller measures group-space
+ *  hips X deviation (m), pelvis yaw and roll (rad, UpLeg line)
+ *  from the pure clip pose; returns Hips local X delta (m) and
+ *  Y/Z offsets opposing a fraction of each. Walk sway 70mm pp
+ *  -> ~36mm at k=.35 (the old +8mm toward-stance shift is
+ *  removed in assets.ts: the clip already sways, adding more
+ *  was double-counting). Pelvis yaw 15.9 -> ~9.5deg pp walk,
+ *  20.4 -> ~13 run (counter-yaw hips component +.018s in
+ *  heroCounterYaw stays: net separation hips-vs-shoulders is
+ *  preserved because thorax total is unchanged). Roll 8.0 ->
+ *  ~6.4deg pp (spine counter-roll already halves shoulders).
+ *  Signs: Hips local X = character left = group X at heading 0
+ *  (heroPelvisDelta contract); pelvis yaw measure atan2(zDiff,
+ *  xDiff) is NEGATIVE when the left hip is back, and Hips Y+
+ *  rotates left hip back, so damping is +k*yaw (FK-verified:
+ *  -k grew yaw pp 15.9 -> 22.3deg, +k cuts it);
+ *  Hips Z+ rolls top toward -X = left side up = roll + by
+ *  atan2(yDiff,xDiff), damping -k*roll. FK-verified live in
+ *  personAnim.test.ts Drive60 block (pp must fall, not grow). */
+export function heroPelvisDamp(hipsX: number, yaw: number,
+                               roll: number, rate: number,
+                               run: boolean):
+    { dx: number; yaw: number; roll: number } {
+  const pace = gaitPace(rate);
+  return {
+    dx: -(run ? .25 : .35) * clamp(hipsX, -.06, .06) * pace,
+    yaw: (run ? .35 : .40) * clamp(yaw, -.25, .25) * pace,
+    roll: -.20 * clamp(roll, -.15, .15) * pace,
+  };
+}
+
+/** Drive66 lane01 pelvis-bob speed scaling. Clip pose amplitude
+ *  is rate-invariant, and bob was the one amplitude no law had
+ *  scaled: composed FK probe (personMesh, 120Hz, 6s/case) read
+ *  hips Y pp 40mm at EVERY walk speed (.5/1.0/1.6/2.0 m/s) and
+ *  89mm at every run speed (2.35 engage -> 5.0 sprint), head pp
+ *  the same (no vertical head stabilisation). Human COM vertical
+ *  excursion grows with speed: ~20mm slow walk, ~35-45 brisk,
+ *  ~50-60 jog, ~80-100 sprint. So a .5 m/s stroll bounced like
+ *  a brisk walk and the 2.35 jog engage bounded with a sprint's
+ *  bob — the engage step was 40 -> 89mm (+123%) inside the
+ *  crossfade, half the "run is fast walk / duck bounce" read.
+ *  Phase-free like heroPelvisDamp: caller measures group-space
+ *  hips Y from the pure clip pose; this returns the Y delta
+ *  opposing a speed-dependent fraction k of its deviation from
+ *  the cycle mean (.872m both clips, FK probe: walk .873 /
+ *  run .871). k: walk .50 at <=.5 m/s (pp 40 -> 20mm) easing
+ *  to .05 at the 1.6 cap (38mm, brisk bob kept); run .38 at
+ *  the 2.35 engage (89 -> 55mm) easing to .05 at 5.0 (85mm,
+ *  sprint bob kept). Engage step 38 -> 55mm (+45%, human
+ *  walk->jog rise) instead of +123%. Deviation clamped +-60mm
+ *  so a staging/crouch pose can never lift the body; caller
+ *  gates with the walk-life w and (1-crouch). Ground foot IK
+ *  runs after and re-plants the stance foot, so damping the
+ *  pelvis cannot skate it; mean height is untouched (delta is
+ *  deviation-only), so sole burial/hover is unchanged on
+ *  average. No gaitPace: slow speed is exactly where the damp
+ *  is owed, and pace would fade it there. NPCs pass no speed
+ *  (gaitSpeed defaults 5) so their bob is ~undamped (k=.05). */
+export function heroBobDamp(hipsY: number, speed: number,
+                            run: boolean): number {
+  const v = Math.abs(speed);
+  const k = run ? .05 + .33 * (1 - smooth(v, 2.35, 5.0))
+    : .05 + .45 * (1 - smooth(v, .5, 1.6));
+  return -k * clamp(hipsY - .872, -.06, .06);
+}
+
+/** Run flight-phase time warp (assets.ts multiplies the Run
+ *  action timeScale by this each frame, smoothed tau 30ms).
+ *  Clip flight is 82% of cycle. Drive60 warp 1.15x/.95x left
+ *  the airborne fraction at 79% (fast-walk float). Drive63
+ *  lane13: flight 1.60x / contact .80x (ratio 2.0) cuts the
+ *  airborne fraction to (.82/1.60)/(.82/1.60+.18/.80) =
+ *  69.5% and lengthens each contact's share of cycle from
+ *  21% to 31% — still clip-bound, well short of the human
+ *  30-45% flight fraction (needs ratio ~5.6x, see gaitRate).
+ *  Absolute flight time per stride at sprint falls from
+ *  ~.28s to ~.23s while contact stretches ~.07s -> ~.10s
+ *  per foot, so footfalls read as strikes, not taps.
+ *  Cycle time factor .82/1.60+.18/.80 = .7375, so the
+ *  cadence multiplier RUN_WARP_AVG = 1/.7375 = 1.356.
+ *  Gate on the LOWER toe (Drive68 lane02, heroFlightWarp):
+ *  both feet airborne = min toe high. */
+// Drive68 lane02: .82 -> .90 = EFFECTIVE gate-open phase
+// fraction for the toe gate below, calibrated so law cadence
+// matches measured FK cadence (173 engage / 195 sprint vs
+// law 176/202; with .82 measured ran 210-248spm, contact
+// 98-139ms). It is a rate-law input, not a measured airborne
+// fraction (measured both-airborne 52% engage / 65.7% sprint).
+export const RUN_CLIP_FLIGHT = .90;
+export const RUN_WARP_FLIGHT = 1.60;   // at 5.0 sprint cap
+export const RUN_WARP_CONTACT = .80;   // at 5.0 sprint cap
+export const RUN_WARP_AVG = 1 / (RUN_CLIP_FLIGHT / RUN_WARP_FLIGHT
+  + (1 - RUN_CLIP_FLIGHT) / RUN_WARP_CONTACT);
+export const RUN_FLIGHT_FRACTION = (RUN_CLIP_FLIGHT / RUN_WARP_FLIGHT)
+  / (RUN_CLIP_FLIGHT / RUN_WARP_FLIGHT
+    + (1 - RUN_CLIP_FLIGHT) / RUN_WARP_CONTACT);
+/** Drive64 lane06 speed-dependent warp endpoints. Lane13's
+ *  uniform 1.60/.80 was sized by the SPRINT plant-lock budget
+ *  (demand .203m of .22 at 5.0) and applied everywhere, so at
+ *  jog speeds — where demand was .006m @3.0, .067 at engage —
+ *  the airborne fraction stayed 69.5% and contact 110-120ms
+ *  (human jog ~35% flight, ~200ms contact): the float Ratin
+ *  reads as fast walk lives exactly there. Endpoints now
+ *  smoothstep from flight 2.30 / contact .68 at the 2.35
+ *  engage (airborne 57.4%, contact 168ms/foot, flight/step
+ *  274 -> 227ms) to the Drive63 1.60/.80 at 5.0, spending
+ *  plant budget only where it was idle (demand .060 engage,
+ *  .147 @3.0, .176 @3.6, .203 sprint — cap .22). Still NOT
+ *  human flight fraction: 40% at engage needs ratio ~7x,
+ *  swing leg at ~2x clip speed and stance near-frozen; only
+ *  a retargeted run clip closes the rest (header). Below
+ *  engage (drop hysteresis to 2.0) endpoints hold jog values. */
+export function runWarpAtSpeed(speed: number):
+    { flight: number; contact: number; avg: number;
+      flightFraction: number } {
+  // Drive67 lane02: jog endpoints flight 2.30 -> 3.05 /
+  // contact .68 -> .60, easing out by 4.4 (was 5.0) so plant
+  // demand stays <= .21m across the band (plantDemandM).
+  // Engage airborne fraction 57.4 -> 47.3%, contact/foot
+  // 168 -> 193ms, flight/step 226 -> 173ms (human jog
+  // ~35% / ~200ms / ~150ms — still clip-bound, sprint
+  // endpoints unchanged at 69.5% / 100ms / 229ms because
+  // sprint demand already peaks near the .22 cap).
+  const t = smooth(speed, 2.35, 4.4);
+  const flight = 3.05 + (RUN_WARP_FLIGHT - 3.05) * t;
+  // Drive68: jog contact .60 -> .72 (with warp live, .60 put
+  // plant demand .226-.283m over the .22 cap at engage/3.0;
+  // .72 peaks .217 @3.0, measured contact 168ms engage).
+  const contact = .72 + (RUN_WARP_CONTACT - .72) * t;
+  const f = RUN_CLIP_FLIGHT / flight;
+  const c = (1 - RUN_CLIP_FLIGHT) / contact;
+  return { flight, contact, avg: 1 / (f + c),
+    flightFraction: f / (f + c) };
+}
+export function heroFlightWarp(toeHL: number, toeHR: number,
+                               speed = 5.0): number {
+  // Drive68 lane02: gate on min TOE height, not ankle. The old
+  // ankle band .24-.32 almost never opened on the shipped clip:
+  // FK probe (personMesh, Run_Loop, 240Hz) contact-foot ankle
+  // max .186m and flight min-ankle p50 .191m, so min ankle
+  // exceeded .24 only ~19% of the cycle — the warp sat at its
+  // contact value through most of flight, effective cadence
+  // measured 90spm at the 2.35 engage / 143 at sprint vs the
+  // 164/189 law gaitRate divides by, and both-feet-airborne
+  // stayed ~69-74% at every speed instead of the law's
+  // 47% engage / 69.5% sprint. That un-engaged warp is a large
+  // part of "run is fast walk": Drive63/64/67 tuned endpoints
+  // the gate never reached. Toe height separates the phases
+  // cleanly on the same probe: contact min-toe ~.025m, flight
+  // min-toe p10 .058 / p50 .140. Band .055-.085 (trialled
+  // .038-.062: gate leaked through stance roll, contact
+  // collapsed to 98ms and cadence overshot to 248spm engage;
+  // ankle band .185-.25 trial: cadence stayed 98-143, contact
+  // 242ms engage, slide p90 1.1-1.7 m/s). Final measured FK:
+  // cadence 173->195spm, contact 168->107ms, both-airborne
+  // 52->65.7%, contact slide p90 0-.39 m/s (was cadence
+  // 90->143, airborne 69-74%, contact 207->108 unwarped).
+  const w = runWarpAtSpeed(speed);
+  const flight = smooth(Math.min(toeHL, toeHR), .055, .085);
+  return w.contact + (w.flight - w.contact) * flight;
+}
+
+/** Elbow-flex oscillation: forearm Z offset magnitude (caller
+ *  applies -mag Left / +mag Right, idle-layer FK signs). Clip
+ *  elbow bend is near-constant (walk flex pp 11deg), so hands
+ *  swing on stiff arms. Flex grows as the hand comes forward
+ *  (zrel = hand fore-aft vs hips, m): walk +.10 base + .45*z
+ *  (hand forward .2m -> +.19 rad extra bend, hand back ->
+ *  ~.01, arm lengthens back like a human pendulum); run base
+ *  is already bent ~76deg in clip, oscillation only. */
+export function heroElbowFlex(handZrel: number, rate: number,
+                              run: boolean): number {
+  const pace = gaitPace(rate);
+  // Drive63 lane13: run oscillation .30 -> .38 so the elbow
+  // visibly opens/closes with the stronger arm pump instead
+  // of pumping on a locked bend.
+  const m = run ? .38 * clamp(handZrel, -.25, .25)
+    : .10 + .45 * clamp(handZrel, -.20, .25);
+  return Math.max(0, m) * pace;
+}
+
+// Jump/crouch (Ratin 2026-12-22: GTA jump/crouch). Pure state
+// law; main.ts owns input + group Y, assets.ts owns pose.
+// Jump: v0 3.0 m/s -> apex .46m, airtime .61s (GTA hop, not
+// superhero). Buffer .12s + coyote .10s so Space just before
+// landing / just after a step edge still jumps. Crouch weight
+// ramps ~.18s in / .15s out; speed cap factor .45 at full.
+export interface JumpCrouch { y: number; vy: number; air: boolean;
+  crouch: number; buffer: number; coyote: number; land: number }
+export function createJumpCrouch(): JumpCrouch {
+  return { y: 0, vy: 0, air: false, crouch: 0, buffer: 0,
+    coyote: 0, land: 0 };
+}
+export function stepJumpCrouch(s: JumpCrouch, dt: number,
+    jumpPressed: boolean, crouchHeld: boolean,
+    canJump: boolean): JumpCrouch {
+  const d = Math.min(Math.max(dt, 0), .05);
+  if (jumpPressed) s.buffer = .12; else s.buffer -= d;
+  if (!s.air) s.coyote = .10; else s.coyote -= d;
+  if (canJump && s.buffer > 0 && (s.coyote > 0 || !s.air)) {
+    s.vy = 3.0; s.air = true; s.buffer = 0; s.coyote = 0;
+  }
+  if (s.air) {
+    s.vy -= 9.81 * d; s.y += s.vy * d;
+    if (s.y <= 0) { s.y = 0; s.air = false;
+      s.land = Math.min(1, -s.vy / 3.0); s.vy = 0; }
+  }
+  s.land = Math.max(0, s.land - d * 5);
+  const target = crouchHeld && !s.air ? 1 : 0;
+  const rate = target > s.crouch ? 5.5 : 6.5;
+  s.crouch += clamp(target - s.crouch, -rate * d, rate * d);
+  return s;
+}
+/** Crouch pose offsets at weight w (rad unless noted): hips
+ *  drop .27m, thigh flex / shin flex split so feet stay under
+ *  hips (ground IK re-plants), spine pitches forward, arms
+ *  hang lower/forward. Air pose at weight a (0..1, caller
+ *  eases by vy sign): asymmetric leg tuck (lead leg up, trail
+ *  leg back), arms raised out for balance, slight spine arch
+ *  on rise / tuck on fall via pitch sign from vy. */
+export function heroCrouchPose(w: number) {
+  return { hipsDrop: -.27 * w, thigh: -.62 * w, shin: .92 * w,
+    spine: .34 * w, arm: .30 * w, elbow: .25 * w };
+}
+export function heroAirPose(a: number, vy: number) {
+  const rise = clamp(vy / 3.0, -1, 1);
+  // FK-tuned: -.55/.75 left the lead ankle BELOW the trail
+  // ankle (shin fold ate the thigh lift); -.78/.55 tucks up.
+  return { thighL: -1.0 * a, shinL: .45 * a,
+    thighR: .35 * a, shinR: .25 * a,
+    armOut: .55 * a, armBack: .35 * a * rise,
+    spine: -.10 * a * rise + .12 * a * Math.max(0, -rise) };
+}
+
 export function heroLean(speed: number, run: boolean): number {
   if (speed < 0) return -.01 * Math.min(1, -speed);
-  return run ? Math.min(.065, .025 + .009 * speed)
-    : Math.min(.045, .020 + .014 * speed);
+  // Drive58 w06: run slope .009 -> .013, cap .065 -> .085, so
+  // lean keeps growing through the sprint band (engage .059,
+  // 4.6 m/s .085, 5.0 cap .085) instead of saturating at jog
+  // speed — the trunk now visibly commits as speed rises.
+  // Walk cap .045 -> .050 (brisk total ~3.4deg incl. group).
+  // Engage step walk->run stays ~.014 rad in the crossfade.
+  // Drive63 lane13: run slope .013 -> .015, cap .085 -> .095
+  // (engage .060, sprint total ~8.0deg incl. group tilt;
+  // upright trunk was half the fast-walk read).
+  return run ? Math.min(.095, .025 + .015 * speed)
+    : Math.min(.050, .020 + .016 * speed);
 }
 
 /** Whole-body lift (m) cancelling clip sole burial (FK header):
@@ -417,9 +935,12 @@ export function footstepStride(gait: HeroGait, speed?: number): number {
   // 2.6 engage, 1.94 at sprint) so footstep audio / carry phase
   // track the bridged cadence, not the clip's authored step.
   if (gait === 'Run_Loop') {
-    if (speed === undefined || Math.abs(speed) < .05) return 1.94;
-    const cad = cadenceSpm(gait, gaitRate(gait, speed, false));
-    return cad > 0 ? Math.abs(speed) / (cad / 60) : 1.94;
+    if (speed === undefined || Math.abs(speed) < .05) return 1.65;
+    // Drive63 lane13: effective cadence (warp included) so
+    // footstep audio strikes with the feet: stride 1.65m at
+    // the 5.0 sprint cap, .93m at engage.
+    const cad = cadenceSpmAtSpeed(gait, speed);
+    return cad > 0 ? Math.abs(speed) / (cad / 60) : 1.65;
   }
   if (speed === undefined || Math.abs(speed) < .05) return .93;
   const cad = cadenceSpm(gait, gaitRate(gait, speed, false));
@@ -453,7 +974,32 @@ export function skatePct(gait: HeroGait, groundSpeed: number): number {
   if (groundSpeed <= .1 || gait === 'Idle_Loop') return 0;
   const sole = gait === 'Run_Loop' ? RUN_SOLE_SPEED : WALK_SOLE_SPEED;
   const rate = gaitRate(gait, groundSpeed, false);
-  return Math.abs(rate * sole - groundSpeed) / groundSpeed * 100;
+  // Drive63 lane13: run sole speed in contact includes the
+  // contact warp (assets.ts timeScale = rate * warp); the
+  // unwarped product understated sprint skate and overstated
+  // engage skate. Raw value, plant-lock-absorbed in play.
+  const warp = gait === 'Run_Loop' && groundSpeed > 0
+    ? runWarpAtSpeed(groundSpeed).contact : 1;
+  return Math.abs(rate * warp * sole - groundSpeed)
+    / groundSpeed * 100;
+}
+
+/** Plant-lock correction demand (m) at a ground speed: stance
+ *  duration x |clip sole speed - ground|. Walk stance is ~62%
+ *  of the 1.30s loop (dur .806/rate); run contact ~12% of the
+ *  .70s loop (.084/(rate*contactWarp)). Residual foot slide
+ *  per stance is max(0, demand - PLANT_MAX_CORR .22m) — the
+ *  envelope every cadence/warp law above must stay inside.
+ *  Drive67 lane02: exported so the envelope is asserted over
+ *  the whole speed band in heroGait.test.ts, not spot-checked. */
+export function plantDemandM(gait: HeroGait, groundSpeed: number): number {
+  if (gait === 'Idle_Loop' || groundSpeed <= .1) return 0;
+  const rate = gaitRate(gait, groundSpeed, false);
+  if (rate <= 0) return 0;
+  return gait === 'Run_Loop'
+    ? .084 * Math.abs(RUN_SOLE_SPEED
+        - groundSpeed / (rate * runWarpAtSpeed(groundSpeed).contact))
+    : .806 * Math.abs(WALK_SOLE_SPEED - groundSpeed / rate);
 }
 
 // ---- Drive37 W02: idle / run / turn laws (pure, tested) ----
@@ -500,9 +1046,15 @@ export function shuffleSpeed(yawRate: number): number {
  *  with yaw*speed (lateral accel), capped 0.16; small lean even
  *  shuffling in place. Sprint turn: 7.8deg (was 3.0deg). */
 export function bankFor(yawRate: number, speed: number): number {
-  const eff = Math.max(Math.min(Math.abs(speed), 4.6),
+  // Drive67 lane02: coeff .022 -> .032, cap .16 -> .20, eff
+  // speed cap 4.6 -> 5.0 (sprint cap moved Drive58, bank law
+  // never followed). Bank at turn cap: walk 4.4 -> 6.5deg,
+  // jog engage 5.9 -> 8.6, sprint 7.8 -> 11.5deg (lat accel
+  // .36/.48/.69g; human running turn lean 10-20deg, the old
+  // law leaned like a stroll at every speed).
+  const eff = Math.max(Math.min(Math.abs(speed), 5.0),
     .6 * Math.min(1, Math.abs(yawRate) / 1.55));
-  return clamp(-yawRate * eff * .022, -.16, .16);
+  return clamp(-yawRate * eff * .032, -.20, .20);
 }
 
 /** Foot accel/decel cap (m/s2) toward target speed. Start
@@ -515,7 +1067,12 @@ export function footAccelCap(speed: number, target: number,
   const speeding = Math.abs(target) > Math.abs(speed) &&
     Math.sign(target) === Math.sign(speed || target);
   if (heavy) return speeding ? 3.2 : 5;
-  if (speeding) return 5.5;
+  // Drive58 w06 sprint burst: above the 1.6 walk cap the accel
+  // cap rises 5.5 -> 7 so Shift reads as a launch into a
+  // distinct gait (1.6 -> 5.0 m/s in ~0.49s, was 0.62s to the
+  // old 4.6 cap), not the same walk speeding up. Start from
+  // rest and heavy-parcel caps unchanged.
+  if (speeding) return Math.abs(speed) > 1.6 ? 7 : 5.5;
   if (target === 0) return Math.abs(speed) <= 2 ? 6 : 7.5;
   return 7;
 }
@@ -537,7 +1094,12 @@ export function breathScaleFor(headroom: number): number {
 export function cadenceSpmAtSpeed(gait: HeroGait, groundSpeed: number): number {
   if (gait === 'Idle_Loop') return 0;
   const loop = gait === 'Run_Loop' ? .70 : 1.30;
-  return 120 / loop * Math.abs(gaitRate(gait, groundSpeed, false));
+  // Drive60 w01: Run effective cadence includes the flight
+  // warp cycle-average (assets.ts heroFlightWarp); Walk has
+  // no warp. This is the cadence feet actually strike at.
+  const warp = gait === 'Run_Loop' && groundSpeed > 0
+    ? runWarpAtSpeed(groundSpeed).avg : 1;
+  return 120 / loop * Math.abs(gaitRate(gait, groundSpeed, false)) * warp;
 }
 
 /** Body rotation per shuffle step (deg) while turning in place.

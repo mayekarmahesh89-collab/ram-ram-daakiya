@@ -37,6 +37,15 @@ export interface Seat {
   /** Collider-registry entity id for this seat's geometry, if named
    *  (testLoop place(): seat:dadi / seat:chaupal-west|east / chaupal). */
   entity?: string;
+  /** Drive63 lane07: knockable prop id backing this seat (testLoop
+   *  propStates id, e.g. 'charpai@-5.2,44.7:bed'). Charpai seats only;
+   *  chaupal-step/moodha geometry is static, no prop. */
+  propId?: string;
+  /** Drive63 lane07: backing charpai knocked away from its home
+   *  anchor (syncSeatSupport). Displaced seats cannot be claimed and
+   *  eject their occupant — the anchor is static, so a seated pose
+   *  over a moved/flipped charpai is a floating pose. */
+  displaced?: boolean;
   /** Only this occupant id may claim it (Dadi's charpai). */
   reservedFor?: string;
   occupant: string | null;
@@ -69,6 +78,7 @@ function charpaiSeats(): Seat[] {
         restRate: 1.5, idle: 'gossip', occupant: null,
         entity: p.y ? (p.x < 0 ? 'seat:chaupal-west' : 'seat:chaupal-east')
           : undefined,
+        propId: `charpai@${p.x},${p.z}:bed`,
       });
   }
   return out;
@@ -84,6 +94,7 @@ export function seedSeats(): Seat[] {
       id: 'dadi-charpai', type: 'charpai', x: -11, z: 54 - .42,
       facing: Math.PI, surfaceH: CHARPAI_SURFACE, footH: 0,
       restRate: 0, idle: 'none', entity: 'seat:dadi',
+      propId: 'charpai-dadi@-11,54:bed',
       reservedFor: DADI_ID, occupant: DADI_ID,
     },
     ...charpaiSeats(),
@@ -169,13 +180,15 @@ export class SeatRegistry {
   }
   snapshot() {
     return this.seats.map(s => ({ id: s.id, type: s.type,
-      occupant: s.occupant, entity: s.entity ?? null }));
+      occupant: s.occupant, entity: s.entity ?? null,
+      displaced: !!s.displaced }));
   }
   byId(id: string) { return this.seats.find(s => s.id === id) ?? null; }
   seatOf(occupant: string) {
     return this.seats.find(s => s.occupant === occupant) ?? null;
   }
   claim(seat: Seat, who: string): boolean {
+    if (seat.displaced) return false; // charpai knocked away: no air-sit
     if (seat.occupant && seat.occupant !== who) return false;
     if (seat.reservedFor && seat.reservedFor !== who) return false;
     this.release(who); seat.occupant = who; return true;
@@ -189,7 +202,7 @@ export class SeatRegistry {
   nearestFree(x: number, z: number, heading: number, range = 1.8): Seat | null {
     let best: Seat | null = null, bestD = range;
     for (const s of this.seats) {
-      if (s.occupant || s.reservedFor) continue;
+      if (s.occupant || s.reservedFor || s.displaced) continue;
       const dx = s.x - x, dz = s.z - z, d = Math.hypot(dx, dz);
       if (d >= bestD) continue;
       if (d > .01 && (dx * Math.sin(heading) + dz * Math.cos(heading)) / d < -.2)
@@ -197,6 +210,52 @@ export class SeatRegistry {
       best = s; bestD = d;
     }
     return best;
+  }
+}
+
+/** Drive63 lane07: structural slice of sim/roadProps PropState (kept
+ *  import-free so seats.ts stays pure). */
+export interface SeatPropState {
+  id: string; x: number; z: number; homeX: number; homeZ: number;
+  y: number; homeY: number; vx: number; vz: number;
+  tip: number; yaw: number; homeYaw: number;
+}
+/** Support lost = the charpai is no longer under the static seat
+ *  anchor: slid >0.18m (butt anchor sits .30 off centre, bed
+ *  half-width .485 — past .18 the butt is at/past the edge), tipping
+ *  (tip .08 = ~7deg), dropped/raised off its base, spun >~10deg, or
+ *  still moving >0.35 m/s (catches the knock frame itself, before
+ *  displacement accrues — hero shove and slow vehicle creep included,
+ *  neither trips shouldStand's >3.5 m/s vehicle threat). */
+export function seatSupportLost(p: SeatPropState): boolean {
+  let dyaw = Math.abs(p.yaw - p.homeYaw) % (Math.PI * 2);
+  if (dyaw > Math.PI) dyaw = Math.PI * 2 - dyaw;
+  return Math.hypot(p.x - p.homeX, p.z - p.homeZ) > .18
+    || p.tip > .08 || Math.abs(p.y - p.homeY) > .05 || dyaw > .18
+    || Math.hypot(p.vx, p.vz) > .35;
+}
+/** Hysteresis for re-seat / re-claim: strictly home again (the prop
+ *  reset snap lands exactly home; a shoved-back charpai within 6cm
+ *  upright also counts). Between lost and home the seat stays
+ *  displaced so occupants do not flicker sit/stand on the boundary. */
+export function seatSupportHome(p: SeatPropState): boolean {
+  let dyaw = Math.abs(p.yaw - p.homeYaw) % (Math.PI * 2);
+  if (dyaw > Math.PI) dyaw = Math.PI * 2 - dyaw;
+  return Math.hypot(p.x - p.homeX, p.z - p.homeZ) < .06
+    && p.tip < .02 && Math.abs(p.y - p.homeY) < .02 && dyaw < .06
+    && Math.hypot(p.vx, p.vz) < .05;
+}
+/** Refresh every seat's displaced flag from live prop states.
+ *  Seats with no prop (chaupal/moodha) are never displaced; a seat
+ *  whose prop is missing (world not built yet) keeps its flag. */
+export function syncSeatSupport(reg: SeatRegistry,
+  props: readonly SeatPropState[]): void {
+  for (const s of reg.seats) {
+    if (!s.propId) continue;
+    const p = props.find(k => k.id === s.propId);
+    if (!p) continue;
+    if (seatSupportLost(p)) s.displaced = true;
+    else if (seatSupportHome(p)) s.displaced = false;
   }
 }
 
@@ -232,11 +291,22 @@ export class SeatedNpc {
   state: NpcSeatState = 'seated'; private t = 0;
   readonly seat: Seat;
   constructor(seat: Seat) { this.seat = seat; }
-  step(dt: number, threat: VehicleThreat | null): NpcSeatState {
-    if (this.state === 'seated' && threat && shouldStand(this.seat, threat)) {
+  /** supportLost (Drive63 lane07): backing charpai knocked away —
+   *  stand at once whatever the threat picture (hero shove / slow
+   *  creep / side clip never trip shouldStand), and hold standing
+   *  past the scold until the charpai is home again: re-seating on
+   *  the static anchor while it lies flipped metres away was the
+   *  floating-seated-pose bug. Seat reset (12s) rights it home. */
+  step(dt: number, threat: VehicleThreat | null,
+    supportLost = false): NpcSeatState {
+    if (supportLost && this.state !== 'standing-scold') {
+      this.state = 'standing-scold'; this.t = 2.5;
+    } else if (this.state === 'seated' && threat && shouldStand(this.seat, threat)) {
       this.state = 'standing-scold'; this.t = 2.5;
     } else if (this.state === 'standing-scold') {
-      this.t -= dt; if (this.t <= 0) { this.state = 'reseating'; this.t = .45; }
+      this.t -= dt;
+      if (this.t <= 0 && !supportLost) { this.state = 'reseating'; this.t = .45; }
+      else if (this.t < 0) this.t = 0; // scold done, waiting on charpai
     } else if (this.state === 'reseating') {
       this.t -= dt; if (this.t <= 0) this.state = 'seated';
     }
@@ -317,9 +387,15 @@ export class PlayerSit {
     this.reg.release(PLAYER_ID);
     this.seat = null; this.state = 'standing'; this.weight = 0;
   }
-  /** Returns extra Shor decay this frame. move=true forces stand-up. */
-  step(dt: number, move: boolean, threat: VehicleThreat | null): number {
-    if (move || (this.seat && threat && shouldStand(this.seat, threat)))
+  /** Returns extra Shor decay this frame. move=true forces stand-up.
+   *  supportLost (Drive63 lane07): charpai knocked out from under
+   *  the player (traffic clip / animal / rolling gaadi) — stand via
+   *  the normal .45s ease onto the anchor ground, never hover in
+   *  the seated IK pose over where the charpai used to be. */
+  step(dt: number, move: boolean, threat: VehicleThreat | null,
+    supportLost = false): number {
+    if (move || supportLost
+      || (this.seat && threat && shouldStand(this.seat, threat)))
       this.stand();
     const dir = this.state === 'sitting-down' || this.state === 'seated' ? 1 : -1;
     this.weight = Math.max(0, Math.min(1, this.weight + dir * dt / .45));

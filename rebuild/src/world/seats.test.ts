@@ -2,8 +2,9 @@
 // Run: node --experimental-strip-types src/world/seats.test.ts
 declare const process: any;
 import { SeatRegistry, PlayerSit, SeatedNpc, seedSeats, dadiPose,
-  playerSitPose, shouldStand, PassengerRegistry,
-  DADI_ID, PLAYER_ID } from './seats.ts';
+  playerSitPose, shouldStand, PassengerRegistry, syncSeatSupport,
+  seatSupportLost, DADI_ID, PLAYER_ID } from './seats.ts';
+import { makeProp, knockProp, stepProp } from '../sim/roadProps.ts';
 
 let fail = 0;
 const chk = (n: string, ok: boolean, d = '') => {
@@ -163,5 +164,83 @@ chk('dadi lift: seated 1, standing 0',
     Object.keys(pr.snapshot()).length === 9);
 }
 
-console.log(fail ? `${fail} FAIL` : 'ALL PASS');
+// Drive63 lane07: knocked charpai must not leave a floating seated
+// pose. Real prop physics (roadProps) drives the seat support law.
+{
+  const r2 = new SeatRegistry();
+  const dSeat = r2.byId('dadi-charpai')!;
+  chk('lane07 every charpai seat names its prop',
+    r2.seats.filter(x => x.type === 'charpai').every(x => !!x.propId) &&
+    dSeat.propId === 'charpai-dadi@-11,54:bed' &&
+    r2.seats.filter(x => x.type !== 'charpai').every(x => !x.propId));
+  const prop = makeProp('charpai', dSeat.propId!, -11, 54,
+    { yaw: Math.PI / 2, resetT: 12 });
+  const npc2 = new SeatedNpc(dSeat);
+  syncSeatSupport(r2, [prop]);
+  chk('lane07 home charpai: seat not displaced, Dadi seated',
+    !dSeat.displaced && npc2.step(1 / 60, null, !!dSeat.displaced) === 'seated');
+  // Hero on foot shoves it (walk speed, shove) — no vehicle threat.
+  for (let i = 0; i < 30; i++) {
+    knockProp(prop, 1.4, 0, { shove: true }); stepProp(prop, 1 / 60, 0);
+    syncSeatSupport(r2, [prop]); npc2.step(1 / 60, null, !!dSeat.displaced);
+  }
+  chk('lane07 hero shove stands Dadi (no float, lift 0)',
+    dSeat.displaced === true && npc2.state === 'standing-scold' &&
+    npc2.clip === 'Idle_Loop' && npc2.lift === 0,
+    `propX=${prop.x.toFixed(2)}`);
+  // Scold expires long before the 12s reset: must NOT reseat on air.
+  for (let i = 0; i < 60 * 6; i++) {
+    stepProp(prop, 1 / 60, 0); syncSeatSupport(r2, [prop]);
+    npc2.step(1 / 60, null, !!dSeat.displaced);
+  }
+  chk('lane07 no reseat while charpai displaced',
+    npc2.state === 'standing-scold' && npc2.lift === 0 && !!dSeat.displaced);
+  // Reset rights it home -> displaced clears -> reseat -> seated.
+  for (let i = 0; i < 60 * 12 && npc2.state !== 'seated'; i++) {
+    stepProp(prop, 1 / 60, 0); syncSeatSupport(r2, [prop]);
+    npc2.step(1 / 60, null, !!dSeat.displaced);
+  }
+  chk('lane07 reseats only after charpai home',
+    npc2.state === 'seated' && !dSeat.displaced &&
+    prop.x === -11 && prop.tip === 0);
+  // Tiny nudge under thresholds: still seated (butt still on bed).
+  const nudge = makeProp('charpai', dSeat.propId!, -11, 54, { yaw: Math.PI / 2 });
+  nudge.x += .1; nudge.vx = .2;
+  chk('lane07 10cm nudge is not support loss', !seatSupportLost(nudge));
+  nudge.tip = .2;
+  chk('lane07 tipping is support loss', seatSupportLost(nudge));
+
+  // Player on chaupal charpai, traffic clips it (knock at 4 m/s):
+  // stands via ease, seat released, cannot re-claim while displaced.
+  const r3 = new SeatRegistry();
+  const west = r3.seats.find(x => x.entity === 'seat:chaupal-west')!;
+  const wprop = makeProp('charpai', west.propId!, -5.2, 44.7,
+    { yaw: .12, homeY: .32, resetT: 12 });
+  const ps3 = new PlayerSit(r3);
+  chk('lane07 player sits west charpai', ps3.forceSit(west));
+  knockProp(wprop, 4, 0); stepProp(wprop, 1 / 60, .32);
+  syncSeatSupport(r3, [wprop]);
+  chk('lane07 both slots of knocked charpai displaced',
+    r3.seats.filter(x => x.propId === west.propId)
+      .every(x => x.displaced));
+  ps3.step(1 / 60, false, null, !!west.displaced);
+  chk('lane07 knocked charpai stands player', ps3.state === 'standing-up');
+  for (let i = 0; i < 60; i++) ps3.step(1 / 60, false, null, !!west.displaced);
+  chk('lane07 player fully standing, seat released, no rest decay',
+    ps3.state === 'standing' && ps3.weight === 0 && west.occupant === null);
+  chk('lane07 displaced seat cannot be claimed / offered',
+    !r3.claim(west, PLAYER_ID) &&
+    r3.nearestFree(west.x, west.z + 1, Math.PI)?.propId !== west.propId);
+  // Crates/sacks carry no seat/mission state: knocking them touches
+  // no seat flag (missions.ts has no prop refs; props reset home).
+  const crate = makeProp('crate', 'crate@-12.5,52:crate', -12.5, 52);
+  knockProp(crate, 8, 0);
+  for (let i = 0; i < 60 * 30; i++) stepProp(crate, 1 / 60, 0);
+  syncSeatSupport(r3, [crate]);
+  chk('lane07 crate knock/reset leaves seats untouched',
+    crate.x === -12.5 && crate.tip === 0 &&
+    r3.seats.filter(x => x.propId !== west.propId)
+      .every(x => !x.displaced));
+}
+console.log(fail ? `${fail} FAIL (lane07)` : 'lane07 ALL PASS');
 process.exit(fail ? 1 : 0);

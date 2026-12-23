@@ -88,6 +88,10 @@ export interface PaintGateInput {
   handbrake: boolean;
   rear: boolean;
   cycleFront: boolean;  // cycle front tyre: never paints (prep §5)
+  burnout?: boolean;    // Drive58 w04 W+S rear wheelspin at crawl
+  driven?: boolean;     // Drive63 lane12: THIS tyre is on the driven
+                        // axle (sedan FWD front). Defaults to rear
+                        // when omitted (rear-drive fleet unchanged).
   contact: boolean;     // Drive50 w16: THIS tyre on the ground
                         // (Suspension contacts[i]); a lifted corner
                         // lays nothing however high its lagged
@@ -103,7 +107,13 @@ export interface PaintGateInput {
 export function paintGate(g: PaintGateInput): boolean {
   if (g.cycleFront || !g.contact || !MARK_STYLES[g.kind]) return false;
   if (!isFinite(g.spd)) return false;
-  if (g.launch && g.rear && g.spd > .8 && g.ws > .62) return true;
+  const driven = g.driven ?? g.rear; // Drive63 lane12
+  if (g.launch && driven && g.spd > .8 && g.ws > .62) return true;
+  // Drive58 w04: burnout driven tyre paints at any ground speed
+  // (straight burnout is near-stationary; donut rear sweeps).
+  // Drive63 lane12: driven, not rear — sedan FWD front spin
+  // (longSlip .96) painted nothing before.
+  if (g.burnout && driven && g.longAt > .6) return true;
   if (g.spd <= 2.2) return false; // crawl: no marks, no pivot bow-tie
   return g.latPaint || g.longAt > .78 || (g.longSlip && g.ws > .78)
     || (g.handbrake && g.rear && g.longAt > .40); // Drive42 w02: .60 was pickup-calibrated (rear long .75); scooter .51/auto .59/truck .64/tractor .41 locked silently with no marks
@@ -130,6 +140,23 @@ export function segmentCount(movedM: number): number {
   // MARK_SEG_MAX_M bound above. ceil(3/.45)=7 covers every step
   // the caller will emit instead of breaking.
   return Math.min(7, Math.ceil(movedM / MARK_SEG_MAX_M));
+}
+
+/** Drive64 lane12 burnout stamp gate. Drive58's stationary patch
+ *  stamped a .30 m quad on EVERY frame the driven tyre marked:
+ *  60 seg/s/tyre at 60 fps (120/s both driven tyres, 4,000-seg
+ *  ring recycled in ~33 s) with ~100x alpha overlap on a straight
+ *  burnout, and a donut's rear tyre — translating ~3.5 m/s around
+ *  the front pivot — stamped too, bypassing the .30 m spacing
+ *  every other mark obeys. A stamp is due only when the tyre is
+ *  essentially stationary since the last segment (straight creep
+ *  moves ~.003 m/frame; donut rear ~.06) and at most ~8x/s, so
+ *  the patch still darkens/grows under the contact patch while
+ *  donut arcs keep normal .30 m segment spacing. */
+export function burnoutStampDue(movedM: number,
+                                sinceStampS: number): boolean {
+  return isFinite(movedM) && movedM < .025
+    && isFinite(sinceStampS) && sinceStampS >= .12;
 }
 
 /** Shader-mirrored soft edge: 0 at ribbon edge, 1 in the middle.

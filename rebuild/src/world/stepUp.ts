@@ -58,6 +58,9 @@ export function isClimbContact(c: Contact, footY: number): boolean {
   // height gating (y >= y1) misses by that hair — without this the
   // chabutra centre shallowest-exit push teleports the hero 1.9m
   // (found in shipped-registry walk, Drive30 w05 verify-stepup).
+  // Drive61 wF: stood-on top of ANY class (mantled sacks/hauz are
+  // 'hard') is not a wall — same float-eps trap as above.
+  if (Math.abs(c.y1 - footY) <= 0.02) return true;
   return (c.cls === 'steppable' || c.cls === 'climbable')
     && c.y1 > footY - STEP_EPS
     && c.y1 - footY <= c.stepUp + STEP_EPS;
@@ -88,7 +91,16 @@ export function supportAt(
     : z + Math.cos(moveHeading) * TOE;
   let best: Support = { y: terrainY, id: null };
   for (const c of cands) {
-    if (c.cls !== 'steppable' && c.cls !== 'climbable') continue;
+    // Drive61 wF: hard/pushable tops (sacks .85, hauz .82, dung
+    // stack 1.20) support the hero only once his feet are already
+    // at/above the top — mantled onto, dropped onto, or falling
+    // past the lip. From below they stay walls (rise rule below
+    // would also reject them: stepUp 0); this clause is what lets
+    // him STAND and walk on a mantled ledge instead of sinking
+    // through it and being pushed out sideways.
+    const hardTop = c.cls === 'hard' || c.cls === 'pushable';
+    if (c.cls !== 'steppable' && c.cls !== 'climbable' && !hardTop) continue;
+    if (hardTop && footY < c.y1 - 0.03) continue;
     if (c.shape.kind === 'capsule2d' || c.shape.kind === 'heightfield') continue;
     if (c.y1 <= best.y + STEP_EPS) continue;
     if (c.y1 > footY + STEP_EPS && c.y1 - footY > c.stepUp + STEP_EPS) continue;

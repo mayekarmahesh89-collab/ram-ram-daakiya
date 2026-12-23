@@ -43,6 +43,11 @@ export interface PickupPoseFrame {
   /** World point to look at (grip midpoint), or null. */
   lookAt: Vec3 | null;
   heroYaw: number;
+  /** Drive61 wF crouch/jump/mantle: re-plant feet from the CURRENT
+   *  clip pose every frame instead of latching world plants, so a
+   *  crouch-walk / air tuck bends knees around moving gait feet.
+   *  Pickup keeps the latch (planted slide = 0 contract). */
+  followFeet?: boolean;
 }
 
 const BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head',
@@ -201,7 +206,7 @@ export class PickupHandIk {
 
     // Plant feet when the squat starts; they must not slide (T1 §8:
     // planted foot slide <= 2 cm — here exactly 0 by construction).
-    if (f.squat01 > 0.001 && !this.plantedL) {
+    if (f.squat01 > 0.001 && (!this.plantedL || f.followFeet)) {
       const lf = this.bone('LeftFoot'), rf = this.bone('RightFoot');
       if (lf && rf) {
         this.plantedL = lf.getWorldPosition(new THREE.Vector3());

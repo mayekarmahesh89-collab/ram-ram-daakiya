@@ -161,6 +161,24 @@ export function strollWait(dist: number, onFoot: boolean,
     : onFoot && dist < STROLL_PAUSE_ONFOOT;
 }
 
+// Drive70 lane03: per-person stroll profile. The only two ambient
+// strollers (Ramesh/Sunita) shared identical cruise .95 m/s, radius
+// 3 m and 4-10 s pause — same loop, different GLB. Ramesh the
+// senior daakiya covers ground briskly and pauses briefly; Sunita
+// ambles a smaller circuit near the school and lingers. Cruise
+// stays near authored Walk_Loop speed (0.93-0.98) so stride-match
+// slide stays in the Drive43 slow-stride band. Unknown names get
+// the old shared profile exactly.
+export interface StrollProfile { radius: number; cruise: number;
+  pauseMin: number; pauseSpan: number }
+export function strollProfile(name: string): StrollProfile {
+  if (name === 'Ramesh')
+    return { radius: 3.4, cruise: .98, pauseMin: 3, pauseSpan: 5 };
+  if (name === 'Sunita')
+    return { radius: 2.4, cruise: .78, pauseMin: 6, pauseSpan: 7 };
+  return { radius: 3, cruise: .95, pauseMin: 4, pauseSpan: 6 };
+}
+
 // Drive42 w10: additive arm-swing boost for plain Walk_Loop only
 // (never Walk_Carry_Loop: loaded hands stay on the load). FK of the
 // shipped GLBs: hand fore-aft sweep .28-.34 m peak-peak, anti-phase
@@ -181,9 +199,10 @@ export function strollWait(dist: number, onFoot: boolean,
 // here; assets.ts applies it through boneRot/undoOffsets so the
 // clock-spin invariant holds.
 export const ARM_SWING_PHASE_L = 0.55; // clip frac of hand_l z-max
-export function npcArmSwing(phase01: number, gaitRate: number):
-    { l: number; r: number } {
-  const amp = Math.max(0, Math.min(.115, .088 * gaitRate));
+export function npcArmSwing(phase01: number, gaitRate: number,
+    ampMul = 1): { l: number; r: number } {
+  const amp = Math.max(0, Math.min(.115, .088 * gaitRate)) *
+    Math.max(.7, Math.min(1.3, ampMul)); // Drive61 per-NPC variation
   const a = amp * Math.cos((phase01 - ARM_SWING_PHASE_L) * Math.PI * 2);
   return { l: a, r: -a };
 }
@@ -219,10 +238,12 @@ export const COUNTER_ROLL_PHASE = 0.50; // clip frac of pelvis-roll max
 export function npcGaitPace(rate: number): number {
   return Math.max(0, Math.min(1, (Math.abs(rate) - .15) / .40));
 }
-export function npcCounterPose(phase01: number, gaitRate: number):
-    { yaw1: number; yaw2: number; yaw3: number; yawNeck: number;
-      roll1: number; roll2: number; roll3: number; rollNeck: number } {
-  const pace = npcGaitPace(gaitRate);
+export function npcCounterPose(phase01: number, gaitRate: number,
+    ampMul = 1): { yaw1: number; yaw2: number; yaw3: number;
+      yawNeck: number; roll1: number; roll2: number; roll3: number;
+      rollNeck: number } {
+  const pace = npcGaitPace(gaitRate) *
+    Math.max(.7, Math.min(1.3, ampMul)); // Drive61 per-NPC variation
   const yaw = .04 * pace *
     Math.cos((phase01 - ARM_SWING_PHASE_L) * Math.PI * 2);
   const roll = -.03 * pace *
@@ -246,10 +267,31 @@ export function npcCounterPose(phase01: number, gaitRate: number):
 // centreline (the short way out of the footprint).
 export interface VehicleThreat { ahead: number; lateral: number;
   inPath: boolean; tArrive: number }
+// Drive63 lane16: approach corridor half-widths. Gaadi keeps the
+// Drive44 1.9 m. A ridden horse is narrower (animals SPEC capR
+// .40 + NPC r .35 = .75 m contact), so its corridor is 1.05 m:
+// a villager 1.2 m beside the horse's line is already clear and
+// must not scatter. Mounting never clears onFoot (v mirrors the
+// horse), so every NPC step-aside gate keyed on !onFoot was dead
+// while riding — at a 16.7 m/s gallop the first reaction was the
+// 1.1 m contact knock, and below 1.2 m/s stepPeople returns
+// early, so a walking horse passed through the villager.
+// approachCorridor is the single gate: null on foot (a walking
+// hero is not a threat), horse corridor while riding, gaadi
+// corridor while driving. Callers pass min(1.7, corridor) to
+// lowSpeedAvoid so its vehicle corridor is unchanged.
+export const VEHICLE_CORRIDOR = 1.9;
+export const HORSE_CORRIDOR = 1.05;
+export function approachCorridor(onFoot: boolean,
+    riding: boolean): number | null {
+  if (riding) return HORSE_CORRIDOR;
+  return onFoot ? null : VEHICLE_CORRIDOR;
+}
 /** ahead/lateral of NPC relative to vehicle travel direction
  *  (reverse gear flips travel, heading stays the body yaw). */
 export function vehicleThreat(nx: number, nz: number,
-    vx: number, vz: number, heading: number, speed: number): VehicleThreat {
+    vx: number, vz: number, heading: number, speed: number,
+    corridor = VEHICLE_CORRIDOR): VehicleThreat {
   const dir = speed < 0 ? -1 : 1;
   const fx = Math.sin(heading) * dir, fz = Math.cos(heading) * dir;
   const dx = nx - vx, dz = nz - vz;
@@ -257,17 +299,18 @@ export function vehicleThreat(nx: number, nz: number,
   const lateral = dx * fz - dz * fx; // + = travel-right of centreline
   const sp = Math.abs(speed);
   return { ahead, lateral,
-    inPath: ahead > -0.5 && Math.abs(lateral) < 1.9,
+    inPath: ahead > -0.5 && Math.abs(lateral) < corridor,
     tArrive: sp > .01 ? ahead / sp : Infinity };
 }
 /** Dodge trigger: in corridor, closing, and early enough to clear
  *  (~0.9 s of travel, min 6 m, cap 13 m so a highway-speed pass
  *  does not scatter the whole chaupal). */
 export function shouldDodge(nx: number, nz: number,
-    vx: number, vz: number, heading: number, speed: number): boolean {
+    vx: number, vz: number, heading: number, speed: number,
+    corridor = VEHICLE_CORRIDOR): boolean {
   const sp = Math.abs(speed);
   if (sp <= 3.5) return false;
-  const t = vehicleThreat(nx, nz, vx, vz, heading, speed);
+  const t = vehicleThreat(nx, nz, vx, vz, heading, speed, corridor);
   return t.inPath && t.ahead < Math.min(13, Math.max(6, sp * .9));
 }
 /** Lateral escape velocity at `cap`: perpendicular to travel, away
@@ -297,12 +340,182 @@ export function dodgeVelocity(nx: number, nz: number,
 export type HornReaction = 'dodge' | 'wave' | 'look';
 export function hornReaction(dist: number, npcSpeed: number,
     inPath: boolean, vehicleSpeed: number): HornReaction {
-  if (inPath && dist < 6.5 && Math.abs(vehicleSpeed) > 2) return 'dodge';
-  if (dist >= 3.5 && dist <= 14 && npcSpeed < .3) return 'wave';
+  // Drive68 lane13: dodge range was a fixed 6.5 m — at 60 km/h a
+  // villager in the path 10 m ahead (0.6 s to arrival) WAVED.
+  // Scale with speed like shouldDodge (~0.9 s of travel, floor
+  // the old 6.5 m crawl range, cap 14 m so a highway pass does
+  // not scatter the chaupal); in-path beyond dodge range is a
+  // look, never a wave at an oncoming gaadi.
+  const sp = Math.abs(isFinite(vehicleSpeed) ? vehicleSpeed : 0);
+  if (inPath && sp > 2
+      && dist <= Math.min(14, Math.max(6.5, sp * .9))) return 'dodge';
+  if (!inPath && dist >= 3.5 && dist <= 14 && npcSpeed < .3)
+    return 'wave';
   return 'look';
 }
 /** Seconds before the wave clip starts: sound travel + noticing. */
 export function waveDelay(dist: number, phase: number): number {
   const frac = ((phase * .618) % 1 + 1) % 1;
   return .12 + dist * .025 + frac * .45;
+}
+
+// ---- Drive61 wA: per-NPC variation, lean/bank, duck-walk fix ----
+// Same-GLB villagers (Sunita/Amro/Kamla/Rajbala = npc-woman,
+// Tau/Balwan/Driver = npc-farmer) were colour/silhouette/gait
+// clones: castColour is keyed by GLB only and every walker ran
+// the identical arm/counter law at the identical cadence.
+// npcVariant is deterministic per name (no RNG: reload-stable,
+// testable). Colour fields feed mergeSkinned's vertex bake
+// (saturated cloth only — skin/hair/light cloth untouched, so
+// faces and white pagdis keep their identity); bulkMul scales
+// the body-bulk gains; armMul/counterMul/leanMul scale the
+// procedural laws; cadenceMul is wired in main as
+// authored/cadenceMul, i.e. a deliberate stride-match trade:
+// clip ground speed = ground*cadenceMul, so |cadenceMul-1|
+// <= .018 bounds the added slide to <=1.8% at/above authored
+// (inside the old <2% gate) while a group desyncs over ~30
+// steps instead of marching as one loop. Unknown names hash
+// into the same bounded ranges; '' = identity (tests/hero).
+export interface NpcVariant {
+  hueShift: number;   // deg, saturated cloth only
+  valMul: number; satMul: number;
+  bulkMul: number; armMul: number; counterMul: number;
+  leanMul: number; cadenceMul: number;
+}
+const VARIANT_IDENTITY: NpcVariant = { hueShift: 0, valMul: 1,
+  satMul: 1, bulkMul: 1, armMul: 1, counterMul: 1, leanMul: 1,
+  cadenceMul: 1 };
+const VARIANTS: Record<string, Partial<NpcVariant>> = {
+  // npc-woman x4: teal/coral dyes rotate apart, builds differ
+  'Sunita':   {},
+  'Amro':     { hueShift: 14, valMul: .92, bulkMul: 1.35,
+                armMul: .85, counterMul: .9, leanMul: 1.15,
+                cadenceMul: .985 },
+  'Kamla':    { hueShift: -13, valMul: 1.06, satMul: 1.08,
+                bulkMul: .8, armMul: 1.15, leanMul: .9,
+                cadenceMul: 1.015 },
+  'Rajbala':  { hueShift: 24, valMul: .96, satMul: .9,
+                bulkMul: 1.15, armMul: .95, counterMul: 1.15,
+                cadenceMul: 1.008 },
+  // npc-farmer x3: saffron pagdi / olive kurta rotate apart
+  'Tau Ramphal': { hueShift: -6, valMul: .95, bulkMul: 1.2,
+                armMul: .9, leanMul: 1.1, cadenceMul: .99 },
+  'Balwan':   { hueShift: 12, valMul: 1.05, bulkMul: 1.45,
+                armMul: 1.12, counterMul: 1.1, cadenceMul: 1.012 },
+  'Driver':   { hueShift: -16, valMul: .9, satMul: .92,
+                bulkMul: .85, armMul: 1.05, leanMul: .95,
+                cadenceMul: 1.018 },
+  // single-GLB cast: mild individuality, identity stays close
+  'Ramesh':   { hueShift: 8, armMul: 1.1, cadenceMul: 1.01 },
+  'Seth Banwari': { hueShift: -8, valMul: 1.04, armMul: .88,
+                leanMul: 1.12, cadenceMul: .988 },
+  'Dadi Phoolwati': { hueShift: 10, valMul: .96, armMul: .85,
+                cadenceMul: .982 },
+};
+export function npcVariant(name: string): NpcVariant {
+  if (!name) return { ...VARIANT_IDENTITY };
+  const known = VARIANTS[name];
+  if (known) return { ...VARIANT_IDENTITY, ...known };
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++)
+    h = ((h ^ name.charCodeAt(i)) * 16777619) >>> 0;
+  const u = (shift: number) => ((h >> shift) & 255) / 255; // 0..1
+  return { hueShift: (u(0) - .5) * 28, valMul: .92 + u(8) * .14,
+    satMul: .92 + u(16) * .16, bulkMul: .85 + u(4) * .5,
+    armMul: .87 + u(12) * .26, counterMul: .9 + u(20) * .2,
+    leanMul: .9 + u(6) * .25, cadenceMul: .984 + u(14) * .032 };
+}
+
+/** Drive61 spine lean (rad, + = top forward; FK sign: spine_01
+ *  premultiply X+ moves Head +Z = facing, npc-woman/farmer).
+ *  main.ts already pitches the whole group min(.07, gsp*.03)
+ *  while walking, so this is only the missing spine component,
+ *  smaller than heroLean to avoid double-lean: stroll .88 ->
+ *  .015 spine + .026 group = 2.3deg total, dodge 1.7 -> .023 +
+ *  .051 = 4.2deg. Loaded carriers lean less through the spine
+ *  (bundle on head/shoulder, group pitch already carries it).
+ *  Pace-gated like the counter pose; caller ramps by (1-idleW). */
+export function npcLean(speed: number, gaitRate: number,
+    carry: boolean, leanMul = 1): number {
+  const base = Math.min(.024, .006 + .010 * Math.max(0, speed));
+  return base * (carry ? .55 : 1) * npcGaitPace(gaitRate) *
+    Math.max(.7, Math.min(1.3, leanMul));
+}
+
+/** Drive61 turn bank (rad, spine Z; FK sign: spine_01 Z+ moves
+ *  Head -X = character's right, and group yawRate>0 is a right
+ *  turn, so +yawRate banks right = into the turn). NPCs turned
+ *  upright through corner-rounded steering. Lateral-accel
+ *  scaled like hero bankFor but capped .06 (stroll pace, no
+ *  sprint): stroll corner 1 rad/s -> .018, dodge turn capped
+ *  .06 = 3.4deg. Caller smooths yawRate (tau ~.18s) so the
+ *  dt*16 facing lerp cannot snap the spine, and ramps (1-idleW). */
+export function npcBank(yawRate: number, speed: number,
+    carry: boolean): number {
+  const eff = Math.min(Math.abs(speed), NPC_DODGE_SPEED);
+  const bank = Math.max(-.06, Math.min(.06, yawRate * eff * .02));
+  return bank * (carry ? .6 : 1);
+}
+
+// Drive61 duck-walk fix, ported from Drive58 hero laws with
+// NPC-rig bands measured by FK probe of the shipped GLBs
+// (personMesh, Walk_Loop rate .95, woman+farmer): swing toe
+// pitch mean -74/-73deg (ball vector (0,-.132,-.028): toe
+// pointed down AND back, same ballet point as the hero's
+// -77deg), stance ankle X +-108/+-117mm (216-234mm step
+// width — human + kurta allowance, NO stance narrowing: the
+// hero's 383mm waddle is not present here), swing toe X mean
+// ~0 (no yaw splay to fix, hip-yaw skipped). Ankle height:
+// stance mostly <.12m, toe-off .12-.16 (pitch -51..-65),
+// full swing >.16 (pitch -65..-83, max ankle .29-.31).
+// Walk_Carry_Loop is the same legs lower: ankle max .20,
+// swing pitch -74 at ankle .16-.20. Signs FK-verified on
+// npc-woman Idle (premultiply): foot X- = dorsiflex (toe up),
+// thigh X- = hip flexion (knee forward), calf X+ = knee
+// flexion — same signs as the hero laws.
+const smooth01 = (x: number, a: number, b: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** Swing gate from ankle height (m): none in stance/push-off
+ *  (<.13), full in swing (>.19; carry swing peaks ~.20, so
+ *  loaded legs still get most of the correction). */
+export function npcSwingGate(ankleH: number): number {
+  return smooth01(ankleH, .13, .19);
+}
+/** Swing-foot dorsiflexion (rad, foot X offset). toePitch is
+ *  SIGNED atan2(ballY-ankleY, ballZ-ankleZ) in group space
+ *  (forward +Z): baked swing toe sits down-and-BACK at signed
+ *  ~-102deg, past vertical, so the hero's hypot-pitch law
+ *  would rotate it through straight-down and read worse
+ *  (FK-verified: foot X- .45 took hypot pitch -67 -> -85
+ *  while signed pitch improved -102 -> -76). RotX(theta)
+ *  shifts signed pitch by -theta, so theta = pitch - target
+ *  (-37deg human swing pitch, hero walk target), capped
+ *  -1.0 rad: the ballet point needs ~65deg of correction to
+ *  bring the toe forward/level, more than the hero's .62 cap
+ *  (his toe was down-forward already). Swing-gated: stance
+ *  sole and toe-off push-off untouched, ankle XZ does not
+ *  move, so stride-match/slide are unchanged. */
+export function npcFootDorsiflex(toePitch: number, ankleH: number,
+    gaitRate: number): number {
+  const theta = Math.max(-1.0, Math.min(0, toePitch + .65));
+  return theta * npcSwingGate(ankleH) * npcGaitPace(gaitRate);
+}
+/** Knee drive (thigh X- hip flexion + calf X+ knee flexion)
+ *  for the swing leg, smaller than the hero walk law
+ *  (-.08/+.14): NPC stroll under a kurta/salwar. Thigh drive
+ *  gates on the ankle travelling from behind the pelvis
+ *  (zrel -.41..+.26 measured) to just ahead, fading before
+ *  foot strike so the plant point stays the clip's own;
+ *  shin flex gates on the ankle still trailing, lifting the
+ *  foot through early swing. Forward only (rate>0). */
+export function npcKneeDrive(ankleH: number, ankleZrel: number,
+    gaitRate: number): { thigh: number; shin: number } {
+  const pace = gaitRate < 0 ? 0 : npcGaitPace(gaitRate);
+  const air = smooth01(ankleH, .14, .20);
+  const drive = air * smooth01(ankleZrel, -.45, -.12) *
+    (1 - smooth01(ankleZrel, .12, .28));
+  const trail = air * (1 - smooth01(ankleZrel, -.05, .15));
+  return { thigh: -.05 * drive * pace, shin: .10 * trail * pace };
 }

@@ -664,9 +664,21 @@ export class StanceStallWatch {
 
 // Spine/hip participation by grip height above ground (T1 §2).
 export function spinePitchDeg(gripHeightM: number): number {
-  if (gripHeightM >= 0.85) return 8;    // waist height: slight pitch
-  if (gripHeightM >= 0.45) return 32;   // knee height: hip hinge
-  return 58;                            // ground: squat/hinge (T1 45-60; 58 measured necessary)
+  // Drive67 lane02: smoothstep-blend the band edges. The old
+  // step law jumped 24deg at grip .85 (32 -> 8) and 26deg at
+  // .45 (58 -> 32): two parcels 2mm apart in rest height got
+  // visibly different bends, and put-down onto a crate near a
+  // threshold snapped the trunk. Anchors kept (<=.38: 58
+  // ground squat/hinge, T1 45-60 measured necessary; .52-.78:
+  // 32 knee-height hinge; >=.92: 8 waist pitch); blends are
+  // +-0.07m around the old thresholds, monotone, C1 at joins.
+  const blend = (x: number, a: number, b: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  if (gripHeightM < 0.52)
+    return 58 - 26 * blend(gripHeightM, 0.38, 0.52);
+  return 32 - 24 * blend(gripHeightM, 0.78, 0.92);
 }
 
 // ---------- two-bone IK ----------

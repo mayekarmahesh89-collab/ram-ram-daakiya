@@ -179,8 +179,17 @@ chk('putdown slope/occupied/reach',
 {
   const s = stancePoint([0, 0, 2], [0, 0, 0], 'C');
   chk('stance 0.52m from object', near(Math.hypot(s.pos[0], s.pos[2]), 0.52, 1e-9));
-  chk('spine pitch bands', spinePitchDeg(0.9) === 8
-    && spinePitchDeg(0.5) === 32 && spinePitchDeg(0.1) === 58);
+  // Drive67 lane02: band edges smoothstep-blended (was 24-26deg
+  // jumps at grip .85/.45); anchors + monotonicity + continuity.
+  chk('spine pitch bands smoothed (Drive67)',
+    spinePitchDeg(0.1) === 58 && spinePitchDeg(0.65) === 32
+    && spinePitchDeg(1.0) === 8
+    && spinePitchDeg(0.45) > 32 && spinePitchDeg(0.45) < 58
+    && spinePitchDeg(0.85) > 8 && spinePitchDeg(0.85) < 32
+    && [0.2, 0.4, 0.44, 0.46, 0.6, 0.84, 0.86, 1.0].every((h, i, a) =>
+      i === 0 || spinePitchDeg(h) <= spinePitchDeg(a[i - 1]) + 1e-9)
+    && Math.abs(spinePitchDeg(0.851) - spinePitchDeg(0.849)) < 0.6
+    && Math.abs(spinePitchDeg(0.451) - spinePitchDeg(0.449)) < 0.6);
 }
 
 // --- easing / preshape ---

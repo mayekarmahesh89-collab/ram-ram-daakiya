@@ -8,7 +8,10 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
   strollWait, npcArmSwing, ARM_SWING_PHASE_L,
   npcCounterPose, npcGaitPace, COUNTER_ROLL_PHASE,
   vehicleThreat, shouldDodge, dodgeVelocity,
-  hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR } from './npcGait.ts';
+  hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR,
+  npcVariant, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
+  npcKneeDrive, approachCorridor, HORSE_CORRIDOR, strollProfile,
+  VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP } from './npcGait.ts';
 import { dadiPose, CHARPAI_SURFACE } from './seats.ts'; // B45 registry
 
 let fail = 0;
@@ -281,5 +284,172 @@ chk('w10 parcel target still waits <7m (no delivery chase)',
       `loaded ${spm(rLoad, 2).toFixed(0)}spm empty ${spm(rEmpty, WALK_LOOP_DUR).toFixed(0)}spm arm=${npcArmSwing(ARM_SWING_PHASE_L, rEmpty).l.toFixed(3)}rad`);
   }
 }
+
+// Drive61 wA: per-NPC variation. Same-GLB villagers must differ
+// (colour hue/value, bulk, arm, cadence), every field bounded,
+// cadence slide trade <=1.8% at/above authored, identity for
+// ''/Sunita, deterministic hash fallback for unknown names.
+{
+  const women = ['Sunita', 'Amro', 'Kamla', 'Rajbala'].map(npcVariant);
+  const farmers = ['Tau Ramphal', 'Balwan', 'Driver'].map(npcVariant);
+  const distinct = (vs: any[], k: string) =>
+    new Set(vs.map(v => v[k].toFixed(3))).size;
+  chk('wA same-GLB women differ in hue/bulk/arm/cadence',
+    distinct(women, 'hueShift') === 4 && distinct(women, 'bulkMul') === 4 &&
+    distinct(women, 'armMul') >= 3 && distinct(women, 'cadenceMul') === 4,
+    women.map(v => v.hueShift).join('/'));
+  chk('wA same-GLB farmers differ in hue/bulk/cadence',
+    distinct(farmers, 'hueShift') === 3 &&
+    distinct(farmers, 'bulkMul') === 3 &&
+    distinct(farmers, 'cadenceMul') === 3,
+    farmers.map(v => v.hueShift).join('/'));
+  let worstSlide = 0, bounded = true;
+  for (const name of ['Sunita', 'Amro', 'Kamla', 'Rajbala', 'Tau Ramphal',
+      'Balwan', 'Driver', 'Ramesh', 'Seth Banwari', 'Dadi Phoolwati',
+      'Stranger X', '']) {
+    const v = npcVariant(name);
+    bounded &&= Math.abs(v.hueShift) <= 24 && v.valMul >= .9 &&
+      v.valMul <= 1.08 && v.bulkMul >= .8 && v.bulkMul <= 1.45 &&
+      v.armMul >= .85 && v.armMul <= 1.15 &&
+      Math.abs(v.cadenceMul - 1) <= .0181;
+    // main wiring: rate = npcWalkRate(sp, authored/cadenceMul);
+    // clip ground = rate*authored, slide at/above authored:
+    for (let sp = .93; sp <= NPC_DODGE_SPEED; sp += .05) {
+      const clip = npcWalkRate(sp, .93 / v.cadenceMul) * .93;
+      worstSlide = Math.max(worstSlide, Math.abs(clip - sp) / sp);
+    }
+  }
+  chk('wA variants bounded, cadence slide <=1.8% authored..dodge',
+    bounded && worstSlide <= .0185,
+    `worstSlide=${(worstSlide * 100).toFixed(2)}%`);
+  chk('wA variant identity + deterministic hash fallback',
+    npcVariant('').hueShift === 0 && npcVariant('Sunita').cadenceMul === 1 &&
+    npcVariant('Stranger X').hueShift === npcVariant('Stranger X').hueShift &&
+    npcVariant('Stranger X').hueShift !== npcVariant('Stranger Y').hueShift);
+  chk('wA arm/counter ampMul scales, default unchanged',
+    Math.abs(npcArmSwing(ARM_SWING_PHASE_L, .9, 1.15).l /
+      npcArmSwing(ARM_SWING_PHASE_L, .9).l - 1.15) < 1e-9 &&
+    npcCounterPose(.55, .9, .85).yaw3 <
+      npcCounterPose(.55, .9).yaw3);
+}
+// Drive61 wA lean/bank laws: spine lean small on top of main's
+// group pitch, carry reduced, pace-gated; bank into the turn
+// (yawRate>0 right turn -> spine Z+ lean right, FK in npcGait),
+// capped .06, zero straight/at rest.
+{
+  chk('wA lean stroll/dodge/carry/rest',
+    Math.abs(npcLean(.88, .95, false) - .0148) < 1e-9 &&
+    npcLean(1.7, 1.83, false) === .023 &&
+    npcLean(1.05, 1.67, true) < npcLean(1.05, 1.67, false) * .6 &&
+    npcLean(.88, 0, false) === 0 && npcLean(0, .95, false) > 0,
+    `stroll=${npcLean(.88, .95, false).toFixed(4)} dodge=${npcLean(1.7, 1.83, false).toFixed(4)}`);
+  chk('wA bank into turn, capped, carry reduced',
+    npcBank(1, .88, false) > .017 && npcBank(1, .88, false) < .018 &&
+    npcBank(-1, .88, false) === -npcBank(1, .88, false) &&
+    npcBank(4, 1.7, false) === .06 && npcBank(0, .88, false) === 0 &&
+    npcBank(1, 0, false) === 0 &&
+    Math.abs(npcBank(1, .88, true) - npcBank(1, .88, false) * .6) < 1e-12,
+    `corner=${npcBank(1, .88, false).toFixed(4)}rad`);
+}
+// Drive61 wA duck-fix laws (FK numbers in npcGait.ts): signed
+// toe pitch past vertical (-102deg baked) rotates toward -37
+// target, cap -1.0, swing gate none in stance/push-off, knee
+// drive forward-only and strike-faded.
+{
+  chk('wA swing gate stance/swing bands',
+    npcSwingGate(.08) === 0 && npcSwingGate(.13) === 0 &&
+    npcSwingGate(.19) === 1 && npcSwingGate(.28) === 1 &&
+    npcSwingGate(.16) > .4 && npcSwingGate(.16) < .6);
+  const baked = -102 * Math.PI / 180;
+  chk('wA dorsiflex signed-pitch correction, capped, gated',
+    Math.abs(npcFootDorsiflex(baked, .26, .95) + 1.0) < 1e-9 &&
+    Math.abs(npcFootDorsiflex(-50 * Math.PI / 180, .26, .95) -
+      (-50 * Math.PI / 180 + .65)) < 1e-9 &&
+    npcFootDorsiflex(-30 * Math.PI / 180, .26, .95) === 0 &&
+    npcFootDorsiflex(baked, .08, .95) === 0 &&
+    npcFootDorsiflex(baked, .26, 0) === 0,
+    `baked->theta=${npcFootDorsiflex(baked, .26, .95).toFixed(2)}rad`);
+  const kd = npcKneeDrive(.26, -.1, .95);
+  chk('wA knee drive swing-only, strike-faded, forward-only',
+    kd.thigh < -.04 && kd.shin > .09 &&
+    npcKneeDrive(.08, -.3, .95).thigh === 0 &&
+    Math.abs(npcKneeDrive(.26, .3, .95).thigh) < .005 &&
+    npcKneeDrive(.26, -.1, -.95).thigh === 0 &&
+    npcKneeDrive(.26, .1, .95).shin < kd.shin,
+    `thigh=${kd.thigh.toFixed(3)} shin=${kd.shin.toFixed(3)}`);
+}
+
+// Drive63 lane16: ridden-horse step-aside. Mounting keeps
+// onFoot=true, so !onFoot gates were dead while riding: lateral
+// displacement 0.00 m at every horse speed, first reaction the
+// 1.1 m contact knock (pass-through below 1.2 m/s). Gate is now
+// approachCorridor; horse corridor narrower than gaadi so a
+// clear bystander does not scatter.
+{
+  chk('lane16 corridor gate foot/riding/gaadi',
+    approachCorridor(true, false) === null &&
+    approachCorridor(true, true) === HORSE_CORRIDOR &&
+    approachCorridor(false, false) === VEHICLE_CORRIDOR &&
+    HORSE_CORRIDOR > .75 && HORSE_CORRIDOR < VEHICLE_CORRIDOR,
+    `horse=${HORSE_CORRIDOR} gaadi=${VEHICLE_CORRIDOR}`);
+  chk('lane16 gallop: in-path dodges, clear bystander stands',
+    shouldDodge(0, 10, 0, 0, 0, 16.7, HORSE_CORRIDOR) &&
+    shouldDodge(1.0, 10, 0, 0, 0, 16.7, HORSE_CORRIDOR) &&
+    !shouldDodge(1.2, 10, 0, 0, 0, 16.7, HORSE_CORRIDOR) &&
+    shouldDodge(1.2, 10, 0, 0, 0, 16.7)); // gaadi corridor unchanged
+  // Sim mirroring main idle wiring at gallop: velocity set at
+  // trigger, sustained .8 s via approachVelocity, then idle damp.
+  // Contact = horse capR .40 + NPC r .35 = .75 m lateral.
+  let x = 0, z = 0, vx = 0, vz = 0, hz = -30, t = 0, trig = -1;
+  for (let i = 0; i < 60 * 10 && hz < z; i++) {
+    if (t <= 0 && shouldDodge(x, z, 0, hz, 0, 16.7, HORSE_CORRIDOR)) {
+      const dv = dodgeVelocity(x, z, 0, hz, 0, 16.7, NPC_DODGE_SPEED, 1);
+      vx = dv.vx; vz = dv.vz; t = .8; if (trig < 0) trig = z - hz;
+    }
+    if (t > 0) { t -= DT; } else { vx *= Math.pow(.25, DT); vz *= Math.pow(.25, DT); }
+    x += vx * DT; z += vz * DT; hz += 16.7 * DT;
+  }
+  chk('lane16 idle villager clears galloping horse', Math.abs(x) > .75,
+    `trigger=${trig.toFixed(2)}m lateral@arrival=${Math.abs(x).toFixed(2)}m (was 0.00)`);
+  // Carrier: accel-capped from route velocity (main carrier loop),
+  // sidestep want recomputed while threatened, cap NPC_DODGE_SPEED.
+  let cx = 0, cz = 0, cvx = 0, cvz = 1.05, chz = -30;
+  for (let i = 0; i < 60 * 10 && chz < cz; i++) {
+    let wx = 0, wz = 1.05;
+    if (shouldDodge(cx, cz, 0, chz, 0, 16.7, HORSE_CORRIDOR)) {
+      const dv = dodgeVelocity(cx, cz, 0, chz, 0, 16.7, 1.6, 1);
+      wx += dv.vx; wz += dv.vz;
+    }
+    ({ vx: cvx, vz: cvz } = approachVelocity(cvx, cvz, wx, wz,
+      NPC_ACCEL_SIDESTEP, DT));
+    ({ vx: cvx, vz: cvz } = capVelocity(cvx, cvz, NPC_DODGE_SPEED));
+    cx += cvx * DT; cz += cvz * DT; chz += 16.7 * DT;
+  }
+  chk('lane16 loaded carrier clears galloping horse', Math.abs(cx) > .75,
+    `lateral@arrival=${Math.abs(cx).toFixed(2)}m (was 0.00)`);
+}
+// Drive68 lane13 horn TTC: 60 km/h in-path 10 m waved before.
+chk('lane13 horn: fast in-path dodges, never waves at oncoming',
+  hornReaction(10, 0, true, 60 / 3.6) === 'dodge'
+  && hornReaction(14, 0, true, 100 / 3.6) === 'dodge'
+  && hornReaction(18, 0, true, 60 / 3.6) === 'look'
+  && hornReaction(10, 0, true, 10 / 3.6) === 'look'
+  && hornReaction(6, 0, true, 10 / 3.6) === 'dodge'
+  && hornReaction(8, 0, false, 5) === 'wave');
+
+// Drive70 lane03: strollers are individuals, not one shared loop.
+{
+  const r = strollProfile('Ramesh'), s = strollProfile('Sunita'),
+    d = strollProfile('Nobody');
+  chk('Drive70 stroll profiles differ per person',
+    r.cruise > s.cruise + .15 && r.radius > s.radius
+      && s.pauseMin > r.pauseMin
+      && d.cruise === .95 && d.radius === 3 && d.pauseMin === 4,
+    `Ramesh ${r.cruise}/${r.radius}m Sunita ${s.cruise}/${s.radius}m`);
+  chk('Drive70 stroll cruise inside stride-match band',
+    r.cruise <= 1.0 && s.cruise >= .7,
+    `authored Walk_Loop ~0.93-0.98`);
+}
+
 console.log(fail ? `B6 TRACE FAIL ${fail}` : 'B6 TRACE PASS');
 process.exit(fail ? 1 : 0);

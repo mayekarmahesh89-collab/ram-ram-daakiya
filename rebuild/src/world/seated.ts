@@ -101,8 +101,13 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
   // centroid (z-.27, y.87) + lean 1.00 keeps palm reach (w08/w44
   // lock gains unchanged); ensureContactProps adds the visible
   // saddle whose top == seat.y under the butt.
-  cycle: { seat: [0, .87, -.27], lean: .55, gripL: [.19, 1.07, .18],
-    gripR: [-.19, 1.07, .18], footL: [.16, .29, -.235], footR: [-.16, .29, -.235],
+  // Drive66 lane10: grips +-.19->+-.175 (leather grip prop is
+  // centred on the socket, cycleSweptBar, so palm stays on the
+  // grip by construction). Dense-sweep arm margin to the .533 IK
+  // clamp was 1.4cm, elbow 145deg at lock; now 2.1cm / 141deg,
+  // upright lean .55 untouched.
+  cycle: { seat: [0, .87, -.27], lean: .55, gripL: [.175, 1.07, .18],
+    gripR: [-.175, 1.07, .18], footL: [.16, .29, -.235], footR: [-.16, .29, -.235],
     entryDur: .85, steerRatio: 1, pivot: [0, .823, .47], pivotAxis: [0, 1, 0],
     crank: [0, .269, -.235] },
   // B2 measured: saddle top .872-.890 z-.60..-.10, floorboard top
@@ -111,8 +116,14 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
   // only x[-.30,-.15) y>1.128); geometry_fix.py mirrors the left
   // grip cluster. Socket symmetric on measured left tube.
   // FK straight .431, lock far .492, leg .540.
-  scooter: { seat: [0, .87, -.08], lean: .38, gripL: [.31, 1.03, .30],
-    gripR: [-.31, 1.03, .30], footL: [.17, .32, .02], footR: [-.17, .32, .02],
+  // Drive66 lane10: worst hand margin in the fleet — dense arm
+  // demand .528 vs .533 clamp (0.5cm, elbow 152deg at lock, model
+  // error alone could engage the clamp and pull the palm off the
+  // grip). Hands 3cm inboard on the bar tube (GLB bar/controls
+  // verts continuous x0..452 at grip y/z, lane10 raycast) +
+  // leanGain .30->.34: demand .497, margin 3.6cm, elbow 132deg.
+  scooter: { seat: [0, .87, -.08], lean: .38, gripL: [.28, 1.03, .30],
+    gripR: [-.28, 1.03, .30], footL: [.17, .32, .02], footR: [-.17, .32, .02],
     entryDur: .85, steerRatio: 1, pivot: [0, .904, .409], pivotAxis: [0, 1, 0] },
   // B2 measured: merged wheel centre (0,1.70,.10) surface-dist 1mm,
   // rim radial mean .192; cushion surface 1.350 at z-.41, footboard
@@ -137,10 +148,17 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
   // FK straight .304, lock far .401 (ratio 1.6 kept), leg .434.
   // w03: cushion plateau top .776; seat was .66 = cushion bottom,
   // butt buried 116mm. Seat .76 = 16mm cushion compression.
-  auto: { seat: [0, .76, .28], lean: .25, gripL: [.245, 1.01, .63],
+  // Drive66 lane10: seat .76->.766, butt gap -16mm->-10mm vs the
+  // .776 cushion plateau. Capped there: pagdi top modelled
+  // seat+.92=1.69 vs canopy inner 1.734 (raycast x0,z.28) — a
+  // full raise to the plateau would leave <4cm head clearance.
+  auto: { seat: [0, .766, .28], lean: .25, gripL: [.245, 1.01, .63],
     gripR: [-.245, 1.01, .63], footL: [.16, .285, .52], footR: [-.16, .285, .52],
     entryDur: 1.05, steerRatio: 1.6, pivot: [0, .27, 1.04],
-    pivotAxis: [0, .945, -.326] },
+    // Drive68 lane11: exact GLB column axis (steering node rotX
+    // 19.21deg -> game [0,cos,-sin]); the rounded [.945,-.326]
+    // left palms 3.0mm off the bar tube at full lock.
+    pivotAxis: [0, .9443, -.3290] },
   // B2 measured: NO interior geometry (hollow shell; seat point
   // 221mm from nearest surface, glass y1.117-1.619 z-.903..1.101,
   // shell floor plane y.457). Interior tub is code-built contact
@@ -148,8 +166,15 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
   // top .46, pedals at z.50. Seat .68->.64: pagdi top ~1.56 vs
   // roof 1.619 = ~59mm clearance (L5 proposed >=50; was ~20).
   // Sole .38 was 77mm BELOW the shell floor plane; now .46 on pan.
-  pickup: { seat: [-.38, .64, .15], lean: .10, gripL: [-.19, .94, .52],
-    gripR: [-.57, .94, .52], footL: [-.24, .46, .46], footR: [-.52, .46, .46],
+  // Drive66 lane10: worst hip/knee in the fleet — feet z.46 was
+  // 31cm ahead of the seat, hip->ankle .281, knee interior 42deg
+  // (folded double, knees 21cm above hips). Feet to z.58 (tub
+  // pan/pedals/dash all derive from footZ in interiorTub, so
+  // sole contact holds by construction; dash front z~1.03 inside
+  // the 1.101 glass line) + lean .10->.14: leg .387, knee 60deg,
+  // arm margin 2.4->3.4cm, elbow at lock 139->133deg.
+  pickup: { seat: [-.38, .64, .15], lean: .14, gripL: [-.19, .94, .52],
+    gripR: [-.57, .94, .52], footL: [-.24, .46, .58], footR: [-.52, .46, .58],
     entryDur: 1.25, steerRatio: 2.0, pivot: [-.38, .94, .52],
     pivotAxis: [0, .94, -.34], wheelR: .19, wheel: true },
   // B2 measured: hollow cab, seat 374mm from shell, no floor under
@@ -162,7 +187,119 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
     gripR: [-.66, 1.32, 1.82], footL: [-.28, .62, 1.90], footR: [-.62, .62, 1.90],
     entryDur: 1.25, steerRatio: 1.9, pivot: [-.45, 1.32, 1.82],
     pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true },
+  // Drive59 Digiboy measured (parts GLB AABBs, mirrored to RHD game
+  // coords; see integration REPORT): sedan cushion top .615 centre
+  // (-.39,.04), wheel centre (-.43,1.06,.33) rim R .174, floor top
+  // .418. GLB wheel extracted to steer_pivot_glb in preprocess, so
+  // wheel:true WITHOUT wheelR (no code torus doubling the real rim).
+  // Drive66 lane10: seat x -.39->-.43, centred on the measured
+  // wheel centre (-.43,1.06,.33) — the only vehicle whose grip
+  // centre sat off the seat centre (4.0cm, hands asymmetric vs
+  // shoulders). Cushion top .615 is flat x-.55..-.25 (lane10
+  // triangle raycast), so the butt stays on the cushion; arm
+  // demand .440->.425. Seat y NOT raised toward the .615 top.
+  // Drive68 lane11 crown fix (was the sedan residual): hero
+  // 1.72m, crown = pelvis+.833 spine/neck/head chain; seat
+  // .60/lean .12 put the pagdi top at 1.516, ABOVE the roof
+  // outer skin (1.507 at z0, 1.496 at head z.16; inner 1.493/
+  // 1.482, lane11 triangle raycast x=-.43) — pagdi poked out
+  // of the roof. Seat .585 (30mm cushion compression, the
+  // fleet max, gated in driverSurfaceErrors), 6cm back on the
+  // cushion (z-.04, top still .615 there) + lean .18 (tall
+  // driver ducking in a small hatch; lean alone folded the
+  // elbows/hip past their gates) puts crown 1.500 at head
+  // z.07, under the 1.505 outer skin there: pagdi grazes the
+  // liner, never exits. Shoulder->grip .346, hip 46deg.
+  sedan: { seat: [-.43, .585, -.04], lean: .18, gripL: [-.256, 1.06, .33],
+    gripR: [-.604, 1.06, .33], footL: [-.25, .42, .48], footR: [-.53, .42, .48],
+    entryDur: 1.15, steerRatio: 2.0, pivot: [-.43, 1.06, .33],
+    // Drive59 w07: REAL rim axis measured in preprocess (GLB local
+    // +Z [0,-.214,.977] -> game (-x,y,-z)), not the fleet's copied
+    // [0,.94,-.34] near-horizontal axis — hands must rotate in the
+    // actual rim plane or they leave the GLB wheel at lock.
+    pivotAxis: [0, -.214, -.977], wheelR: .174, wheel: true },
+  // Mini-lorry: cushion top .717 centre (-.33,.925), wheel
+  // (-.33,1.08,1.32) R .163, pedals x -.20/-.35/-.50 y .51 z 1.58.
+  // Drive64 lane10: sole socket was z1.52 (38mm float over the
+  // .472 floor, raycast) — the pedal ridge it claimed (top .519)
+  // is at z1.54..1.62. Feet onto the pedals, as the comment above
+  // always said; leg demand .543->~.61, still well inside clamp.
+  // Drive66 lane10: seat y .70->.712 (worst butt bury in fleet,
+  // -17mm vs .717 cushion -> -5mm; roof inner 1.831 raycast, so
+  // head clearance ~20cm, no cap) + lean .14->.18 so the raised
+  // shoulder does not spend the arm margin: margin 3.2->3.6cm.
+  lorry: { seat: [-.33, .712, .93], lean: .18, gripL: [-.167, 1.08, 1.32],
+    gripR: [-.493, 1.08, 1.32], footL: [-.20, .519, 1.58], footR: [-.50, .519, 1.58],
+    entryDur: 1.20, steerRatio: 1.9, pivot: [-.33, 1.08, 1.32],
+    pivotAxis: [0, -.203, -.979], wheelR: .163, wheel: true }, // measured rim axis, as sedan
+  // Bike: seat top .826 (z -.885..-.17), grips (+-.302,1.01,.24),
+  // steering head (0,.88,.36), rider pegs top .286 (+-.16,-.10).
+  // Drive63 lane15: seat z-.35/lean .48 modelled shoulder->wrist
+  // .551 straight / .563 full lock (driverReach below) — past the
+  // .544 arm and the .533 IK clamp, so both wrists stopped short
+  // of the grips. Seat 5cm fwd on the measured seat (z-.30, still
+  // 13cm behind the seat nose) + lean .52: .498/.512, elbow bend
+  // kept. Grips stay on the measured bar; the rider comes to them.
+  // Drive64 lane10: seat top .826 is the REAR pad (z-.8..-.7);
+  // the surface slopes to .785 at the z-.30 socket (triangle
+  // raycast), so y .81 floated the butt 25mm centre / 32mm at
+  // the cheeks. Socket y = measured surface at its own z.
+  // Drive66 lane10: grips +-.30->+-.28, still on the GLB grip
+  // cluster (verts x.218-.363 at grip y/z, lane10 raycast):
+  // arm margin 2.9->4.4cm, elbow at lock 136->128deg.
+  bike: { seat: [0, .785, -.30], lean: .52, gripL: [.28, 1.01, .24],
+    gripR: [-.28, 1.01, .24], footL: [.16, .29, -.10], footR: [-.16, .29, -.10],
+    entryDur: .90, steerRatio: 1, pivot: [0, .88, .36],
+    pivotAxis: [0, .91, -.41] },
 };
+
+// ── Drive58 lane6: bike (motorcycle) + sedan seated sockets ─────
+// Ratin 2026-12-22: sedans/trucks/good bikes with correct sitting
+// position, hands on handle/steering. Neither vehicle exists in
+// VehicleId/SPECS yet and no GLB is picked/downloaded (w13 picture-
+// first candidates pending his pick), so these sockets are
+// [proposed] from real-class dimensions, NOT measured GLB surfaces:
+// they must pass the B2-style triangle measurement + FK reach probe
+// + SEATED_MATRIX screenshot gate against the chosen GLB before
+// contact is claimed, exactly like PASSENGER_SEATS. Authored with
+// reach margin on purpose (lane6 proof.py shoulder model: bike arm
+// demand .452 straight / .425 far-at-lock, sedan .444/.475, clamp
+// .533; leg .423/.410, clamp .760) so GLB measurement has ~6-10cm
+// of socket adjustment room before the IK clamp engages — unlike
+// cycle, which sits at the clamp edge. SeatedVehicleId keeps the
+// sim union untouched: adding 'bike'|'sedan' to VehicleId ripples
+// through SPECS/KERB/PARAMS/DRIFT/PEDAL/OFFROAD/passenger tables
+// and is the integrator's vehicle-adding change, not this lane's.
+export type SeatedVehicleId = VehicleId; // Drive59: sim union now covers sedan/lorry/bike (w07 measured SEAT)
+export const SEAT_EXTRA: Record<'bike' | 'sedan', SeatSocket> = {
+  // Indian commuter motorcycle (Splendor-class): seat top .78
+  // (real seat height ~.785), upright lean .30, grips +-.29 wide
+  // (bar ~.65 tip-to-tip, hands inboard), 1.03 high, .46 ahead of
+  // the seat; steering head raked 27deg (pivotAxis up-back, unlike
+  // scooter's vertical axis — grips swing on the rake, far grip
+  // drops/rises like a real bar). Pegs +-.20/.34 under the knees,
+  // footTilt .30 (ball of foot on peg). steerRatio 1: bar angle =
+  // road-wheel angle. Tank knee contact is GLB geometry, unproven.
+  bike: { seat: [0, .78, -.18], lean: .30, gripL: [.29, 1.03, .28],
+    gripR: [-.29, 1.03, .28], footL: [.20, .34, -.02],
+    footR: [-.20, .34, -.02], entryDur: .95, steerRatio: 1,
+    pivot: [0, .92, .42], pivotAxis: [0, .891, -.454] },
+  // Ambassador/generic Indian sedan, RHD driver -X (pickup/truck
+  // convention): low seat .54 (pagdi top ~1.46 vs ~1.52 roof,
+  // >=50mm clearance law), lean .12, big thin wheel R .20 at 9/3,
+  // pivot .36 ahead of seat (ratio 2.1: first cut 2.4 put the far
+  // wrist past the IK clamp at lock in the lane6 proof; 2.1 +
+  // yawGain .60 keeps demand .475). Floor pan .26 / pedals under
+  // toes via interiorTub sedan branch; code wheel via wheelR.
+  sedan: { seat: [-.38, .54, 0], lean: .12, gripL: [-.18, .82, .36],
+    gripR: [-.58, .82, .36], footL: [-.24, .26, .40],
+    footR: [-.52, .26, .40], entryDur: 1.15, steerRatio: 2.1,
+    pivot: [-.38, .82, .36], pivotAxis: [0, .94, -.34],
+    wheelR: .20, wheel: true },
+};
+export function seatSocket(id: SeatedVehicleId): SeatSocket {
+  return SEAT[id]; // w07 measured GLB sockets win over lane6 SEAT_EXTRA proposals
+}
 
 const _v = new THREE.Vector3(), _p = new THREE.Vector3(),
   _a = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -213,13 +350,87 @@ export const PALM = .03;
 // the driver (reach shrinks). Screenshot gate still decides the
 // skinned hand; this only centres the modelled palm on the tube.
 const PALM_OFF: Record<VehicleId, number> = {
-  cycle: .0375, scooter: .0355, auto: .0355,   // bar tubes
-  tractor: .030, pickup: .0267, truck: .0267,  // wheel rims
+  cycle: .0375, scooter: .0355, auto: .0355, bike: .0385, // bar tubes
+  tractor: .030, pickup: .0267, truck: .0267, // wheel rims
+  // Drive59 w07: re-solved for the measured rim axis (copied fleet
+  // axis gave 9.8/9.9mm palm float; .0372 -> gap -0.5mm both).
+  sedan: .0372, lorry: .0372,
 };
 export const KNOB_PALM_OFF = .0255; // tractor shift knob sphere
-export function palmWristOffset(id: VehicleId): number {
+export function palmWristOffset(id: SeatedVehicleId): number {
   return PALM_OFF[id];
 }
+// Drive58 w14 + lane6 seated steer-feel, per vehicle. Hands were
+// already solved (palm law / palmSurfaceGap above); what was
+// generic was the BODY in a turn: lean/yaw gains were three shared
+// buckets (tractor / wheel / bar) and headYaw/headRoll passed
+// through untouched, headPitch was cycle-only — so on scooter/
+// auto/tractor the face pitched down by the full spine lean
+// (tractor 51deg at lock, aimed at the front wheel) and the head
+// never looked into the turn on any vehicle. STEER_FEEL makes
+// every gain per-vehicle and adds look-into-turn + head roll into
+// the turn + neck counter-pitch on all eight. leanGain/yawGain/
+// yawCap for the existing six are the EXACT legacy numbers
+// (w44/w34-calibrated for far-palm reach): shoulders do not move
+// one micron vs before, so palm contact cannot regress; only the
+// head gains move, and head bones are not in the arm IK chain.
+// lockDeg = sim SPECS steerDeg for the six (seated.test.ts LOCK
+// table); bike 38 / sedan 36 are lane6 proposals the sim lane
+// must match when SPECS entries land. Signs (assets.ts
+// applySeated, verified): wheelDeg>0 = left turn, +headYaw
+// rotates gaze toward +X/left, +headRoll tips the head top
+// toward -X/right (so into-turn roll is SUBTRACTED), headPitch<0
+// looks up out of the lean. headLook/headRoll are full-lock
+// magnitudes, eased by signed smoothstep of wheelDeg/lockDeg:
+// soft centre (1/4 lock = 16% look, small corrections do not wag
+// the head), full look only near lock. Two-wheelers look/roll
+// most (bike gaze 53deg at lock, roll 7.4deg — rider looks where
+// the bike leans; body roll itself is the sim/mesh lean, pose
+// axes come from matrixWorld so hands track it), tractor least
+// (torso already yaws 37.8deg; total gaze 48deg), cabs in between
+// (sedan gaze 37deg, truck 28deg — checking the turn, not over
+// the shoulder). footTilt: sole angle, legacy values for the six
+// (scooter/auto floorboards flat, pedals toe-up .55), bike .30
+// ball-on-peg; cycle crank overrides per phase.
+export interface SteerFeel {
+  lockDeg: number;   // road-wheel full lock, deg (sim steerDeg)
+  leanGain: number;  // extra spine lean at lockK=1 (legacy, six)
+  yawGain: number;   // torsoYaw per road-wheel rad (legacy, six)
+  yawCap: number;    // torsoYaw clamp, rad (legacy, six)
+  headLook: number;  // headYaw into turn at full lock, rad
+  headRoll: number;  // head tilt into turn at full lock, rad
+  pitchK: number;    // headPitch = -pitchK * lean (cap -.30)
+  footTilt: number;  // sole tilt rad (cycle: crank overrides)
+}
+export const STEER_FEEL: Record<SeatedVehicleId, SteerFeel> = {
+  cycle:   { lockDeg: 38, leanGain: .05, yawGain: .85,  yawCap: .65,
+             headLook: .38, headRoll: .14, pitchK: .45, footTilt: 0 },
+  scooter: { lockDeg: 41, leanGain: .34, yawGain: .85,  yawCap: .65, // Drive66 lane10 .30->.34 (see SEAT.scooter)
+             headLook: .34, headRoll: .12, pitchK: .35, footTilt: 0 },
+  tractor: { lockDeg: 36, leanGain: .35, yawGain: 1.05, yawCap: .70,
+             headLook: .18, headRoll: .05, pitchK: .30, footTilt: .55 },
+  auto:    { lockDeg: 42, leanGain: .30, yawGain: .85,  yawCap: .65,
+             headLook: .30, headRoll: .06, pitchK: .30, footTilt: 0 },
+  pickup:  { lockDeg: 42, leanGain: .08, yawGain: .45,  yawCap: .40,
+             headLook: .28, headRoll: .04, pitchK: .30, footTilt: .55 },
+  truck:   { lockDeg: 32, leanGain: .08, yawGain: .45,  yawCap: .40,
+             headLook: .24, headRoll: .03, pitchK: .25, footTilt: .55 },
+  bike:    { lockDeg: 36, leanGain: .22, yawGain: .85,  yawCap: .65,
+             headLook: .36, headRoll: .13, pitchK: .38, footTilt: .30 },
+  // Drive63 lane15: sedan/lorry measured rim axis is near -Z, so
+  // at lock the grips swing mostly VERTICALLY (sedan gripL y
+  // 1.06->.90, z only .33->.37) — the opposite z-swing to the
+  // fleet's copied up-back axis. Torso yaw into the turn therefore
+  // moved BOTH shoulders away from their grips: modelled far
+  // wrist .512 sedan / .563 lorry (past the .533 IK clamp) with
+  // the copied yawGain, .451/.519 at yawGain 0. Cab torso stays
+  // still (headLook carries the turn, as in a real cab); a small
+  // leanGain bump covers the lorry's remaining margin (.501).
+  sedan:   { lockDeg: 38, leanGain: .12, yawGain: 0,    yawCap: .45,
+             headLook: .26, headRoll: .03, pitchK: .30, footTilt: .55 },
+  lorry:   { lockDeg: 36, leanGain: .14, yawGain: 0,    yawCap: .40,
+             headLook: .24, headRoll: .03, pitchK: .25, footTilt: .55 },
+};
 // Drive43 w03: anatomical palm centre along the finger axis
 // (fingers ~8cm past wrist). Deliberately NOT PALM: the seated
 // test asserting |wrist-grip| == PALM is true by construction of
@@ -240,11 +451,11 @@ export const RIM_TUBE_R = .018; // ensureSteerWheel torus tube
  *  scooter/auto .020 assumed GLB tube (unmeasured — the gap band
  *  in the test is wide enough to absorb +-5mm here). Tractor rim
  *  radius .192 = B2 measured radial mean, tube assumed .018. */
-export function palmSurfaceGap(id: VehicleId,
+export function palmSurfaceGap(id: SeatedVehicleId,
     wrist: THREE.Vector3, finger: THREE.Vector3,
     grip: THREE.Vector3, wheelDeg: number, shift = false):
     { gap: number; centrelineErr: number } {
-  const s = SEAT[id];
+  const s = seatSocket(id);
   const pc = wrist.clone().addScaledVector(finger, PALM_CENTRE);
   if (shift) { // tractor gear knob sphere r .03 (ensureContactProps)
     const knob = new THREE.Vector3(-.33, 1.50, -.52);
@@ -272,6 +483,12 @@ export function palmSurfaceGap(id: VehicleId,
     barAxis = new THREE.Vector3(g[0] - side * .245, g[1] - 1.045,
       g[2] - .255).normalize();
     tubeR = .017;
+  } else if (id === 'bike') {
+    // lane6: commuter bar swept back ~20deg in plan, grip tube
+    // r .016 [proposed — remeasure on the picked GLB].
+    const side = grip.x >= 0 ? 1 : -1;
+    barAxis = new THREE.Vector3(.94, 0, -.34 * side).normalize();
+    tubeR = .016;
   } else { barAxis = new THREE.Vector3(1, 0, 0); tubeR = .020; }
   barAxis.applyAxisAngle(axis, steerRad);
   const rel = pc.clone().sub(grip);
@@ -326,7 +543,8 @@ function ankleLocal(sole: [number, number, number], tilt: number):
 }
 
 const contactMat = new THREE.MeshStandardMaterial({
-  color: 0x3a332c, roughness: .55, metalness: .15 });
+  color: 0x3a332c, roughness: .55, metalness: .15,
+  envMapIntensity: .35 }); // Drive68: PMREM sky sheen cap (white-tyre class)
 
 /** Merge transformed primitives into ONE geometry (1 draw): rim +
  *  spokes + hub + column was 4 draws and read as a floating 6-spoke
@@ -365,9 +583,12 @@ function part(geo: THREE.BufferGeometry, x: number, y: number, z: number,
  *  passes through the grip contact points. The old -PALM_OFF axial
  *  offset put the rim tube 37mm from the palm surface.
  *  Idempotent per mesh via userData.steerWheel. */
-export function ensureSteerWheel(mesh: THREE.Group, id: VehicleId) {
-  const s = SEAT[id];
-  if (!s.wheelR || mesh.userData.steerWheel) return;
+export function ensureSteerWheel(mesh: THREE.Group, id: SeatedVehicleId) {
+  const s = seatSocket(id);
+  // Drive59: sedan/lorry GLB wheel rides steer_pivot_glb (real rim,
+  // wheelR only sizes palmSurfaceGap) — no code torus doubling it.
+  // Fallback mesh has no rim pivot, so it still gets the code wheel.
+  if (!s.wheelR || mesh.userData.steerWheel || mesh.userData.steerRimPivot) return;
   const R = s.wheelR, axis = new THREE.Vector3(...s.pivotAxis).normalize();
   const parts: [THREE.BufferGeometry, THREE.Matrix4][] = [
     part(new THREE.TorusGeometry(R, RIM_TUBE_R, 8, 28), 0, 0, 0),
@@ -393,9 +614,9 @@ export function ensureSteerWheel(mesh: THREE.Group, id: VehicleId) {
  *  (feet circled the crank over a static/no pedal). 1 merged draw
  *  each; cycle pads are repositioned per frame in seatedPose. */
 const vinylMat = new THREE.MeshStandardMaterial({
-  color: 0x4a3f36, roughness: .78, metalness: 0 });
+  color: 0x4a3f36, roughness: .78, metalness: 0, envMapIntensity: .3 });
 const dashMat = new THREE.MeshStandardMaterial({
-  color: 0x35302b, roughness: .85, metalness: 0 });
+  color: 0x35302b, roughness: .85, metalness: 0, envMapIntensity: .3 });
 
 /** B2 interior tub for hollow cabs (pickup/truck GLBs have no seat,
  *  floor or dash geometry — measured 221/374mm from seat socket to
@@ -406,8 +627,8 @@ const dashMat = new THREE.MeshStandardMaterial({
  *  the hollow shell it has today). Boxes are deliberately plain:
  *  they read through glass at chase distance, not as a modelled
  *  interior — Blender interior remains the upgrade path. */
-function interiorTub(id: VehicleId): THREE.Mesh[] {
-  const s = SEAT[id];
+function interiorTub(id: SeatedVehicleId): THREE.Mesh[] {
+  const s = seatSocket(id);
   // Drive32 w87: tub centred on the CAB (cx=0), not the driver.
   // Centred on the driver (pickup cx=-.38 W=1.30, truck cx=-.45
   // W=1.55) the cushion edge stopped at x=.27/.325 and the pan at
@@ -419,8 +640,8 @@ function interiorTub(id: VehicleId): THREE.Mesh[] {
   // (bbox x +-.97 / -1.10..1.14). Pedals stay at driver feet.
   const cx = 0, seatY = s.seat[1], seatZ = s.seat[2];
   const floorY = s.footL[1], footZ = s.footL[2];
-  const W = id === 'truck' ? 1.55 : 1.30;      // bench width
-  const dashZ = footZ + (id === 'truck' ? .22 : .30);
+  const W = id === 'truck' ? 1.55 : id === 'sedan' ? 1.35 : 1.30;
+  const dashZ = footZ + (id === 'truck' ? .22 : id === 'sedan' ? .28 : .30);
   const vinyl = new THREE.Mesh(mergedGeo([
     // cushion (top == seatY), backrest, seat base to floor.
     // Drive49 w15: LOW-back bench (top seatY+.44, was +.55/1.19m
@@ -464,7 +685,7 @@ function tube(a: [number, number, number], b: [number, number, number],
 }
 
 const saddleMat = new THREE.MeshStandardMaterial({
-  color: 0x5a3d28, roughness: .72, metalness: 0 });
+  color: 0x5a3d28, roughness: .72, metalness: 0, envMapIntensity: .3 });
 
 /** Lofted bicycle saddle (w85): cross-sections along Z, rounded
  *  top (edge drop .028), flat underside 55mm below the sit top.
@@ -525,7 +746,7 @@ function cycleSaddleGeo(): THREE.BufferGeometry {
  *  (mesh_1_2, seat_leather, |x| .24-.30 at z.33) is hidden there —
  *  two grip pairs would read as a mistake, not a brace. */
 const barSteelMat = new THREE.MeshStandardMaterial({
-  color: 0x8a8d90, roughness: .45, metalness: .6 });
+  color: 0x8a8d90, roughness: .45, metalness: .6, envMapIntensity: .55 });
 function cycleSweptBar(): THREE.Group {
   const s = SEAT.cycle, pv = s.pivot;
   const rel = (pt: [number, number, number]): [number, number, number] =>
@@ -553,12 +774,43 @@ function cycleSweptBar(): THREE.Group {
   return grp;
 }
 
-function ensureContactProps(mesh: THREE.Group, id: VehicleId) {
+function ensureContactProps(mesh: THREE.Group, id: SeatedVehicleId) {
+  // Drive63 lane15: sedan/lorry GLBs HAVE interiors (measured
+  // cushion/floor/rim, Drive59) — the lane6 interior tub is a
+  // fallback-only prop there. On the GLB it duplicated the cabin:
+  // cushion 15mm under the real one, floor pan coplanar with the
+  // real floor (z-fight), dash slab inside the real dash. The
+  // fallback body has no rim pivot; the GLB sets steerRimPivot
+  // when it swaps in, so a tub built on the fallback is removed
+  // then. Pickup/truck GLBs are hollow shells: tub stays.
+  if ((id === 'sedan' || id === 'lorry') && mesh.userData.steerRimPivot) {
+    const tub = mesh.userData.contactProps as THREE.Mesh[] | undefined;
+    if (Array.isArray(tub)) for (const m of tub) mesh.remove(m);
+    delete mesh.userData.contactProps;
+    return;
+  }
   if (mesh.userData.contactProps) return;
-  if (id === 'pickup' || id === 'truck') {
+  if (id === 'pickup' || id === 'truck' || id === 'sedan'
+      || id === 'lorry') {
     const tub = interiorTub(id);
     for (const m of tub) mesh.add(m);
     mesh.userData.contactProps = tub;
+  } else if (id === 'bike') {
+    // Drive63 lane15: pegs at the MEASURED GLB position (top .286,
+    // +-.16, z-.10 = SEAT.bike foot socket), not the lane6
+    // proposal (top .34, +-.20, z-.02) that speared 5cm above the
+    // sole and 8cm ahead of it. On the GLB they coincide with the
+    // modelled pegs; on the fallback they are the visible pegs.
+    const pegs = new THREE.Mesh(mergedGeo([
+      part(new THREE.CylinderGeometry(.016, .016, .17, 10),
+        .16, .27, -.10, 0, 0, Math.PI / 2),
+      part(new THREE.CylinderGeometry(.016, .016, .17, 10),
+        -.16, .27, -.10, 0, 0, Math.PI / 2),
+      tube([.10, .27, -.10], [.07, .16, -.06], .010),
+      tube([-.10, .27, -.10], [-.07, .16, -.06], .010),
+    ]), contactMat);
+    mesh.add(pegs);
+    mesh.userData.contactProps = pegs;
   } else if (id === 'tractor') {
     // Lever from the seatbox up to the shift knob point seatedPose
     // lerps the right hand to (-.33,1.50,-.52) (B2: beside the
@@ -640,7 +892,7 @@ function ensureContactProps(mesh: THREE.Group, id: VehicleId) {
  *  glass comes from the B2 GLB surgery (alpha-cut painted windows
  *  + pane prim named 'glass'); without that GLB the truck driver
  *  stays invisible — do not hack depthTest to fake it. */
-function ensureCabGlass(mesh: THREE.Group, id: VehicleId) {
+function ensureCabGlass(mesh: THREE.Group, id: SeatedVehicleId) {
   // B2: truck joins once geometry_fix.py adds its 'glass' pane prim
   // (painted windows alpha-cut in the atlas). On an un-fixed truck
   // GLB there is no glass material, so this stays a no-op — the
@@ -653,24 +905,30 @@ function ensureCabGlass(mesh: THREE.Group, id: VehicleId) {
   // box until the GLB swapped in (forever on loadError).
   mesh.traverse(o => {
     const m = o as THREE.Mesh;
-    if (!m.isMesh || Array.isArray(m.material)) return;
-    const mat = m.material as THREE.MeshStandardMaterial;
-    if (!mat.isMeshStandardMaterial || mat.userData.cabGlass) return;
-    // Drive43 w03: pane names only ('glass', '*_glass'), not any
-    // material containing glass — a 'glass_lamp'/'glass_mirror'
-    // on cycle/scooter/tractor must not be cleared to .20.
-    if (!/(^|_)glass$/i.test(mat.name)
-        || /headlight|lamp|mirror/i.test(mat.name)) return;
-    const clear = mat.clone();
-    clear.userData.cabGlass = true;
-    clear.color.set(0x9fb6bd);
-    clear.transparent = true;
-    clear.opacity = .20;
-    clear.alphaTest = 0;
-    clear.depthWrite = false;
-    clear.roughness = .08;
-    m.material = clear;
-    m.castShadow = false;
+    if (!m.isMesh) return;
+    // Drive69 lane07: material ARRAYS were skipped whole, so a
+    // multi-material cab prim kept its .42-.55 veil over the hero;
+    // and pane names beyond '*_glass' (window_glass_pane,
+    // windshield) never cleared. Clear per slot; lamp/mirror/
+    // headlight glass stays a lens (Drive43 w03).
+    const clearOne = (mat: THREE.Material): THREE.Material => {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial || std.userData.cabGlass) return mat;
+      if (!/(^|_)(glass|window|windshield)(_|$)/i.test(std.name)
+          || /headlight|lamp|mirror/i.test(std.name)) return mat;
+      const clear = std.clone();
+      clear.userData.cabGlass = true;
+      clear.color.set(0x9fb6bd);
+      clear.transparent = true;
+      clear.opacity = .20;
+      clear.alphaTest = 0;
+      clear.depthWrite = false;
+      clear.roughness = .08;
+      m.castShadow = false;
+      return clear;
+    };
+    m.material = Array.isArray(m.material)
+      ? m.material.map(clearOne) : clearOne(m.material);
   });
 }
 
@@ -687,39 +945,76 @@ export function setDoorAngle(mesh: THREE.Group, angle: number) {
   if (hinge) hinge.rotation.y = angle;
 }
 
-export function updateSteerVisual(mesh: THREE.Group, id: VehicleId,
+/** Drive68 lane11: dress EVERY vehicle instance, not only the
+ *  player's. ensureSteerWheel/ensureContactProps/ensureCabGlass
+ *  used to run only from updateSteerVisual (player, !onFoot),
+ *  so traffic pickup/truck drivers sat on air in a hollow cab
+ *  with no seat and no steering wheel, parked cabs were empty
+ *  shells, traffic/parked cycles kept the flat GLB grips beside
+ *  no saddle prop, and a never-driven sedan/lorry kept its
+ *  fallback interior tub duplicated inside the GLB cabin after
+ *  the async swap (the tub-removal check never re-ran). Call at
+ *  spawn AND from vehicleMesh's onLoaded hook (main.ts
+ *  spawnVehicleMesh); every step is idempotent, glass clones
+ *  once per material, and clearing glass on traffic/parked is
+ *  what makes the occupant / interior visible at all. */
+export function dressVehicle(mesh: THREE.Group, id: SeatedVehicleId) {
+  ensureSteerWheel(mesh, id);
+  ensureContactProps(mesh, id);
+  if (id === 'cycle') {
+    // Swept-bar grips replace the GLB flat-bar leather grips
+    // (Drive34); hide them on every instance, not just player's.
+    const node = mesh.userData.steerNode as THREE.Object3D | undefined;
+    if (node && mesh.userData.cycleBarGlb !== node) {
+      mesh.userData.cycleBarGlb = node;
+      node.traverse(o => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.name === 'mesh_1_2' &&
+            (m.material as THREE.MeshStandardMaterial).name ===
+              'seat_leather')
+          m.visible = false;
+      });
+    }
+  }
+  ensureCabGlass(mesh, id);
+}
+
+export function updateSteerVisual(mesh: THREE.Group, id: SeatedVehicleId,
                                   wheelDeg: number) {
-  const s = SEAT[id], rad = wheelDeg * Math.PI / 180;
+  const s = seatSocket(id), rad = wheelDeg * Math.PI / 180;
   // Drive30 W04: tractor GLB rim on its pivot empty (inside the PI
   // model wrap, so the game pivotAxis maps to (-x,y,-z) in GLB
   // space). Same angle steerPoint gives the hands.
   const rim = mesh.userData.steerRimPivot as THREE.Object3D | undefined;
   if (rim) {
     _a.set(-s.pivotAxis[0], s.pivotAxis[1], -s.pivotAxis[2]).normalize();
-    rim.quaternion.setFromAxisAngle(_a, rad * s.steerRatio);
+    // Drive59 w07: preserve the pivot's authored base orientation
+    // (Digiboy steer_pivot_glb is oriented, local +Z = rim axis;
+    // overwriting quaternion outright flattened its tilt and the
+    // rim orbited out of its plane). Tractor base is identity, so
+    // its behaviour is unchanged. Same q*baseQ law as code wheel.
+    rim.userData.baseQ ??= rim.quaternion.clone();
+    rim.quaternion.setFromAxisAngle(_a, rad * s.steerRatio)
+      .multiply(rim.userData.baseQ);
   }
   const node = mesh.userData.steerNode as THREE.Object3D | undefined;
-  if (node) node.rotation.y = rad; // inside model PI wrap, matches wheel code
+  // Drive68 lane11: rotate the bar/fork about the SAME pivot axis
+  // steerPoint gives the hands (mapped into the PI model wrap:
+  // (-x,y,-z)), not world Y. Cycle/scooter axis is Y (unchanged),
+  // but the bike's raked axis [0,.91,-.41] vs rotation.y left
+  // both palms 74-86mm off the grips at full lock (lane11 probe:
+  // grip rel pivot (+-.28,.13,-.12), wd +-36).
+  if (node) {
+    _a.set(-s.pivotAxis[0], s.pivotAxis[1], -s.pivotAxis[2]).normalize();
+    node.quaternion.setFromAxisAngle(_a, rad * s.steerRatio);
+  }
   const pivot = mesh.userData.steerPivot as THREE.Object3D | undefined;
   if (pivot) pivot.rotation.y = rad * s.steerRatio; // auto column axis = local Y
-  ensureSteerWheel(mesh, id);
-  ensureContactProps(mesh, id); // Drive27 lever/pedals
+  dressVehicle(mesh, id); // Drive68 lane11: props/wheel/glass, idempotent
   if (id === 'cycle') {
     const bar = mesh.userData.cycleBar as THREE.Group | undefined;
     if (bar) bar.rotation.y = rad; // grips ride steerPoint's circle
-    const node2 = mesh.userData.steerNode as THREE.Object3D | undefined;
-    if (node2 && mesh.userData.cycleBarGlb !== node2) {
-      mesh.userData.cycleBarGlb = node2;
-      node2.traverse(o => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh && m.name === 'mesh_1_2' &&
-            (m.material as THREE.MeshStandardMaterial).name ===
-              'seat_leather')
-          m.visible = false; // Drive34: grips moved to swept bar
-      });
-    }
   }
-  ensureCabGlass(mesh, id);     // Drive27 see the driver in the cab
   const wheel = mesh.userData.steerWheel as THREE.Group | undefined;
   if (wheel) {
     _a.set(...s.pivotAxis).normalize();
@@ -732,10 +1027,10 @@ export function updateSteerVisual(mesh: THREE.Group, id: VehicleId,
  *  Call after mesh pose is set; updates matrixWorld once. crankPhase
  *  (radians, cycle only) and shiftT (0..1 tractor gear-lever reach,
  *  right hand leaves the wheel) are driven by main.ts. */
-export function seatedPose(mesh: THREE.Group, id: VehicleId,
+export function seatedPose(mesh: THREE.Group, id: SeatedVehicleId,
     wheelDeg: number, weight: number, headYaw: number, headRoll: number,
     crankPhase: number, shiftT: number, out: SeatedPose): SeatedPose {
-  const s = SEAT[id];
+  const s = seatSocket(id);
   mesh.updateMatrixWorld(true);
   const toWorld = (pt: [number, number, number], dst: THREE.Vector3) =>
     dst.set(...pt).applyMatrix4(mesh.matrixWorld);
@@ -799,9 +1094,9 @@ export function seatedPose(mesh: THREE.Group, id: VehicleId,
       pads[1].position.set(c[0] - .16, ry - .009, rz + .02);
     }
   } else { // foot points are contact surfaces, target is ankle
-    // B2 sole angle: floorboards flat, pedals toe-up.
-    out.footTiltL = out.footTiltR =
-      (id === 'scooter' || id === 'auto') ? 0 : .55;
+    // Sole angle per vehicle (STEER_FEEL.footTilt; legacy values
+    // for the six: floorboards flat, pedals toe-up .55).
+    out.footTiltL = out.footTiltR = STEER_FEEL[id].footTilt;
     toWorld(ankleLocal(s.footL, out.footTiltL), out.footL);
     toWorld(ankleLocal(s.footR, out.footTiltR), out.footR);
     toWorld(s.footL, out.soleL);
@@ -844,27 +1139,277 @@ export function seatedPose(mesh: THREE.Group, id: VehicleId,
   // Drive34: cycle gain .16->.05 on the upright base .55 — lock
   // lean .60rad/34.4deg (was 1.16/66.5); swept grips + 3cm hip
   // slide carry lock reach, contact 0mm (probe).
-  const leanGain = id === 'tractor' ? .35 : id === 'cycle' ? .05
-    : s.wheel ? .08 : .30;
-  out.lean = s.lean + leanGain * lockK;
-  const yawGain = id === 'tractor' ? 1.05 : s.wheel ? .45 : .85,
-    yawCap = id === 'tractor' ? .7 : s.wheel ? .4 : .65;
-  out.torsoYaw = Math.max(-yawCap, Math.min(yawCap,
-    wheelDeg * Math.PI / 180 * yawGain));
-  out.headYaw = headYaw; out.headRoll = headRoll;
-  // Cycle-only pose fields (assets.ts applySeated); zero elsewhere
-  // so a reused pose never carries them into another vehicle.
+  // Drive58 w14/lane6: per-vehicle feel table (STEER_FEEL above).
+  // lean/torsoYaw for the existing six are numerically identical
+  // to the legacy buckets — do not retune them here without
+  // re-running the palm-reach probe.
+  const feel = STEER_FEEL[id];
+  out.lean = s.lean + feel.leanGain * lockK;
+  out.torsoYaw = Math.max(-feel.yawCap, Math.min(feel.yawCap,
+    wheelDeg * Math.PI / 180 * feel.yawGain));
+  // Look into the turn: caller headYaw/headRoll (look-around,
+  // dialogue) still compose, clamped so stacking cannot owl the
+  // neck. Signed smoothstep of lock fraction = soft centre.
+  const lt = Math.max(-1, Math.min(1, wheelDeg / feel.lockDeg));
+  const eased = Math.sign(lt) * Math.abs(lt) ** 2 *
+    (3 - 2 * Math.abs(lt));
+  out.headYaw = Math.max(-.85, Math.min(.85,
+    headYaw + feel.headLook * eased));
+  out.headRoll = Math.max(-.35, Math.min(.35,
+    headRoll - feel.headRoll * eased)); // -: top into the turn
+  // hipsFwd is cycle-only; zero elsewhere so a reused pose never
+  // carries it into another vehicle.
   out.hipsFwd = id === 'cycle' ? .03 * lockK : 0; // Drive34 (was .045)
-  out.headPitch = id === 'cycle' ? -.45 * out.lean : 0;
+  // Counter-pitch on every vehicle (was cycle-only): gaze back
+  // toward the horizon instead of down the spine lean. Cycle
+  // pitchK .45 = the Drive33/34 value, unchanged; cap -.30 rad
+  // keeps tractor lock (lean .89) from over-correcting.
+  out.headPitch = Math.max(-.30, -feel.pitchK * out.lean);
   return out;
 }
 
 /** Hero group local position when seated (parent = vehicle mesh):
  *  group origin sits hips-rest-height below the pelvis, pelvis
  *  0.09m above the seat surface. */
-export function seatLocalPos(id: VehicleId, out: THREE.Vector3) {
-  const s = SEAT[id];
+export function seatLocalPos(id: SeatedVehicleId, out: THREE.Vector3) {
+  const s = seatSocket(id);
   return out.set(s.seat[0], s.seat[1] + .09 - .886, s.seat[2]);
+}
+
+// ── Drive65 laneI: traffic-driver occupant fit ─────────────────
+// Traffic drivers are a dark torso+head silhouette (main.ts), but
+// they were placed from a second, stale seat table (TRAFFIC_FIT
+// .seat) with a 1.075m capsule+head whose CENTRE sat at that
+// point: butt (centre-.42) was buried 100-610mm under the real
+// cushion/saddle (tractor worst, -610mm), auto 270mm ahead of
+// its seat, truck 340mm behind, and the pickup head top (1.705)
+// poked through the 1.619 roof. One truth now: geometry origin
+// = butt contact, fit derived from SEAT seat+lean, so a socket
+// edit moves the traffic driver with the hero. Torso capsule
+// spans y 0..60 (butt->shoulders), head centre .70 r .145, top
+// .845 — seated butt->crown, not standing height. rotX leans the
+// silhouette about the butt point (55% of spine lean: the capsule
+// is the whole torso, full lean reads as falling onto the bar);
+// butt contact is invariant under that rotation by construction.
+export function occupantGeometry(id?: SeatedVehicleId):
+    THREE.BufferGeometry {
+  const torso: [THREE.BufferGeometry, THREE.Matrix4][] = [
+    part(new THREE.CapsuleGeometry(.20, .20, 3, 8), 0, .30, 0),
+    part(new THREE.SphereGeometry(.145, 10, 8), 0, .70, 0),
+  ];
+  if (!id) return mergedGeo(torso);
+  // Drive69 lane07: traffic drivers were an armless/legless
+  // capsule — hands never on the handle/steering, feet nowhere,
+  // on every traffic vehicle (the hero path is IK-posed, the
+  // silhouette was not). Limbs are baked per vehicle: segment
+  // endpoints are the SEAT grip/foot sockets, counter-rotated
+  // into occupant-local space so the fit rotX lean lands the
+  // hand spheres exactly on the grips and the shins on the
+  // foot sockets. Still one merged mesh/draw; cached per id.
+  const cached = occupantGeoCache.get(id);
+  if (cached) return cached;
+  const parts = [...torso];
+  for (const seg of occupantSegments(id)) {
+    parts.push(tube(seg.a, seg.b, seg.r));
+    if (seg.hand) parts.push(part(
+      new THREE.SphereGeometry(.062, 8, 6), ...seg.b));
+  }
+  const geo = mergedGeo(parts);
+  occupantGeoCache.set(id, geo);
+  return geo;
+}
+const occupantGeoCache = new Map<SeatedVehicleId, THREE.BufferGeometry>();
+export interface OccupantSegment {
+  a: [number, number, number]; b: [number, number, number];
+  r: number; hand?: boolean; kind: 'arm' | 'thigh' | 'shin';
+}
+/** Limb segments in occupant-local coords (butt origin, before
+ *  the fit rotX). Exported so the test can apply the fit
+ *  transform and prove hand/foot endpoints == SEAT sockets. */
+export function occupantSegments(id: SeatedVehicleId):
+    OccupantSegment[] {
+  const s = seatSocket(id), fit = trafficOccupantFit(id);
+  // Vehicle-local target -> occupant-local: undo fit pos + rotX.
+  const local = (pt: [number, number, number]):
+      [number, number, number] => {
+    const v = new THREE.Vector3(pt[0] - fit.pos[0],
+      pt[1] - fit.pos[1], pt[2] - fit.pos[2]);
+    v.applyAxisAngle(new THREE.Vector3(1, 0, 0), -fit.rotX);
+    return [v.x, v.y, v.z];
+  };
+  const segs: OccupantSegment[] = [];
+  for (const side of [1, -1] as const) {
+    const grip = side > 0 ? s.gripL : s.gripR;
+    const foot = side > 0 ? s.footL : s.footR;
+    // Shoulder/hip in occupant-local (torso capsule frame).
+    const shoulder: [number, number, number] = [side * .185, .50, .01];
+    const hip: [number, number, number] = [side * .105, .03, .02];
+    // Knee: vehicle-local midpoint of hip->ankle, lifted/fwd so
+    // the thigh reads seated, not a straight rod to the pedal.
+    const hipV = new THREE.Vector3(...hip)
+      .applyAxisAngle(new THREE.Vector3(1, 0, 0), fit.rotX)
+      .add(new THREE.Vector3(...fit.pos));
+    const ankle: [number, number, number] =
+      [foot[0], foot[1] + .07, foot[2] - .03];
+    const knee: [number, number, number] = [
+      (hipV.x + ankle[0]) / 2, (hipV.y + ankle[1]) / 2 + .13,
+      (hipV.z + ankle[2]) / 2 + .04];
+    segs.push({ a: shoulder, b: local(grip), r: .058,
+      hand: true, kind: 'arm' });
+    segs.push({ a: hip, b: local(knee), r: .078, kind: 'thigh' });
+    segs.push({ a: local(knee), b: local(ankle), r: .058,
+      kind: 'shin' });
+  }
+  return segs;
+}
+export const OCCUPANT_TOP = .845; // butt origin -> crown, metres
+export function trafficOccupantFit(id: SeatedVehicleId):
+    { pos: [number, number, number]; rotX: number; headTopY: number } {
+  const s = seatSocket(id);
+  const rotX = s.lean * .55;
+  return {
+    // 10mm cushion compression, x/z exactly the driver socket.
+    pos: [s.seat[0], s.seat[1] - .01, s.seat[2]],
+    rotX,
+    headTopY: s.seat[1] - .01 + OCCUPANT_TOP * Math.cos(rotX),
+  };
+}
+
+// ── Drive63 lane15: driver contact-surface + reach audit ────────
+// The passenger seats had a measured-surface gate (w87) and a
+// reach gate; the DRIVER sockets had neither in code — surfaces
+// lived in the SEAT comments and reach in old FK probe reports,
+// so a socket edit could re-float a butt or push a wrist past
+// the IK clamp silently (bike/lorry/horse all had, lane15).
+// DRIVER_SURFACES: measured surface height under the seat/sole
+// sockets (B2/Drive59 comments at SEAT, code-prop tops where the
+// prop IS the surface). Gap = socket - surface: negative =
+// cushion compression, positive = float.
+export const DRIVER_SURFACES: Record<VehicleId,
+    { seat: number; foot: number; src: string }> = {
+  cycle:   { seat: .875, foot: .269, src: 'prop saddle sit zone/pedal pad top=sole' },
+  scooter: { seat: .881, foot: .321, src: 'glb saddle mid .872-.890/floorboard' },
+  tractor: { seat: 1.361, foot: .769, src: 'glb dished cushion centre z-.48 (cheeks 1.378)/footboard' },
+  auto:    { seat: .776, foot: .283, src: 'glb cushion plateau/floor' },
+  pickup:  { seat: .640, foot: .460, src: 'tub cushion/pan (hollow shell)' },
+  truck:   { seat: 1.120, foot: .620, src: 'tub bench/pan (hollow shell)' },
+  sedan:   { seat: .615, foot: .418, src: 'glb cushion/floor (Digiboy)' },
+  lorry:   { seat: .717, foot: .519, src: 'glb cushion/pedal ridge z1.58 (Digiboy)' },
+  bike:    { seat: .785, foot: .286, src: 'glb seat slope at z-.30/pegs (Digiboy)' },
+};
+/** Butt gap within [-31,+21]mm (compression to float; tractor
+ *  +20mm float is the known worst, cushion measured 7cm ahead
+ *  of the socket; sedan -30mm compression is the Drive68
+ *  crown-under-roof trade, see SEAT.sedan), sole gap within
+ *  [-2,+5]mm of its surface. Cycle sole
+ *  rides the crank: foot surface is the pedal pad, gap 0 by
+ *  construction, so only the seat gap is checked there. */
+export function driverSurfaceErrors(): string[] {
+  const out: string[] = [];
+  for (const id of Object.keys(SEAT) as VehicleId[]) {
+    const s = SEAT[id], m = DRIVER_SURFACES[id];
+    const butt = s.seat[1] - m.seat;
+    if (butt < -.031 || butt > .021) // sedan -30 crown trade; 1mm float slack
+      out.push(`${id} butt gap ${(butt * 1000).toFixed(0)}mm`);
+    if (id !== 'cycle') for (const f of [s.footL, s.footR]) {
+      const sole = f[1] - m.foot;
+      if (sole < -.002 || sole > .005)
+        out.push(`${id} sole gap ${(sole * 1000).toFixed(0)}mm`);
+    }
+  }
+  return out;
+}
+/** Modelled limb demand per driver socket, straight + full lock
+ *  both ways (cycle also 8 crank phases): shoulder from the
+ *  hero.glb spine chain (Hips->Spine .108, ->Spine1 .127,
+ *  ->Spine2 .108, ->shoulder .126, lat .183; lean split in
+ *  thirds as applySeated does, torsoYaw about Y), hip lat .09,
+ *  pelvis seat+.09. This is a MODEL, not the FK probe — it read
+ *  cycle lock .511 vs probe .526 and scooter .528 vs .492, so
+ *  treat +-35mm as model error and keep demand under the IK
+ *  clamps (arm .98*.544=.533, leg .98*.776=.760) with margin
+ *  where the socket is ours to move. Returns worst arm/leg. */
+export function driverReach(id: VehicleId):
+    { arm: number; leg: number; armStraight: number;
+      hipDeg: number; kneeDeg: number; elbowDeg: number } {
+  const s = SEAT[id], lock = STEER_FEEL[id].lockDeg;
+  const shoulder = (lean: number, yaw: number, side: number,
+      hipsFwd: number) => {
+    let y = s.seat[1] + .09, dz = 0;
+    const segs: [number, number][] =
+      [[.108, 1 / 3], [.127, 2 / 3], [.108, 1], [.126, 1]];
+    for (const [l, f] of segs) {
+      y += l * Math.cos(lean * f); dz += l * Math.sin(lean * f);
+    }
+    const lat = side * .183;
+    return new THREE.Vector3(
+      s.seat[0] + lat * Math.cos(yaw) + dz * Math.sin(yaw), y,
+      s.seat[2] + hipsFwd - lat * Math.sin(yaw) + dz * Math.cos(yaw));
+  };
+  const pose: SeatedPose = { weight: 0, lean: 0, torsoYaw: 0, headYaw: 0,
+    headRoll: 0, handL: new THREE.Vector3(), handR: new THREE.Vector3(),
+    footL: new THREE.Vector3(), footR: new THREE.Vector3(),
+    gripL: new THREE.Vector3(), gripR: new THREE.Vector3(),
+    soleL: new THREE.Vector3(), soleR: new THREE.Vector3(),
+    fingerL: new THREE.Vector3(), fingerR: new THREE.Vector3(),
+    palmL: new THREE.Vector3(), palmR: new THREE.Vector3(),
+    gripKind: 'bar' as const, steerRad: 0, footTiltL: 0, footTiltR: 0,
+    left: new THREE.Vector3(), up: new THREE.Vector3(),
+    fwd: new THREE.Vector3() };
+  let arm = 0, leg = 0, armStraight = 0, legStraight = 0;
+  const cranks = id === 'cycle'
+    ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => i * Math.PI / 4) : [0];
+  // Drive66 lane10: dense steer sweep (2deg steps + endpoints),
+  // not just 0/+-lock — worst demand can sit mid-travel on
+  // ratio>1 wheels. Straight-steer leg/hip/knee captured at wd 0.
+  const wds = [0, lock, -lock];
+  for (let wd = -lock; wd <= lock; wd += 2) wds.push(wd);
+  let hipDeg = 0;
+  for (const wd of wds) for (const crank of cranks) {
+    seatedPose(new THREE.Group(), id, wd, 1, 0, 0, crank, 0, pose);
+    const hf = pose.hipsFwd ?? 0;
+    const a = Math.max(
+      shoulder(pose.lean, pose.torsoYaw, 1, hf).distanceTo(pose.handL),
+      shoulder(pose.lean, pose.torsoYaw, -1, hf).distanceTo(pose.handR));
+    arm = Math.max(arm, a);
+    if (wd === 0) armStraight = Math.max(armStraight, a);
+    for (const side of [1, -1]) {
+      const hip = new THREE.Vector3(s.seat[0] + side * .09,
+        s.seat[1] + .09, s.seat[2] + hf);
+      const d = hip.distanceTo(side > 0 ? pose.footL : pose.footR);
+      leg = Math.max(leg, d);
+      if (wd === 0) legStraight = Math.max(legStraight, d);
+    }
+    if (wd === 0 && crank === 0) {
+      // Hip angle: torso dir vs thigh dir, knee from the same
+      // 2-bone law assets.ts twoBone solves (pole fwd/up/out
+      // .5/.3/.2 from the ankle; leg split .388/.388 modelled —
+      // only the .776 total is measured, so treat +-5deg).
+      const hip = new THREE.Vector3(s.seat[0] + .09,
+        s.seat[1] + .09, s.seat[2] + hf);
+      const ank = pose.footL, d = hip.distanceTo(ank);
+      const x = d / 2, h = Math.sqrt(Math.max(0, .388 * .388 - x * x));
+      const axis = ank.clone().sub(hip).normalize();
+      const pole = new THREE.Vector3(.2, .3, .5);
+      const perp = pole.addScaledVector(axis, -pole.dot(axis))
+        .normalize();
+      const thigh = axis.multiplyScalar(x)
+        .addScaledVector(perp, h).normalize();
+      const torso = new THREE.Vector3(0, Math.cos(pose.lean),
+        Math.sin(pose.lean));
+      hipDeg = Math.acos(Math.max(-1, Math.min(1,
+        torso.dot(thigh)))) * 180 / Math.PI;
+    }
+  }
+  // Interior joint angles at worst demand (180 = straight limb):
+  // elbow from measured arm split .271/.273, knee from modelled
+  // .388/.388 on the straight-steer leg demand.
+  const joint = (a: number, b: number, d: number) =>
+    Math.acos(Math.max(-1, Math.min(1,
+      (a * a + b * b - d * d) / (2 * a * b)))) * 180 / Math.PI;
+  return { arm, leg, armStraight, hipDeg,
+    kneeDeg: joint(.388, .388, legStraight),
+    elbowDeg: joint(.271, .273, arm) };
 }
 
 // ── Drive28 B32 (L5 Task 5): passenger seat registry v1 ──────────
@@ -952,6 +1497,23 @@ export const PASSENGER_SEATS: Record<VehicleId, PassengerSeat[]> = {
   ],
   truck: [P('truck-cab', 'cab', [.45, 1.12, 1.54],
     [.62, .62, 1.86], [.28, .62, 1.86], [.62, 1.38, 1.76], [.28, 1.38, 1.76], .10)],
+  // Drive59: sedan front passenger mirrors driver cushion/floor;
+  // lorry cab passenger ditto; bike pillion on rear seat (top .826
+  // at z -.70 [proposed], pillion pegs top .344 z -.53 measured).
+  // Drive67 lane11: sedan passenger mirrors the Drive66 driver
+  // centring (seat x -.43 on the wheel centre; passenger was
+  // left at the pre-fix .39, 4cm off the mirrored cushion
+  // centre — mirror inference, cushion flat x.25..55 assumed
+  // symmetric with the measured driver side). Lorry passenger
+  // takes the Drive66 driver raise (.70->.712, butt -17mm ->
+  // -5mm vs the .717 cushion; roof clearance ~20cm, no cap).
+  // Drive68 lane11: passenger mirrors driver crown fix (.585/z-.04/.16).
+  sedan: [P('sedan-cab', 'cab', [.43, .585, -.04],
+    [.57, .42, .48], [.29, .42, .48], [.57, .88, .30], [.29, .88, .30], .16)],
+  lorry: [P('lorry-cab', 'cab', [.33, .712, .93],
+    [.48, .47, 1.45], [.20, .47, 1.45], [.48, .992, 1.20], [.20, .992, 1.20], .10)],
+  bike: [P('bike-pillion', 'pillion', [0, .82, -.70],
+    [.17, .34, -.53], [-.17, .34, -.53], [.18, 1.04, -.50], [-.18, 1.04, -.50], .30)],
 };
 
 /** Drive32 w33 proof staging resolver for ?passenger=<value> (w32
@@ -1033,6 +1595,9 @@ export const PASSENGER_SURFACES: Record<string,
   'pickup-bed-l': { butt: .987, footL: .701, footR: .701, src: 'glb rail/floor' },
   'pickup-bed-r': { butt: .987, footL: .701, footR: .701, src: 'glb rail/floor' },
   'truck-cab': { butt: 1.120, footL: .620, footR: .620, src: 'tub cushion/pan' },
+  'sedan-cab': { butt: .615, footL: .418, footR: .418, src: 'glb cushion/floor (Digiboy AABB)' },
+  'lorry-cab': { butt: .717, footL: .472, footR: .472, src: 'glb cushion/floor (Digiboy AABB)' },
+  'bike-pillion': { butt: .826, footL: .344, footR: .344, src: 'glb seat/pegs (Digiboy AABB)' },
 };
 
 /** Butt/feet gap gate: |socket - measured surface| <= 2cm on all
@@ -1050,7 +1615,10 @@ export function passengerSurfaceErrors(): string[] {
         ['footL', s.footL[1] - m.footL],
         ['footR', s.footR[1] - m.footR]];
       for (const [k, g] of gaps)
-        if (Math.abs(g) > .02)
+        // Drive68 lane11: sedan-cab butt -30mm is the crown-under-
+        // roof cushion-compression trade (SEAT.sedan); feet and
+        // every other butt stay inside 2cm.
+        if (g > .02 || g < (k === 'butt' ? -.031 : -.02))
           out.push(`${s.id} ${k} gap ${(g * 100).toFixed(1)}cm`);
     }
   const tub: [VehicleId, number, number][] = [
@@ -1140,5 +1708,6 @@ export const SEATED_MATRIX: SeatedMatrixShot[] =
       (['straight', 'full-lock'] as const).map(steer => ({
         vehicle, view, steer, entryDur: SEAT[vehicle].entryDur,
         ikMaxM: .015, buttGapMaxM: .02,
-        headClearMinM: vehicle === 'pickup' || vehicle === 'truck' ? .05 : null,
+        headClearMinM: vehicle === 'pickup' || vehicle === 'truck'
+          || vehicle === 'sedan' || vehicle === 'lorry' ? .05 : null,
       }))));

@@ -3,7 +3,11 @@
 // Run: node --experimental-strip-types src/world/perfCull.test.ts
 import { CROP_CULL_M, CANOPY_DETAIL_CULL_M, SPAWN_SOUTH,
   MEASURED_SPAWN_SOUTH, SPAWN_DRAW_TRIM_W09, SPAWN_DRAW_TRIM_D52W07,
-  SPAWN_TRIM_D53W06,
+  SPAWN_TRIM_D53W06, WORLD_CENSUS_D59W10, DIGIBOY_BUDGET,
+  VEHICLE_FAR_CULL_M, VEHICLE_DETAIL_CULL_M, VEHICLE_WHOLE_CULL_M,
+  VEHICLE_WHOLE_SHOW_M, vehicleLodTier, isVehicleFarDetail,
+  GRID_CULL_CELL_M, GRID_CULL_NEAR_M, GRID_CULL_FAR_M, gridCullKey,
+  WORLD_CENSUS_D68L14,
   spawnSouthSaving, projectedSpawnSouthTris } from './perfCull.ts';
 import { TRI_CAP, DRAW_CAP } from './vram.ts';
 declare const process: any;
@@ -42,9 +46,9 @@ ok(SPAWN_SOUTH.measuredTris - SPAWN_SOUTH.houseTrimSaving > TRI_CAP,
 // Fix is a trim — never lower the reserve or re-baseline upward
 // without a new measurement and a named trim paying for it.
 const M = MEASURED_SPAWN_SOUTH;
-ok(M.tris === 260_419 && M.draws === 112,
+ok(M.tris === 259_887 && M.draws === 111,
   `measured spawn-south ${M.tris} tris / ${M.draws} draws`);
-ok(TRI_CAP - M.tris === 39_581 && DRAW_CAP - M.draws === 18,
+ok(TRI_CAP - M.tris === 40_113 && DRAW_CAP - M.draws === 19,
   `margin ${TRI_CAP - M.tris} tris / ${DRAW_CAP - M.draws} draws`);
 ok(M.tris <= TRI_CAP - M.triReserve,
   `measured ${M.tris} <= cap ${TRI_CAP} - ${M.triReserve} reserve`);
@@ -54,7 +58,7 @@ ok(M.draws <= DRAW_CAP - M.drawReserve,
 // BELOW the stale Drive44 projection (it was +4,716 above at
 // Drive45). If this moves, a trim/growth landed: update the
 // measurement, don't delete the guard.
-ok(M.tris - projected === -32_438,
+ok(M.tris - projected === -32_970,
   `measured vs stale projection ${M.tris - projected}`);
 
 // Drive51 w09: census delta is >=4 draws and brings even the
@@ -77,7 +81,7 @@ ok(D.censusBefore.draws - D.censusAfter.draws === 8,
   `d52w07 census draws ${D.censusBefore.draws} -> ${D.censusAfter.draws}`);
 ok(D.censusBefore.tris === D.censusAfter.tris,
   `d52w07 census tris unchanged ${D.censusAfter.tris}`);
-ok(M.draws <= DRAW_CAP - M.drawReserve - 8 + 5,
+ok(M.draws <= DRAW_CAP - M.drawReserve - 8 + 5 - 1, // Drive59 fresh census -1 draw
   `d52w07+d53w06 estimate ${M.draws} <= reserve line - 3`);
 
 // Drive53 w06: census delta is -15,632 tris / +5 draws at spawn
@@ -92,5 +96,75 @@ ok(TRI_CAP - M.tris >= 2 * M.triReserve
   && DRAW_CAP - M.draws >= 2 * M.drawReserve,
   `margin ${TRI_CAP - M.tris}/${DRAW_CAP - M.draws} >= 2x reserve`);
 
+
+// Drive59 w10 fresh census: world delta vs Drive53 applied to
+// the estimate exactly; headings all under the spawn198 frame.
+const C = WORLD_CENSUS_D59W10;
+ok(C.spawn198.tris - C.spawn198Drive53.tris === -532
+  && C.spawn198.draws - C.spawn198Drive53.draws === -1,
+  `fresh world census delta ${C.spawn198.tris - C.spawn198Drive53.tris} tris`);
+ok(M.tris === 260_419 + (C.spawn198.tris - C.spawn198Drive53.tris)
+  && M.draws === 112 + (C.spawn198.draws - C.spawn198Drive53.draws),
+  'estimate = Drive53 estimate + fresh world delta');
+ok(C.spawn198.mainTris + C.spawn198.shadowTris === C.spawn198.tris
+  && C.spawn198.mainDraws + C.spawn198.shadowDraws === C.spawn198.draws,
+  'census main+shadow ties out');
+ok(Math.max(C.h0.tris, C.h90.tris, C.h180.tris, C.h270.tris) < C.spawn198.tris + 5000,
+  'no spawn heading blows past spawn198 by >5k tris');
+
+// Drive59 w10 vehicle LOD tiers (Digiboy mitigation).
+ok(VEHICLE_FAR_CULL_M === 55 && VEHICLE_DETAIL_CULL_M === 70
+  && VEHICLE_WHOLE_CULL_M === 170 && VEHICLE_WHOLE_SHOW_M === 160,
+  'vehicle tier distances 55/70/170 (show 160)');
+ok(vehicleLodTier(10) === 'near' && vehicleLodTier(60) === 'far'
+  && vehicleLodTier(80) === 'detail-culled'
+  && vehicleLodTier(200) === 'whole-culled', 'tier boundaries');
+for (const n of ['seat', 'column_trim', 'FL_rim', 'steering_assembly',
+    'door_driver_inner'.replace('inner', 'interior')])
+  ok(isVehicleFarDetail(n), `far-detail ${n}`);
+for (const n of ['body_paint', 'trim', 'door_body_paint', 'FL_tyre',
+    'fork_trim', 'body_seatbox', 'steer_mesh', 'wheel_FL'])
+  ok(!isVehicleFarDetail(n), `far silhouette kept ${n}`);
+const DG = DIGIBOY_BUDGET;
+ok(DG.sedan.draws + DG.lorry.draws + DG.bike.draws === 51
+  && DG.sedan.tris + DG.lorry.tris + DG.bike.tris === 53_878,
+  'Digiboy resident total 51 draws / 53,878 tris');
+ok(DG.sedan.detailCulledDraws + DG.lorry.detailCulledDraws
+    + DG.bike.detailCulledDraws === 22,
+  'all three past 70m: 22 draws (was 51)');
+ok(M.draws + 22 <= DRAW_CAP + 3, // spawn frame + 3 far Digiboy, near cap
+  `spawn draws ${M.draws} + 22 far Digiboy vs cap ${DRAW_CAP}`);
+
+// Drive64 lane14 grid cull: 42 m cells, 110/118 m hysteresis.
+ok(GRID_CULL_CELL_M === 84 && GRID_CULL_NEAR_M === 110
+  && GRID_CULL_FAR_M === 118, 'grid cull cell/hysteresis');
+ok(GRID_CULL_NEAR_M < GRID_CULL_FAR_M, 'grid cull hysteresis ordered');
+// Same cell -> same key; adjacent cells (incl. negative side and
+// the x/z axes) -> distinct keys; key is total over the map extent.
+ok(gridCullKey(0, 0) === gridCullKey(83.9, 83.9), 'grid same cell');
+ok(gridCullKey(-0.1, 0) !== gridCullKey(0, 0), 'grid x axis split');
+ok(gridCullKey(0, -0.1) !== gridCullKey(0, 0), 'grid z axis split');
+ok(gridCullKey(84, 0) !== gridCullKey(0, 84), 'grid x/z not aliased');
+{
+  const seen = new Set<number>();
+  for (let x = -300; x < 300; x += 7.3)
+    for (let z = -300; z < 300; z += 7.3) seen.add(gridCullKey(x, z));
+  // Cells floor(-300/84)=-4 .. floor(299/84)=3 -> 8 per axis.
+  ok(seen.size === 64, `grid keys cover 8x8 cells, got ${seen.size}`);
+}
+
+
+// Drive68 lane14 census vs law (150 draws / 350k tris), world +
+// Drive59 residual estimate. Draws bought with tris headroom:
+// after must be fewer draws and still inside law at spawn+worst.
+{ const C = WORLD_CENSUS_D68L14;
+  ok(C.after.spawn198.draws < C.before.spawn198.draws
+    && C.after.worstDraws.draws < C.before.worstDraws.draws,
+    'D68 cull cuts world draws spawn+worst');
+  ok(C.after.spawn198.draws + C.residualD59.draws <= C.lawDraws
+    && C.after.spawn198.tris + C.residualD59.tris <= C.lawTris,
+    'D68 spawn frame estimate inside 150/350k law');
+  ok(C.after.worstTris.tris + C.residualD59.tris <= C.lawTris,
+    'D68 worst-tris pose estimate inside tri law'); }
 console.log(`perfCull tests: ${pass} PASS / ${fail} FAIL`);
 if (fail) process.exit(1);

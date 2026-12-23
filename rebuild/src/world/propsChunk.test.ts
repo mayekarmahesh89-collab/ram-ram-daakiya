@@ -89,10 +89,10 @@ check(B.staleProjectedDraws === 112 + (B.spawnSouthDraws - 2),
 // against cap minus the 15k/8 target-margin reserve. Census-
 // delta estimate, not a bundle re-measure. A re-measure beyond
 // the reserve FAILS; fix is a trim, never lowering the reserve.
-check(B.measuredTris === 260419 && B.measuredDraws === 112,
+check(B.measuredTris === 259887 && B.measuredDraws === 111,
   `measured spawn-south ${B.measuredTris} tris / ${B.measuredDraws} draws`);
-check(B.triCap - B.measuredTris === 39581
-  && B.drawCap - B.measuredDraws === 18,
+check(B.triCap - B.measuredTris === 40113
+  && B.drawCap - B.measuredDraws === 19,
   `margin ${B.triCap - B.measuredTris} tris / ${B.drawCap - B.measuredDraws} draws`);
 check(B.measuredTris <= B.triCap - B.triReserve,
   `measured ${B.measuredTris} tris <= cap - ${B.triReserve} reserve`);
@@ -101,9 +101,9 @@ check(B.measuredDraws <= B.drawCap - B.drawReserve,
 // Drift guard: reality vs the stale projection this file used to
 // assert. If a trim shrinks this, update the measurement — the
 // guard shrinking is the good outcome, deleting it is not.
-check(B.measuredTris - B.staleProjectedTris === -15576,
+check(B.measuredTris - B.staleProjectedTris === -16108,
   `drift vs stale projection ${B.measuredTris - B.staleProjectedTris} tris`);
-check(B.measuredDraws - B.staleProjectedDraws === -7,
+check(B.measuredDraws - B.staleProjectedDraws === -8,
   `drift vs stale projection +${B.measuredDraws - B.staleProjectedDraws} draws`);
 
 console.log(`propsChunk.test: ${pass} PASS`);

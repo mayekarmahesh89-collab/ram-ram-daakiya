@@ -17,8 +17,8 @@ const chk = (n: string, ok: boolean, d = '') => {
 };
 const all = Object.entries(PASSENGER_SEATS)
   .flatMap(([v, seats]) => seats.map(s => ({ v, s })));
-chk('9 passenger seats, every vehicle covered',
-  all.length === 9 && Object.keys(PASSENGER_SEATS).length === 6 &&
+chk('12 passenger seats, every vehicle covered',
+  all.length === 12 && Object.keys(PASSENGER_SEATS).length === 9 &&
   Object.values(PASSENGER_SEATS).every(s => s.length >= 1),
   all.map(({ s }) => s.id).join(','));
 chk('seat ids unique',
@@ -32,7 +32,7 @@ for (const { v, s } of all) {
   // Tandem seats (cycle carrier/scooter pillion) sit chest-to-back:
   // pelvis gap .39/.50 with driver leaned fwd is the real geometry;
   // bench/cab/bed passengers must clear the driver by >=.45.
-  const min = v === 'cycle' || v === 'scooter' ? .35 : .45;
+  const min = v === 'cycle' || v === 'scooter' || v === 'bike' ? .35 : .45;
   chk(`clear of driver ${s.id}`, dist >= min, dist.toFixed(2));
 }
 // Grounded contact fixes (driver SEAT comments are the source):
@@ -100,7 +100,7 @@ const emptyPose = (): any => ({ weight: 0, lean: 0, torsoYaw: 0, headYaw: 0,
 // Drive36 w06: scooter/auto were 36/34 — true lock 41/42 was never
 // asserted. Keep in sync with vehicles.ts steerDeg.
 const LOCK: Record<string, number> = { pickup: 42, cycle: 38, tractor: 36,
-  scooter: 41, auto: 42, truck: 32 };
+  scooter: 41, auto: 42, truck: 32, sedan: 38, lorry: 36, bike: 36 };
 for (const [id, s] of Object.entries(SEAT)) {
   ok(s.entryDur >= .85 && s.entryDur <= 1.35, `${id} entryDur in master-plan band`);
   // Palm law (Drive51 w11): wrist target is exactly the per-grip
@@ -187,8 +187,8 @@ ok(Math.abs(SEAT.cycle.gripL[0]) <= .19 && SEAT.cycle.lean <= .60 &&
   ok(gripAtLock.distanceTo(lock.gripL) < 1e-9,
     'cycle swept grip == palm socket at lock (Drive34)');
   const other = seatedPose(new THREE.Group(), 'scooter', 36, 1, 0, 0, 0, 0, emptyPose());
-  ok(other.hipsFwd === 0 && other.headPitch === 0,
-    'non-cycle hipsFwd/headPitch zero (Drive33)');
+  ok(other.hipsFwd === 0 && (other.headPitch ?? 0) < -.15,
+    'non-cycle hipsFwd zero, headPitch counter-pitches (Drive33/w14)');
 }
 // Passenger pose fills contact-truth fields (was stale driver data).
 for (const [id, seats] of Object.entries(PASSENGER_SEATS))
@@ -204,7 +204,7 @@ for (const [id, seats] of Object.entries(PASSENGER_SEATS))
     ok(Math.abs(pose.footL.distanceTo(pose.soleL) - .145) < 1e-9,
       `${id}/${seat.id} passenger ankle law`);
   }
-ok(SEATED_MATRIX.length === 24, 'seated matrix 6 veh x side/rear x straight/lock');
+ok(SEATED_MATRIX.length === 36, 'seated matrix 9 veh x side/rear x straight/lock');
 // Drive36 w06: finger-dir rotation + crank/shift sweeps. The headline
 // defect was wheel-vehicle fingers fixed while grips rotated steerRad
 // about the column; palm/ankle laws alone cannot see it (tautology),
@@ -460,7 +460,7 @@ if (fail2) process.exit(1);
       if (m.isMesh && (m.material as THREE.Material).name === 'glass')
         glass.push(m);
     });
-    const open = id === 'cycle' || id === 'scooter' || id === 'tractor';
+    const open = id === 'cycle' || id === 'scooter' || id === 'tractor' || id === 'bike';
     ok(open ? glass.length === 0 : glass.length === 5,
       `${id} fallback glass panes ${glass.length} (w03 ${open ? 'open, none' : '5 panes'})`);
     for (const m of glass) {
@@ -496,12 +496,15 @@ if (fail2) process.exit(1);
 // "Tap E — gaadi mein baitho" prompt line.
 {
   // @ts-ignore node builtin in test
+  // @ts-ignore node builtin in test
   const { readFileSync } = await import('node:fs');
   const mainSrc = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
-  ok(/promptAction === 'sit'\) \{ if \(!trySeat\(\)\) tryEnter\(\); \}/.test(mainSrc),
-    'prompt tap sit falls through to enter (Drive44 w09)');
-  ok(/!tryParcel\(\) && !trySeat\(\)\) tryEnter\(\)/.test(mainSrc),
-    'E dispatch seat->enter fallthrough (Drive44 w09)');
+  // Drive63 lane02: fallthrough generalised to the full E chain
+  // (seat -> ladder -> enter), order from promptPriority.ts.
+  ok(/promptAction === 'sit'\) \{ if \(!trySeat\(\) && !tryLadder\(\)\) tryEnter\(\); \}/.test(mainSrc),
+    'prompt tap sit falls through ladder to enter (Drive44 w09 + Drive63 lane02)');
+  ok(/!tryParcel\(\) && !tryHorse\(\) && !tryHouse\(\) && !trySeat\(\) && !tryLadder\(\)\) tryEnter\(\)/.test(mainSrc),
+    'E dispatch parcel->horse->house->seat->ladder->enter fallthrough (Drive44 w09 + Drive58 w02 + Drive59 w01)');
 }
 // Drive49 w15: low-back bench — interior tub vinyl top (backrest)
 // must stay <= seatY+.46 so the seated torso shows over it through
@@ -549,4 +552,266 @@ for (const id of ['pickup', 'truck'] as const) {
     'truck paint shader discard wired (Drive52 w02)');
 }
 console.log(`seated tests +Drive43 w03: ${pass} PASS / ${fail2} FAIL`);
+if (fail2) process.exit(1);
+// Drive58 w14 + lane6 steer-feel + bike/sedan sockets. Existing
+// six: lean/torsoYaw bit-identical to legacy buckets (palm-reach
+// calibration), head looks/rolls INTO the turn, soft centre,
+// counter-pitch all eight. Bike/sedan: socket sanity + palm law
+// through the real seatedPose (contact vs a GLB is NOT proven
+// here — no GLB picked yet; screenshot/FK gate owed).
+{
+  const { STEER_FEEL, SEAT_EXTRA, seatSocket, palmSurfaceGap } =
+    await import('./seated.ts');
+  ok(Object.keys(STEER_FEEL).length === 9, 'STEER_FEEL covers 9 (Drive59 lorry)');
+  for (const [id, f] of Object.entries(STEER_FEEL)) {
+    if (id in LOCK)
+      ok(f.lockDeg === LOCK[id], `${id} STEER_FEEL lockDeg == sim lock (w14)`);
+    const s = seatSocket(id as any);
+    ok(s.entryDur >= .85 && s.entryDur <= 1.35,
+      `${id} entryDur in master-plan band (lane6)`);
+    for (const wd of [0, f.lockDeg, -f.lockDeg]) {
+      const pose = seatedPose(new THREE.Group(), id as any, wd, 1,
+        0, 0, 0, 0, emptyPose());
+      ok(Math.abs(pose.handL.distanceTo(pose.gripL) -
+          palmWristOffset(id as any)) < 1e-9,
+        `${id} wd${wd} wristL palmOff from grip (lane6)`);
+      const piv = new THREE.Vector3(...s.pivot);
+      ok(Math.abs(pose.gripL.distanceTo(piv) -
+          new THREE.Vector3(...s.gripL).distanceTo(piv)) < 1e-9,
+        `${id} wd${wd} gripL on steer circle (lane6)`);
+      // Palm surface gap vs grip geometry, both hands.
+      for (const [hand, grip, side] of
+          [[pose.handL, pose.gripL, 1], [pose.handR, pose.gripR, -1]] as const) {
+        const finger = side > 0 ? pose.fingerL : pose.fingerR;
+        const { gap } = palmSurfaceGap(id as any, hand, finger, grip, wd);
+        ok(Math.abs(gap) <= .002,
+          `${id} wd${wd} side${side} palm gap ${(gap * 1000).toFixed(1)}mm (lane6)`);
+      }
+    }
+    const L = seatedPose(new THREE.Group(), id as any, f.lockDeg, 1, 0, 0, 0, 0, emptyPose());
+    const R = seatedPose(new THREE.Group(), id as any, -f.lockDeg, 1, 0, 0, 0, 0, emptyPose());
+    const S = seatedPose(new THREE.Group(), id as any, 0, 1, 0, 0, 0, 0, emptyPose());
+    ok(Math.abs(L.headYaw - f.headLook) < 1e-12 &&
+       Math.abs(R.headYaw + f.headLook) < 1e-12,
+      `${id} full-lock look into turn, mirrored (w14/lane6)`);
+    ok(L.headRoll < 0 && R.headRoll > 0,
+      `${id} head rolls into turn (w14 sign: +roll = top right)`);
+    ok(S.headYaw === 0 && S.headRoll === 0,
+      `${id} straight gaze/roll neutral (w14/lane6)`);
+    ok((S.headPitch ?? 0) < 0 && (L.headPitch ?? 0) <= (S.headPitch ?? 0) &&
+       (L.headPitch ?? 0) >= -.30,
+      `${id} counter-pitch straight+lock, capped (w14/lane6)`);
+    const quarter = seatedPose(new THREE.Group(), id as any,
+      f.lockDeg / 4, 1, 0, 0, 0, 0, emptyPose());
+    ok(Math.abs(quarter.headYaw) < f.headLook / 4,
+      `${id} soft centre: quarter lock < quarter look (w14/lane6)`);
+    const stacked = seatedPose(new THREE.Group(), id as any,
+      f.lockDeg, 1, .9, 0, 0, 0, emptyPose());
+    ok(stacked.headYaw === .85, `${id} headYaw clamp .85 (w14/lane6)`);
+    if (id in LOCK && !['bike','sedan','lorry'].includes(id)) { // legacy six; Drive59 measured sockets have own STEER_FEEL
+      // Drive66 lane10: scooter leanGain .30->.34 (worst fleet
+      // hand margin 0.5cm at lock; see SEAT.scooter) — the one
+      // deliberate break from the w14 legacy gains, probe-gated
+      // by the Drive66 margin block below.
+      const legacyLeanGain = id === 'tractor' ? .35 : id === 'cycle' ? .05
+        : id === 'scooter' ? .34 : s.wheel ? .08 : .30;
+      const legacyYawGain = id === 'tractor' ? 1.05 : s.wheel ? .45 : .85;
+      const legacyYawCap = id === 'tractor' ? .7 : s.wheel ? .4 : .65;
+      for (const wd of [-f.lockDeg, -f.lockDeg / 2, 0, f.lockDeg / 2, f.lockDeg]) {
+        const p = seatedPose(new THREE.Group(), id as any, wd, 1, 0, 0, 0, 0, emptyPose());
+        const lockK = Math.min(1, Math.abs(wd) / 35);
+        ok(Math.abs(p.lean - (s.lean + legacyLeanGain * lockK)) < 1e-12 &&
+          Math.abs(p.torsoYaw - Math.max(-legacyYawCap, Math.min(legacyYawCap,
+            wd * Math.PI / 180 * legacyYawGain))) < 1e-12,
+          `${id} wd${wd} lean/torsoYaw legacy-identical (w14)`);
+      }
+    }
+  }
+  // Bike/sedan socket sanity (authored, GLB gate still owed).
+  ok(Math.abs(SEAT_EXTRA.bike.gripL[0] + SEAT_EXTRA.bike.gripR[0]) < 1e-9,
+    'bike grips symmetric (lane6)');
+  ok(SEAT_EXTRA.sedan.seat[1] + .92 < 1.52,
+    'sedan pagdi top under 1.52 roof model (lane6)');
+  const sedanMesh = new THREE.Group();
+  updateSteerVisual(sedanMesh, 'sedan' as any, 0);
+  ok(!!sedanMesh.userData.steerWheel && !!sedanMesh.userData.contactProps,
+    'sedan code wheel + interior tub built (lane6)');
+  const bikeMesh = new THREE.Group();
+  updateSteerVisual(bikeMesh, 'bike' as any, 0);
+  ok(!!bikeMesh.userData.contactProps, 'bike peg props built (lane6)');
+  const cyc = seatedPose(new THREE.Group(), 'cycle', 38, 1, 0, 0, 0, 0, emptyPose());
+  ok(Math.abs((cyc.headPitch ?? 0) + .45 * cyc.lean) < 1e-12,
+    'cycle headPitch unchanged (w14)');
+}
+console.log(`seated tests +Drive58 lane6: ${pass} PASS / ${fail2} FAIL`);
+if (fail2) process.exit(1);
+// Drive63 lane15 seating audit: driver butt/sole surface gaps,
+// modelled limb demand straight+lock (clamps arm .533 / leg .760),
+// bike peg prop on the measured socket, sedan/lorry tub is
+// fallback-only, fallback open-vehicle body top == seat.
+{
+  const { DRIVER_SURFACES, driverSurfaceErrors, driverReach } =
+    await import('./seated.ts');
+  const surfErrs = driverSurfaceErrors();
+  ok(surfErrs.length === 0,
+    `driver surfaces butt[-31,21]mm sole[-2,5]mm (lane15+Drive68 sedan) ${surfErrs.join(';')}`);
+  // Pinned worst modelled demand per vehicle (straight arm /
+  // lock arm / leg), +-12mm model tolerance. Bike was .551/.563,
+  // lorry lock .563, sedan lock .512 before lane15.
+  const PIN: Record<string, [number, number, number]> = {
+    // Drive66 lane10 re-pinned after socket fixes (dense sweep):
+    cycle: [.405, .512, .671], scooter: [.454, .497, .511],
+    tractor: [.460, .460, .659], auto: [.404, .451, .494],
+    pickup: [.428, .496, .387], truck: [.438, .465, .552],
+    sedan: [.346, .442, .472], lorry: [.402, .497, .601], // Drive68 sedan crown fix seat .585/z-.04/lean .18
+    bike: [.479, .489, .478],
+  };
+  for (const [id, s] of Object.entries(SEAT)) {
+    const m = DRIVER_SURFACES[id as keyof typeof DRIVER_SURFACES];
+    const r = driverReach(id as any);
+    console.log(`  ${id} butt ${((s.seat[1] - m.seat) * 1000).toFixed(0)}mm ` +
+      `sole ${id === 'cycle' ? 'crank' : ((s.footL[1] - m.foot) * 1000).toFixed(0) + 'mm'} ` +
+      `arm ${r.armStraight.toFixed(3)}/${r.arm.toFixed(3)} leg ${r.leg.toFixed(3)} (${m.src})`);
+    ok(r.arm <= .533 && r.leg <= .760,
+      `${id} modelled demand inside IK clamps arm ${r.arm.toFixed(3)} leg ${r.leg.toFixed(3)} (lane15)`);
+    const pin = PIN[id];
+    ok(Math.abs(r.armStraight - pin[0]) <= .012 &&
+       Math.abs(r.arm - pin[1]) <= .012 &&
+       Math.abs(r.leg - pin[2]) <= .012,
+      `${id} reach pinned ${pin.join('/')} got ${r.armStraight.toFixed(3)}/${r.arm.toFixed(3)}/${r.leg.toFixed(3)} (lane15)`);
+    // Hip height law: pelvis 9cm over the seat surface, and the
+    // grip sits in a sane band over/ahead of the seat.
+    const gripDy = s.gripL[1] - s.seat[1];
+    const gripHz = Math.hypot(s.gripL[0] - s.seat[0], s.gripL[2] - s.seat[2]);
+    ok(gripDy >= .15 && gripDy <= .50 && gripHz >= .30 && gripHz <= .70,
+      `${id} grip +${gripDy.toFixed(2)}m over seat, ${gripHz.toFixed(2)}m horizontal (lane15)`);
+  }
+  // Bike peg prop: top == measured peg top .286 at the foot
+  // socket x/z (lane6 prop topped .34, 8cm ahead of the sole).
+  {
+    const mesh = new THREE.Group();
+    updateSteerVisual(mesh, 'bike', 0);
+    const pegs = mesh.userData.contactProps as THREE.Mesh;
+    const bb = new THREE.Box3().setFromObject(pegs);
+    ok(Math.abs(bb.max.y - .286) < .002 && bb.min.x <= -.16 &&
+       bb.max.x >= .16 && bb.min.z <= -.10 && bb.max.z >= -.10,
+      `bike peg prop top ${bb.max.y.toFixed(3)} spans foot socket (lane15)`);
+  }
+  // Sedan/lorry: tub on fallback (no rim pivot), removed when
+  // the GLB rim pivot arrives; pickup tub stays either way.
+  for (const id of ['sedan', 'lorry'] as const) {
+    const mesh = new THREE.Group();
+    updateSteerVisual(mesh, id, 0);
+    ok(Array.isArray(mesh.userData.contactProps),
+      `${id} fallback interior tub built (lane15)`);
+    const tub = mesh.userData.contactProps as THREE.Mesh[];
+    mesh.userData.steerRimPivot = new THREE.Group();
+    updateSteerVisual(mesh, id, 0);
+    ok(!mesh.userData.contactProps &&
+       tub.every(m => !mesh.children.includes(m)),
+      `${id} tub removed on GLB swap, real interior stands (lane15)`);
+  }
+  {
+    const mesh = new THREE.Group();
+    mesh.userData.steerRimPivot = new THREE.Group();
+    updateSteerVisual(mesh, 'pickup', 0);
+    ok(Array.isArray(mesh.userData.contactProps),
+      'pickup hollow shell keeps tub with GLB (lane15)');
+  }
+  // Fallback open vehicles: body top == driver seat surface.
+  const { fallbackVehicle } = await import('./assets.ts');
+  for (const id of ['cycle', 'scooter', 'bike'] as const) {
+    const { group } = fallbackVehicle(id);
+    const body = group.children[0] as THREE.Mesh;
+    const top = new THREE.Box3().setFromObject(body).max.y;
+    ok(Math.abs(top - SEAT[id].seat[1]) < 1e-6,
+      `${id} fallback body top ${top.toFixed(2)} == seat (lane15)`);
+  }
+  // Drive64 lane10: tractor fallback seatbox cushion top == seat
+  // socket (was 25cm butt float over the body box, hero visible).
+  {
+    const { group } = fallbackVehicle('tractor');
+    const tops = group.children.map(c =>
+      new THREE.Box3().setFromObject(c).max.y);
+    ok(tops.some(t => Math.abs(t - SEAT.tractor.seat[1]) < 1e-6),
+      `tractor fallback cushion top == seat ${SEAT.tractor.seat[1]} (lane10 tops ${tops.map(t=>t.toFixed(2))})`);
+  }
+}
+console.log(`seated tests +Drive63 lane15: ${pass} PASS / ${fail2} FAIL`);
+if (fail2) process.exit(1);
+// Drive65 laneI: traffic occupant silhouette seated on the SEAT
+// socket (was buried 100-610mm under it / head through pickup
+// roof from a stale TRAFFIC_FIT seat copy in main.ts).
+{
+  const { occupantGeometry, trafficOccupantFit, OCCUPANT_TOP } =
+    await import('./seated.ts');
+  const bb = new THREE.Box3().setFromBufferAttribute(
+    occupantGeometry('pickup' as any).attributes.position as THREE.BufferAttribute);
+  // Drive70 lane11: limbed occupant — crown still OCCUPANT_TOP,
+  // legs now reach below the butt origin to the foot sockets
+  // (pickup ankle ~10cm under seat level), torso butt at 0.
+  ok(bb.min.y < -.08 && bb.min.y > -.13
+    && Math.abs(bb.max.y - OCCUPANT_TOP) < .002,
+    `occupant geo limbed ${bb.min.y.toFixed(3)}..${OCCUPANT_TOP} got ${bb.min.y.toFixed(3)}..${bb.max.y.toFixed(3)} (laneI+70)`);
+  // Known cab roofs (SEAT comments): pickup glass/roof 1.619,
+  // truck roof 2.295. Crown must clear by >=50mm (head law).
+  const ROOF: Record<string, number> = { pickup: 1.619, truck: 2.295 };
+  for (const [id, s] of Object.entries(SEAT)) {
+    const f = trafficOccupantFit(id as any);
+    console.log(`  ${id} occupant butt ${(f.pos[1] - s.seat[1]).toFixed(3)}m ` +
+      `crown ${f.headTopY.toFixed(3)} rotX ${f.rotX.toFixed(3)} (laneI)`);
+    ok(f.pos[0] === s.seat[0] && f.pos[2] === s.seat[2]
+      && Math.abs(f.pos[1] - (s.seat[1] - .01)) < 1e-9,
+      `${id} occupant butt on driver socket, 10mm compression (laneI)`);
+    ok(Math.abs(f.rotX - s.lean * .55) < 1e-12 && f.rotX >= 0 && f.rotX <= .35,
+      `${id} occupant lean follows SEAT lean (laneI)`);
+    // Seated crown band: 0.78-0.88m over the cushion (standing
+    // capsule was 1.075m butt->crown before laneI).
+    const crown = f.headTopY - s.seat[1];
+    ok(crown >= .78 && crown <= .88,
+      `${id} occupant crown ${crown.toFixed(3)}m over seat (laneI)`);
+    if (ROOF[id]) ok(f.headTopY <= ROOF[id] - .05,
+      `${id} occupant crown ${f.headTopY.toFixed(3)} clears roof ${ROOF[id]} (laneI)`);
+  }
+}
+// Drive67 lane11: laneI fit must be WIRED in main.ts (it shipped
+// unwired: traffic kept the stale TRAFFIC_FIT.seat capsule).
+{
+  // @ts-ignore node builtin in test
+  // @ts-ignore node builtin in test (Drive68: was the lone tsc error)
+  const { readFileSync } = await import('node:fs');
+  const mainSrc = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  ok(mainSrc.includes('trafficOccupantFit(id)')
+    && mainSrc.includes('occupantGeometry(id)') // Drive69 lane07 limbed occupant
+    && !mainSrc.includes('TRAFFIC_FIT[id].seat'),
+    'traffic occupant wired to seated.ts fit, stale seat gone (lane11)');
+  // Passenger stale sockets aligned with Drive66 driver fixes.
+  const { PASSENGER_SEATS: PS } = await import('./seated.ts');
+  ok(Math.abs(PS.sedan[0].pos[0] + SEAT.sedan.seat[0]) < 1e-9
+    && Math.abs(PS.lorry[0].pos[1] - SEAT.lorry.seat[1]) < 1e-9,
+    'sedan passenger mirrors driver x, lorry passenger at driver seat height (lane11)');
+}
+console.log(`seated tests +Drive65 laneI: ${pass} PASS / ${fail2} FAIL`);
+if (fail2) process.exit(1);
+
+// Drive66 lane10 seating audit gate: hand-to-grip margin, grip
+// centre alignment, hip/knee sanity for every driver socket.
+// Before: scooter margin 0.5cm (elbow 152deg), cycle 1.4cm,
+// pickup knee 42deg, sedan grip centre 4.0cm off seat centre.
+{
+  const { driverReach: reach66 } = await import('./seated.ts');
+  for (const [id, s] of Object.entries(SEAT)) {
+    const r = reach66(id as any);
+    const marginCm = (.98 * .544 - r.arm) * 100;
+    ok(marginCm >= 2.0,
+      `${id} dense arm margin ${marginCm.toFixed(1)}cm >= 2cm, elbow ${r.elbowDeg.toFixed(0)}deg (Drive66 lane10)`);
+    const gripOffCm = Math.abs((s.gripL[0] + s.gripR[0]) / 2 - s.seat[0]) * 100;
+    ok(gripOffCm <= 1.0,
+      `${id} grip centre ${gripOffCm.toFixed(1)}cm off seat centre <= 1cm (Drive66 lane10)`);
+    ok(r.kneeDeg >= 55 && r.hipDeg >= 45 && r.hipDeg <= 110,
+      `${id} knee ${r.kneeDeg.toFixed(0)}deg >= 55, hip ${r.hipDeg.toFixed(0)}deg in [45,110] (Drive66 lane10)`);
+    console.log(`  lane10 ${id} margin ${marginCm.toFixed(1)}cm elbow ${r.elbowDeg.toFixed(0)} hip ${r.hipDeg.toFixed(0)} knee ${r.kneeDeg.toFixed(0)} gripOff ${gripOffCm.toFixed(1)}cm`);
+  }
+}
+console.log(`seated tests +Drive66 lane10: ${pass} PASS / ${fail2} FAIL`);
 if (fail2) process.exit(1);

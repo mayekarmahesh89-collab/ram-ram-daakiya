@@ -97,7 +97,8 @@ const cands = (x: number, z: number) =>
 // --- climb-contact decision (push vs climb) ---
 {
   const contact = (id: string, cls: any, y1: number, stepUp: number) =>
-    ({ nx: 0, nz: 1, pen: 0.1, id, cls, y0: 0, y1, stepUp });
+    ({ nx: 0, nz: 1, pen: 0.1, id, cls, y0: 0, y1, stepUp,
+      footprintR: 1, thinM: 1, material: 'earth', vehiclePushable: false });
   chk('chabutra contact climbs', isClimbContact(contact('c', 'steppable', 0.32, 0.35), 0.02));
   chk('plinth .34 climbs', isClimbContact(contact('p', 'steppable', 0.34, 0.35), 0));
   chk('0.45 step blocks', !isClimbContact(contact('t', 'steppable', 0.45, 0.35), 0));

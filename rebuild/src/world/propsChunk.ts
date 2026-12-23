@@ -85,8 +85,8 @@ export const PROPS_BUDGET = {
   baselineTris: 90864,       // submitted before split (45,432 x 2)
   staleProjectedTris: 275995,  // Drive44-era projection, superseded
   staleProjectedDraws: 119,    // Drive44-era projection, superseded
-  measuredTris: 260419,      // Drive53 w06 trim census-delta estimate
-  measuredDraws: 112,        // Drive53 w06: +5 draws for -15,632 tris
+  measuredTris: 259887,      // Drive59 w10 fresh-census delta estimate
+  measuredDraws: 111,        // Drive59 w10: world census -532 tris / -1 draw vs Drive53
   triReserve: 15000,         // fail above triCap - 15,000
   drawReserve: 8,            // fail above drawCap - 8
   triCap: 300000,
