@@ -1,6 +1,7 @@
 declare const process: any;
 // heroCloth.test.ts — Drive32 w56. Run: node --experimental-strip-types
 import { clothWeight, clothTarget, clothStep, clothDisp, clothColour,
+  heroFallbackColour,
   CLOTH_LEVER, CLOTH_ZONE, clothZone, clothPack, satchelWeight,
   ZONE_SPRING, clothStepK, clothTargetZone, windGust, windTarget,
   gaitKick, seatedPin, frontPress, rippleAmp, dustAmount }
@@ -49,21 +50,42 @@ chk('dt spike finite+small', Number.isFinite(p) && Math.abs(p) < .1);
 chk('disp sprint ~5cm', near(clothDisp(.38), .052, .004));
 chk('disp lever', CLOTH_LEVER === .14 && clothDisp(0) === 0);
 
-// Colour bands (linear, post-tint audit values from heroCloth.ts).
-const cream = clothColour(.68, .49, .35);
-chk('cream pulled down', cream[0] < .60 && cream[0] > .50);
-chk('cream warmed', cream[2] / cream[0] < .35 / .68);
-const pagdi = clothColour(.14, .036, .008);
+// Colour bands (linear, Drive58 w05 post-tint audit values).
+const cream = clothColour(.58, .40, .27);
+chk('cream pulled down sun-safe', cream[0] < .50 && cream[0] > .38);
+chk('cream warmed', cream[2] / cream[0] < .27 / .58);
+const pagdi = clothColour(.12, .030, .006);
 chk('pagdi lifted+saturated',
-  pagdi[0] > .14 && pagdi[1] / pagdi[0] < .036 / .14);
-const kurta = clothColour(.028, .020, .017);
+  pagdi[0] > .12 && pagdi[1] / pagdi[0] < .030 / .12);
+const kurta = clothColour(.024, .016, .013);
 chk('kurta shadow lifted warm',
-  kurta[0] > .038 && kurta[0] - kurta[2] > .028 - .017);
-const skin = clothColour(.47, .20, .11);
-chk('skin untouched', near(skin[0], .47, .01) && near(skin[1], .20, .01)
-  && near(skin[2], .11, .01));
+  kurta[0] > .034 && kurta[0] - kurta[2] > .024 - .013);
+const skin = clothColour(.40, .165, .086);
+chk('skin untouched', near(skin[0], .40, .01) && near(skin[1], .165, .01)
+  && near(skin[2], .086, .01));
 const white = clothColour(1, 1, 1);
-chk('pure white cannot survive', white[0] < .85);
+chk('pure white cannot survive', white[0] < .75 && white[2] < .65);
+// Dead-atlas fallback identity: pagdi/skin/kurta/cream distinct,
+// nothing near-white (the Ratin pure-white regression).
+const fbPagdi = heroFallbackColour('Head', 1.65, 0);
+const fbSkin = heroFallbackColour('Head', 1.48, .05);
+const fbBeard = heroFallbackColour('Head', 1.42, .08);
+const fbKurta = heroFallbackColour('Spine2', 1.15, .1);
+const fbHem = heroFallbackColour('Hips', .8, .12);
+const fbHand = heroFallbackColour('RightHand', .85, .05);
+const fbJutti = heroFallbackColour('LeftFoot', .05, .1);
+chk('fallback pagdi saffron', fbPagdi[0] > fbPagdi[1] * 3 && fbPagdi[0] > .3);
+chk('fallback skin brown', fbSkin[0] > fbSkin[1] && fbSkin[1] > fbSkin[2]
+  && fbSkin[0] < .45);
+chk('fallback beard dark', Math.max(...fbBeard) < .06);
+chk('fallback kurta dark', Math.max(...fbKurta) < .12);
+chk('fallback hem warm cream not white',
+  fbHem[0] > .35 && fbHem[2] / fbHem[0] < .55 && Math.min(...fbHem) < .3);
+chk('fallback hand=skin, jutti dark',
+  near(fbHand[0] / fbSkin[0], fbHand[1] / fbSkin[1], .05)
+  && Math.max(...fbJutti) < .2);
+for (const c of [fbPagdi, fbSkin, fbBeard, fbKurta, fbHem, fbHand, fbJutti])
+  chk('fallback never near-white', Math.min(...c) < .65);
 for (const c of [cream, pagdi, kurta, skin, white])
   chk('colour finite in range',
     c.every(x => Number.isFinite(x) && x >= 0 && x <= 1.2));

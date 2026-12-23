@@ -3,12 +3,17 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clothPack, clothTargetZone, clothStepK, windGust, windTarget,
+  heroFallbackColour,
   gaitKick, rippleAmp, ZONE_SPRING, CLOTH_ZONE } from './heroCloth.ts'; // w56 + Drive37 X05
 import { createPlant, stepPlant } from './heroFootplant.ts'; // Drive37 W01
-import { breathScaleFor, counterYawPhase, heroArmBoost, heroArmWidth, heroCounterRoll, heroCounterYaw, heroLean, heroRunArmBoost, heroStanceNarrow } from './heroGait.ts'; // Drive37 W02 + Drive43/44 walk life + Drive49 run arms + Drive56 w05 arm width
+import { breathScaleFor, counterYawPhase, heroArmBoost, heroArmWidth, heroCounterRoll, heroCounterYaw, heroFootDorsiflex, heroHipYaw, heroKneeDrive, heroLean, heroRunArmBoost, heroStanceNarrow, heroPelvisDamp, heroBobDamp, heroFlightWarp, heroElbowFlex, heroCrouchPose, heroAirPose, heroGaitWeights } from './heroGait.ts'; // Drive37 W02 + Drive43/44 walk life + Drive49 run arms + Drive56 w05 arm width + Drive58 w06 duck-walk laws + Drive60 w01 pelvis/flight/elbow/jump-crouch
 import { handFrameQuat, palmAngleDeg } from './palmFrame.ts'; // Drive37 S01
 import { carryBlend, type CarryPose } from './carryPose.ts'; // Drive38 P02 setCarry
-import { npcArmSwing, npcCounterPose } from './npcGait.ts'; // Drive42 w10 arm boost + Drive54 w09 counter-roll/yaw trim
+import { npcArmSwing, npcCounterPose, npcVariant, npcLean, npcBank,
+  npcFootDorsiflex, npcKneeDrive, type NpcVariant } from './npcGait.ts'; // +Drive61 wA
+import { VEHICLE_FAR_CULL_M, VEHICLE_DETAIL_CULL_M, isVehicleFarDetail } from './perfCull.ts';
+import { themeGradeRGB, themeMaterial, attachThemeDetail,
+  npcFallbackColour, unifyPersonMaterials } from './theme.ts';
 
 // Salvage GLBs (deploy set, 2026-12-14): real-world metres, ground origin y=0,
 // nose -Z for every vehicle. We wrap each in a group rotated PI so the game
@@ -37,7 +42,11 @@ export interface MaterialCensusRow {
   person: string; state: string; url: string;
   materials: { name: string; colour: [number, number, number];
     map: boolean; mapDecoded: boolean; colourSpace: string;
-    vertexColours: boolean; whiteRisk: boolean; fallback: boolean }[];
+    vertexColours: boolean; vertexMean: [number, number, number];
+    whiteRisk: boolean; fallback: boolean;
+    // Drive60 w06 theme census: recipe actually on the material,
+    // so a person drifting off the hero cloth response is visible.
+    kind: string; envMapIntensity: number; roughness: number }[];
   whiteRisk: number; ok: boolean;
 }
 export const materialCensus: MaterialCensusRow[] = [];
@@ -58,7 +67,7 @@ export function mapDecoded(map: THREE.Texture | null | undefined): boolean {
 
 /** White-risk: near-white albedo with nothing carrying colour — no decoded
  *  map and no vertex colours. Authored pale paper is tinted in HERO_MAT. */
-function censusPerson(model: THREE.Object3D, url: string) {
+export function censusPerson(model: THREE.Object3D, url: string) { // exported for white-gate test
   const seen = new Map<string, MaterialCensusRow['materials'][number]>();
   model.traverse(o => {
     const m = o as THREE.Mesh;
@@ -68,15 +77,34 @@ function censusPerson(model: THREE.Object3D, url: string) {
       const std = mat as THREE.MeshStandardMaterial;
       const c = std.color ?? new THREE.Color(1, 1, 1);
       const decoded = mapDecoded(std.map);
+      // Drive58 w05: vertexColours used to exempt a material from
+      // the white gate sight-unseen — the merged white hero (white
+      // material x white baked verts) passed census. Sample the
+      // actual baked mean; effective albedo = colour x vertex mean.
+      const vMean: [number, number, number] = [1, 1, 1];
+      const colAttr = m.geometry?.getAttribute?.('color');
+      if (std.vertexColors && colAttr?.count) {
+        const stride = Math.max(1, Math.floor(colAttr.count / 512));
+        let n = 0; vMean[0] = vMean[1] = vMean[2] = 0;
+        for (let i = 0; i < colAttr.count; i += stride) {
+          vMean[0] += colAttr.getX(i); vMean[1] += colAttr.getY(i);
+          vMean[2] += colAttr.getZ(i); n++;
+        }
+        vMean[0] /= n; vMean[1] /= n; vMean[2] /= n;
+      }
+      const eff = [c.r * vMean[0], c.g * vMean[1], c.b * vMean[2]];
       const row = { name: std.name || '(unnamed)',
         colour: [+c.r.toFixed(3), +c.g.toFixed(3), +c.b.toFixed(3)] as
           [number, number, number],
         map: !!std.map, mapDecoded: decoded,
         colourSpace: std.map?.colorSpace ?? '',
         vertexColours: !!std.vertexColors,
-        whiteRisk: !decoded && !std.vertexColors &&
-          Math.min(c.r, c.g, c.b) >= .92,
-        fallback: !!std.userData?.b1Fallback };
+        vertexMean: vMean.map(v => +v.toFixed(3)) as [number, number, number],
+        whiteRisk: !decoded && Math.min(...eff) >= .80,
+        fallback: !!std.userData?.b1Fallback,
+        kind: std.userData?.themeKind ?? std.type,
+        envMapIntensity: std.envMapIntensity ?? 1,
+        roughness: std.roughness ?? 1 };
       seen.set(mat.uuid, row);
     }
   });
@@ -134,11 +162,135 @@ function embeddedGLB(url: string): string | undefined {
   return map[url.split('/').pop() ?? url] ?? map[url];
 }
 
-function parseEmbedded(b64: string): Promise<GLTF> {
+function embeddedBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return loader.parseAsync(bytes.buffer, '');
+  return bytes;
+}
+
+/** Drive62 lane10: bundle.mjs gzips each GLB before base64
+ *  (8.89 MB -> 4.36 MB of base64 at Drive62 sizes). Inflate with the
+ *  native DecompressionStream — no fetch/XHR/eval, so the panel
+ *  zero-fetch guard is untouched. Plain (pre-Drive62) payloads are
+ *  detected by the missing gzip magic and pass through unchanged,
+ *  so old bundles/dev maps keep working. A browser without
+ *  DecompressionStream (pre-2023) rejects loudly via loadGLTF's
+ *  caller-visible error path instead of silently boxing. */
+async function embeddedBytesAsync(b64: string): Promise<Uint8Array> {
+  const bytes = embeddedBytes(b64);
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes; // plain GLB
+  if (typeof DecompressionStream === 'undefined')
+    throw new Error('gzip GLB payload needs DecompressionStream ' +
+      '(Chrome 80+/Safari 16.4+) — rebuild bundle without gzip');
+  const stream = new Blob([bytes.slice()]).stream()
+    .pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// Drive58 w05 WHITE CHARACTER root cause: GLTFLoader swallows a
+// failed texture decode (loadTextureImage catch -> null), so a
+// panel blob:/CSP failure erased the map AND the evidence it ever
+// existed. heroMapState then read "legacy", mergeSkinned baked the
+// BalochHero material colour (no baseColorFactor = white, no
+// COLOR_0) into every vertex, and castColour's Quaternius bone
+// bands do not match the Mixamo rig — pure white skin/kurta/pagdi.
+// Recovery: re-decode the embedded image bytes directly
+// (createImageBitmap on a Blob, else a data: URL <img>) — neither
+// path fetches a blob: URL, so the panel CSP class cannot block
+// it. Any slot still dead after this gets coloured fallbacks in
+// preserveHeroTextures, never white.
+export interface GlbTexSlot { material: string;
+  slot: 'map' | 'normalMap'; image: string; mime: string;
+  bytes: Uint8Array }
+/** Material -> embedded image plan from raw GLB bytes. Only
+ *  uniquely-named materials (a name collision cannot be mapped
+ *  back to scene materials safely). Pure; unit-tested on hero.glb. */
+export function glbTexturePlan(bytes: Uint8Array): GlbTexSlot[] {
+  try {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (dv.getUint32(0, true) !== 0x46546c67) return [];
+    const jlen = dv.getUint32(12, true);
+    const j = JSON.parse(new TextDecoder().decode(
+      bytes.subarray(20, 20 + jlen)));
+    const binOff = 20 + jlen + 8;
+    const names = (j.materials ?? []).map((m: any) => m.name ?? '');
+    const out: GlbTexSlot[] = [];
+    for (const mat of j.materials ?? []) {
+      if (!mat.name || names.filter((n: string) => n === mat.name).length > 1)
+        continue;
+      const slots: [GlbTexSlot['slot'], any][] = [
+        ['map', mat.pbrMetallicRoughness?.baseColorTexture],
+        ['normalMap', mat.normalTexture]];
+      for (const [slot, ref] of slots) {
+        const tex = ref && j.textures?.[ref.index];
+        const img = tex && j.images?.[tex.source];
+        const bv = img && j.bufferViews?.[img.bufferView];
+        if (!img || !bv?.byteLength) continue;
+        const off = binOff + (bv.byteOffset ?? 0);
+        out.push({ material: mat.name, slot,
+          image: img.name ?? String(tex.source),
+          mime: img.mimeType ?? 'image/jpeg',
+          bytes: bytes.subarray(off, off + bv.byteLength) });
+      }
+    }
+    return out;
+  } catch { return []; }
+}
+async function decodeEmbeddedImage(bytes: Uint8Array, mime: string):
+    Promise<CanvasImageSource> {
+  const blob = new Blob([bytes.slice()], { type: mime });
+  if (typeof createImageBitmap !== 'undefined') {
+    try { return await createImageBitmap(blob); } catch { /* img path */ }
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 32768)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  const img = new Image();
+  img.src = `data:${mime};base64,${btoa(bin)}`;
+  await img.decode();
+  return img;
+}
+/** Fill any null/dead map/normalMap slot from the GLB's own bytes.
+ *  Returns slots recovered. Never throws: fallbacks cover failure. */
+export async function recoverEmbeddedTextures(
+    scene: THREE.Object3D, bytes: Uint8Array): Promise<number> {
+  const plan = glbTexturePlan(bytes);
+  if (!plan.length) return 0;
+  const byName = new Map<string, THREE.MeshStandardMaterial[]>();
+  scene.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      const std = mat as THREE.MeshStandardMaterial;
+      if (!std.name) continue;
+      const list = byName.get(std.name) ?? [];
+      if (!list.some(x => x.uuid === std.uuid)) list.push(std);
+      byName.set(std.name, list);
+    }
+  });
+  let recovered = 0;
+  for (const slot of plan) {
+    const mats = (byName.get(slot.material) ?? [])
+      .filter(std => !mapDecoded(std[slot.slot]));
+    if (!mats.length) continue;
+    try {
+      const image = await decodeEmbeddedImage(slot.bytes, slot.mime);
+      for (const std of mats) {
+        const tex = new THREE.Texture(image as any);
+        tex.flipY = false; // glTF UV convention, as GLTFLoader sets
+        tex.name = slot.image;
+        tex.colorSpace = slot.slot === 'map'
+          ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = 4; tex.needsUpdate = true;
+        std[slot.slot] = tex; std.needsUpdate = true; recovered++;
+      }
+    } catch { /* preserveHeroTextures fallback colours cover it */ }
+  }
+  if (recovered) console.info(
+    `recovered ${recovered} embedded texture slot(s) without blob fetch`);
+  return recovered;
 }
 
 export function loadGLTF(url: string): Promise<GLTF> {
@@ -146,7 +298,12 @@ export function loadGLTF(url: string): Promise<GLTF> {
   if (!p) {
     const b64 = embeddedGLB(url);
     if (b64) {
-      p = parseEmbedded(b64);
+      p = embeddedBytesAsync(b64).then(async bytes => {
+        const gltf = await loader.parseAsync(
+          bytes.buffer as ArrayBuffer, '');
+        await recoverEmbeddedTextures(gltf.scene, bytes);
+        return gltf;
+      });
     } else if (PANEL) {
       p = Promise.reject(new Error(
         `panel bundle missing embedded GLB: ${url} — rebuild with bundle.mjs (zero-fetch)`));
@@ -349,11 +506,14 @@ function castColour(key: string, bone: string,
 // NPC GLBs: 34-49 prims each (GLTFLoader makes one SkinnedMesh per prim,
 // one flat material each) = ~212 draws for 5 NPCs. Bake material colour into
 // vertex colours and merge all prims sharing a skeleton into ONE SkinnedMesh.
-function mergeSkinned(model: THREE.Object3D, url: string) {
+function mergeSkinned(model: THREE.Object3D, url: string,
+    variant?: NpcVariant) {
   const key = castKey(url);
   const meshes: THREE.SkinnedMesh[] = [];
   model.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) meshes.push(m); });
-  if (meshes.length < 2) return;
+  // Drive60 w06: early return used to leave raw GLB materials
+  // (env 1.0, possible white) beside the hero; unify in place.
+  if (meshes.length < 2) { unifyPersonMaterials(model, key); return; }
   const parts: THREE.BufferGeometry[] = [];
   for (const m of meshes) {
     const src = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
@@ -380,6 +540,11 @@ function mergeSkinned(model: THREE.Object3D, url: string) {
     const colors = new Float32Array(n * 3);
     const bones = m.skeleton?.bones ?? [];
     const plain = /eye|face_features/i.test(mat?.name ?? '');
+    // Drive60 w06 white fallback: white material + no COLOR_0 + no
+    // map is the hero white-bug shape; it used to bake a white
+    // villager. Dress it by person+bone instead (theme.ts).
+    const whitePrim = !plain && !existing && !mat?.map
+      && Math.min(col.r, col.g, col.b) >= .8;
     for (let i = 0; i < n; i++) {
       let r = (existing ? existing.getX(i) : 1) * col.r;
       let g = (existing ? existing.getY(i) : 1) * col.g;
@@ -388,7 +553,31 @@ function mergeSkinned(model: THREE.Object3D, url: string) {
         let k = 0;
         for (let j = 1; j < 4; j++)
           if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j;
-        [r, g, b] = castColour(key, bones[si.getComponent(i, k)]?.name ?? '', r, g, b);
+        const bone = bones[si.getComponent(i, k)]?.name ?? '';
+        if (whitePrim) [r, g, b] = npcFallbackColour(key, bone);
+        else [r, g, b] = castColour(key, bone, r, g, b);
+        // Drive61 wA per-instance colour variant: same-GLB villagers
+        // (Sunita/Amro/Kamla/Rajbala, Tau/Balwan/Driver) were
+        // colour-identical clones. Rotate/scale SATURATED CLOTH
+        // only — skin band (castColour's test), hair and light
+        // cloth (white pagdi/cream pajama, low saturation) keep
+        // their identity, value/saturation stay in the rusty
+        // palette, and hue rotation preserves v so the white
+        // gate cannot trip. Geometry is per-person already
+        // (skeletonClone + fresh merged geometry), so no shared
+        // buffer is mutated.
+        if (variant && (variant.hueShift || variant.valMul !== 1 ||
+            variant.satMul !== 1) &&
+            /^(Head|neck_01|pelvis|spine_|upperarm_|lowerarm_|thigh_|calf_)/.test(bone) &&
+            !(r > g && g > b && r < .55 && g / r > .28 && g / r < .5 &&
+              b / r > .06 && b / r < .32)) {
+          const [h, s, v] = hueSat(r, g, b);
+          if (s > .3 && v > .07)
+            [r, g, b] = fromHSV((h + variant.hueShift + 360) % 360,
+              Math.min(1, s * variant.satMul), v * variant.valMul);
+        }
+      } else if (whitePrim) {
+        [r, g, b] = npcFallbackColour(key, 'spine_02');
       }
       // The flat per-prim colours read washed/toy under the sun: a touch of
       // saturation back, plus a dust gradient (bind-pose y: feet/hems darker,
@@ -398,6 +587,10 @@ function mergeSkinned(model: THREE.Object3D, url: string) {
       r = Math.max(0, (luma + (r - luma) * 1.05) * dust);
       g = Math.max(0, (luma + (g - luma) * 1.05) * dust);
       b = Math.max(0, (luma + (b - luma) * 1.05) * dust);
+      // Drive60 w06 rusty grade: dusty desat + warm + soft-knee
+      // cap, same family as hero cloth cream pull-down (FFF3E0
+      // pajama no longer clips white beside the hero).
+      [r, g, b] = themeGradeRGB(r, g, b);
       colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
     }
     part.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -405,7 +598,7 @@ function mergeSkinned(model: THREE.Object3D, url: string) {
     parts.push(part);
   }
   const merged = mergeGeometries(parts, false);
-  if (!merged) return;
+  if (!merged) { unifyPersonMaterials(model, key); return; } // w06
   const first = meshes[0];
   // Matte cloth instead of flat standard shading. Hour15: sheen .35 +
   // specular .35 was washing the cast out — a warm sheen veil over the
@@ -413,12 +606,13 @@ function mergeSkinned(model: THREE.Object3D, url: string) {
   // where the camera looks. Cut both hard so baked fold/prim shading and
   // normal shading carry the form; a whisper of sheen stays for the
   // fabric edge against the sun. Same one draw.
+  // Drive60 w06: themeMaterial('cloth') = this recipe PLUS the
+  // hero's envMapIntensity .10 (was default 1.0, 10x hero env),
+  // and attachThemeDetail adds the weave grain the hero atlas
+  // has and flat NPC vertex colours lacked. Same one draw.
   const single = new THREE.SkinnedMesh(merged,
-    new THREE.MeshPhysicalMaterial({
-      vertexColors: true, roughness: .96, side: THREE.DoubleSide,
-      sheen: .16, sheenRoughness: .92, sheenColor: new THREE.Color(0xffe0b8),
-      specularIntensity: .22,
-    }));
+    attachThemeDetail(themeMaterial('cloth',
+      { side: THREE.DoubleSide, name: `theme-cloth-${key}` }), 110));
   single.bind(first.skeleton, first.bindMatrix);
   first.parent?.add(single);
   for (const m of meshes) m.parent?.remove(m);
@@ -458,6 +652,14 @@ const PAINT: Record<string, PaintSpec> = {
   scooter: { tint: 0xe8a89c, metalness: .04, roughness: .50, clearcoat: .42, clearcoatRoughness: .36, fallback: 0x9c463c },
   auto:    { tint: 0xf2e0b4, metalness: .04, roughness: .52, clearcoat: .32, clearcoatRoughness: .40, fallback: 0xc79e2e },
   truck:   { tint: 0xf2e2cc, metalness: .03, roughness: .66, clearcoat: .14, clearcoatRoughness: .62, fallback: 0xb0a48e },
+  // Drive59 Digiboy palette texture carries colour; near-white tint
+  // only (repaint worker owns hue), clearcoat = taxi paint glint.
+  // Drive59 w07 dust/rust: near-white tint (palette+weathering baked
+  // in GLB), roughness up / clearcoat down vs integration draft so
+  // the baked dust does not read as showroom gloss in sun.
+  sedan:   { tint: 0xf5efe6, metalness: .04, roughness: .58, clearcoat: .22, clearcoatRoughness: .5, fallback: 0xd8d2c4 },
+  lorry:   { tint: 0xf2e8d8, metalness: .03, roughness: .66, clearcoat: .10, clearcoatRoughness: .6, fallback: 0xc7b299 },
+  bike:    { tint: 0xf0e9e2, metalness: .06, roughness: .55, clearcoat: .25, clearcoatRoughness: .45, fallback: 0x5a4a42 },
 };
 const PAINT_DEFAULT: PaintSpec = { tint: 0xf5efe4, metalness: .04, roughness: .56, clearcoat: .28, clearcoatRoughness: .45, fallback: 0x7a4a3a };
 
@@ -466,13 +668,22 @@ const PAINT_DEFAULT: PaintSpec = { tint: 0xf5efe4, metalness: .04, roughness: .5
 // draws/tris). Variant 0 = identity = the shipped PAINT tint above.
 // Multipliers are RGB triples applied on top of spec.tint; values >1
 // lift a channel (sun-faded cream/ochre) without repainting the atlas.
+// Drive63 lane15 rusty-theme cap: variants stay in the warm
+// dusty family (blue channel never above red, no channel lifted
+// past 1.18) — the old faded-blue/teal variants (blue lift to
+// 1.18 on cycle/auto/truck) clashed with the hero-matched rusty
+// theme Ratin asked for. Identity hues kept: olive/sage/ochre/
+// cream/rust-red rotations of each vehicle's own paint.
 export const PAINT_VARIANTS: Record<string, [number, number, number][]> = {
-  pickup:  [[1, 1, 1], [.70, .84, 1.08], [.78, 1.04, .70]],   // maroon / faded blue / faded green
+  pickup:  [[1, 1, 1], [.82, .88, .70], [.95, .82, .66]],   // maroon / faded olive / ochre
   tractor: [[1, 1, 1], [1.08, .76, .52], [.80, .96, .78]],   // red / orange / olive
-  cycle:   [[1, 1, 1], [1.18, .72, .62], [.68, .86, 1.18]],  // green / rust-red / teal-blue
-  scooter: [[1, 1, 1], [1.22, 1.16, .94], [.62, .96, 1.06]], // red / faded cream / teal
-  auto:    [[1, 1, 1], [.68, .92, 1.10], [1.12, .70, .70]],  // yellow / green-teal / orange-red
-  truck:   [[1, 1, 1], [.76, .88, 1.10], [1.10, .84, .66]],  // white-green / blue cab / ochre
+  cycle:   [[1, 1, 1], [1.18, .72, .62], [1.10, 1.02, .82]], // green / rust-red / faded cream
+  scooter: [[1, 1, 1], [1.18, 1.12, .92], [.78, .92, .70]],  // red / faded cream / olive
+  auto:    [[1, 1, 1], [.72, .95, .68], [1.12, .70, .70]],   // yellow / faded green / orange-red
+  truck:   [[1, 1, 1], [1.05, .90, .70], [1.10, .84, .66]],  // white-green / pale ochre / ochre
+  sedan:   [[1, 1, 1], [.88, .92, .80], [1.06, .92, .74]],   // taxi / sage / warm cream
+  lorry:   [[1, 1, 1], [.86, .90, .78], [1.08, .86, .68]],
+  bike:    [[1, 1, 1], [1.14, .78, .70], [.90, .96, .80]],
 };
 export function paintVariantMul(id: string, variant: number): [number, number, number] {
   const list = PAINT_VARIANTS[id] ?? [[1, 1, 1]];
@@ -514,15 +725,15 @@ export function truckRearWindowDiscard(
 // Never recoloured: plates, cargo, dash/interior, mirrors, grille.
 const NEVER_PAINT = /plate|crate|sack|mirror|grille|dash|interior/i;
 const GLASS_NAME = /glass|window|windshield/i;
-const LAMP_NAME = /light|lamp|indicator/i;
+const LAMP_NAME = /light|lamp|indicator|turnsignal/i; // Drive60 w10 Digiboy turnsignal
 // Drive25 W15 P0: headlights_glass is a transparent lens over the lamp,
 // not window glass — classify it before GLASS_NAME (which it also matches).
 const LAMP_LENS = /headlights_glass/i;
 // Worn leather/vinyl seat: finish only. Canvas/canopy/roof: dead matte.
 const SEAT_NAME = /seat|sit|leather/i;
-const CLOTH_NAME = /canvas|canopy|roof/i;
+const CLOTH_NAME = /canvas|canopy|roof|sack|crate/i; // lane15: sack/crate dead-map fallback (matte, no repaint)
 // Dark metal trim: finish only, colour (mostly) untouched.
-const TRIM = /bumper|misc|pipe|iron|chrome|exhaust/i;
+const TRIM = /bumper|misc|pipe|iron|chrome|exhaust|^trim$/i; // Drive59 w07: Digiboy 'trim' fell through to shared-atlas paint (clearcoat on interior/cargo)
 // Body-paint-sounding names. `bed` gets the darker bedTint; mudguards
 // (tractor daak_wheelFlapM) are paint despite the "wheel" in the name.
 const PAINT_NAME = /body|hull|paint|frame|flap|fender|mudguard|bed/i;
@@ -558,7 +769,7 @@ function sharpen(map: THREE.Texture | null) {
   if (map && map.anisotropy < 4) { map.anisotropy = 4; map.needsUpdate = true; }
 }
 
-function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
+export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { // exported for tyre-white census test (Drive59 w04)
   const spec = PAINT[id] ?? PAINT_DEFAULT;
   const vmul = paintVariantMul(id, variant); // B33 paint variant
   // Drive25 W15 P0: named lamp materials, returned so main.ts can drive
@@ -567,6 +778,7 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
   // empty and main.ts keeps its overlay boxes for them.
   const lamps: Record<string, THREE.MeshStandardMaterial> = {};
   const detail: THREE.Mesh[] = []; // Wave3 perf: distance-culled in vehicleMesh
+  const farDetail: THREE.Mesh[] = []; // Drive59 w10: seat/column/rim/interior, culled sooner
   // Materials shared across several meshes are atlases (scooter/truck/auto
   // use ONE material for body + wheels). Those must be cloned per treatment
   // so tinting the body never tints the tyres, and vice versa. Cloning a
@@ -623,11 +835,41 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
       mat = std.clone();
       sharpen(mat.map);
       if (kind === 'tyre') {
-        // Drive3: LIGHTEN, not darken — the old 0xc2b6a6 multiply crushed
-        // sidewalls to pure black and rear tyres vanished behind the
-        // bumper from the chase camera (Ratin: "box without tyres").
-        // Warm dusty lift keeps tread detail and reads as worn rubber.
-        mat.color.multiply(new THREE.Color(1.45, 1.35, 1.22));
+        // Drive59 w04 WHITE TYRES (Ratin 2026-12-22: "vehicles still
+        // white tyres / not rendering properly"). The Drive3 lighten
+        // multiply (1.45,1.35,1.22) assumed a dark base colour; the
+        // Drive58 w11 GLB audit of all six vehicles proves the
+        // opposite: no COLOR_0 on any wheel prim, textured tyres
+        // have white/absent baseColorFactor (pickup Tires, tractor
+        // daak_*TireM absent; scooter/auto/truck atlas (1,1,1)) —
+        // darkness lives only in the map (wheel-UV medians sRGB
+        // 24-77). So the lift paled decoded rubber and a dead map
+        // (panel blob/CSP decode failure, the hero-white hole;
+        // vehicles had no dead-map fallback) shipped white x1.45,
+        // clipping to pure white under sun+hemi+env+ACES. Cycle's
+        // flat iron (.16,.17,.19 linear) lifted to mid-grey 132.
+        // Rubber is now never brighter than its source and never
+        // white in any load state: decoded map (or vertex colours)
+        // gets a dusty darken, clamped <=1 per channel first;
+        // no/dead map drops the map for fallback rubber (same
+        // 0x2e2a26 as fallbackTyreMat). Darken .88/.84/.78 is the
+        // w11collider value, picked over w11-white-tyres
+        // .72/.70/.66: authored medians are already dark (pickup
+        // 24 -> 19 under .72 re-creates the Drive3 "box without
+        // tyres" vanishing sidewall; .88 lands ~22-72, tread/hub
+        // detail kept) while the white failure was the >1 lift +
+        // dead map, both removed either way. Census gate:
+        // tyreWhite.test.ts (white-base + dead map fails census
+        // untreated, passes treated).
+        if (mapDecoded(mat.map) || mat.vertexColors)
+          mat.color.setRGB(Math.min(mat.color.r, 1) * .88,
+            Math.min(mat.color.g, 1) * .84,
+            Math.min(mat.color.b, 1) * .78);
+        else {
+          mat.map = null;
+          mat.color.setHex(0x2e2a26);
+          mat.userData.tyreFallback = true; // qa-hook: dead-map rubber marker for census/QA
+        }
         mat.metalness = 0; // B33/L5: rubber is dielectric (was .10)
         mat.roughness = .86; // >= .85 standard
       } else if (kind === 'rim') {
@@ -635,6 +877,13 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
         // steel so the hub reads from behind; rim_color (.3 grey) lands
         // as warm worn alloy. Metalness gives the sun glint.
         mat.color.lerp(new THREE.Color(0x7a7268), .5);
+        // Drive64 lane10: Digiboy rim base (.62,.58,.50 linear)
+        // x COLOR_0 .88 x map survived the lerp at ~.41 linear
+        // (~sRGB 170) — a pale disc inside the dark tyre, half
+        // of Ratin's "white tyres" read. Cap rim luminance at
+        // dusty-steel .30; pickup rims (.25/.11) untouched.
+        const rimMax = Math.max(mat.color.r, mat.color.g, mat.color.b);
+        if (rimMax > .30) mat.color.multiplyScalar(.30 / rimMax);
         mat.metalness = .45;
         mat.roughness = .42;
       } else if (kind === 'glass') {
@@ -664,21 +913,43 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
         mat.alphaTest = 0;
         mat.depthWrite = false;
         mat.emissiveIntensity = 0;
-      } else if (kind === 'seat') {
+      } else if (kind === 'seat' || kind === 'cloth') {
+        // Drive63 lane15: same dead-map white hole as the tyres.
+        // Cycle seat_leather / canvas_sack ship white base + map;
+        // Digiboy seat ships .88/.84/.78 + map + vertex colours.
+        // Finish-only treatment left a dead map (or a pale unmapped
+        // base) as a white saddle/seat/canopy in the sun. Decoded
+        // map or vertex colours keep their authored colour; dead
+        // map drops to worn leather / dusty canvas.
+        if (!mat.vertexColors
+            && ((mat.map && !mapDecoded(mat.map))
+              || (!mat.map
+                && Math.min(mat.color.r, mat.color.g, mat.color.b) > .8))) {
+          mat.map = null;
+          mat.color.setHex(kind === 'seat' ? 0x5a4232 : 0x8a7a5c);
+          mat.userData.seatFallback = true; // qa-hook: dead-map seat/cloth marker for census/QA
+        }
         mat.metalness = 0;
-        mat.roughness = .62; // worn leather/vinyl sheen
-      } else if (kind === 'cloth') {
-        mat.metalness = 0;
-        mat.roughness = .96;
+        mat.roughness = kind === 'seat' ? .62 : .96; // worn leather sheen / dead matte canvas
       } else { // trim: chrome glints, iron/pipe is rough metal, bumper/misc
         // is mostly black plastic and painted metal in the atlases.
         const name = mat.name || '';
         if (/chrome/i.test(name)) {
-          mat.color.multiply(new THREE.Color(1.18, 1.18, 1.22));
+          // Drive63 lane15: lift clamped <=1 and warm — the old
+          // (1.18,1.18,1.22) blue lift could push pale chrome past
+          // white in sun, against the rusty theme.
+          mat.color.setRGB(Math.min(1, mat.color.r * 1.14),
+            Math.min(1, mat.color.g * 1.10),
+            Math.min(1, mat.color.b * 1.02));
           mat.metalness = .65; mat.roughness = .28;
         } else if (/pipe|iron|exhaust/i.test(name)) {
           mat.color.multiply(new THREE.Color(1.02, .96, .9)); // heat/dust tint
           mat.metalness = .45; mat.roughness = .45;
+        } else if (name === 'trim') {
+          // Drive59 Digiboy trim = interior plastic/cargo/chrome
+          // folded into one dusty matte material in preprocess
+          // (rough .85 authored): keep it, no metal sheen.
+          mat.metalness = 0; mat.roughness = Math.max(.8, mat.roughness);
         } else {
           mat.metalness = .22; mat.roughness = .55;
         }
@@ -693,6 +964,23 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
       else if (/head/.test(n)) lamps.head = mat;   // headlights
       else if (/rear/.test(n)) lamps.tail = mat;
     }
+    // Drive68 lane11 white-tyre rendering: the scene DOES have a
+    // PMREM sky env (main.ts; the PAINT comment's "no envmap" is
+    // stale), and the boot traverse that caps envMapIntensity at
+    // .55 only sees meshes present at boot — every GLB vehicle
+    // loads after it and kept the default 1.0. Dark rubber at
+    // env 1.0 picks up a pale sky sheen at grazing angles (the
+    // sidewall read Ratin called white tyres), rims/trim glint
+    // past dusty steel, seat/cloth wash out. Cap per treatment
+    // at clone time so every instance (player/traffic/parked,
+    // fallback swap) carries it: rubber/seat/cloth matte .25-.3,
+    // paint/rim/trim the boot cap .55, glass keeps .8 for the
+    // windshield glint (opacity .2 player cab still reads clear).
+    mat.envMapIntensity = kind === 'tyre' ? .25
+      : kind === 'seat' || kind === 'cloth' ? .3
+      : kind === 'glass' || kind === 'lampLens' ? .8
+      : kind === 'lamp' ? .4 : .55;
+    mat.userData.treatment = kind; // Drive69 lane07: merge/proxy anti-white caps read this
     clones.set(key, mat);
     return mat;
   };
@@ -705,11 +993,16 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
       if (LAMP_LENS.test(name)) return 'lampLens';
       if (GLASS_NAME.test(name)) return 'glass';
       if (LAMP_NAME.test(name)) return 'lamp';
+      // Drive63 lane15: seat/cloth BEFORE never-paint — cycle
+      // canvas_sack/pine_crate matched NEVER_PAINT (sack|crate)
+      // and bypassed treatment entirely: white base + dead map =
+      // white sack/crate. Seat/cloth treatment is finish +
+      // dead-map fallback only, never a repaint.
+      if (SEAT_NAME.test(name)) return 'seat'; // before wheel: daak_wheelSitM is a seat
+      if (CLOTH_NAME.test(name)) return 'cloth';
       if (NEVER_PAINT.test(name)) return null;
       if (/rim/i.test(name)) return 'rim'; // before wheel: pickup wheel_FL_rim_* are hubs, not rubber
       if (TYRE_NAME.test(name)) return 'tyre';
-      if (SEAT_NAME.test(name)) return 'seat'; // before wheel: daak_wheelSitM is a seat
-      if (CLOTH_NAME.test(name)) return 'cloth';
       if (/wheel/i.test(name) && !/flap|fender|mudguard/i.test(name)) return 'tyre';
       if (isWheelMesh) return 'tyre'; // atlas material on a wheel: darken this clone only
       if (TRIM.test(name)) return 'trim';
@@ -726,10 +1019,18 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
     // nobody can see. They are also distance-detail (see vehicleMesh):
     // hidden beyond 70 m, where a 10 cm lamp is sub-pixel in fog anyway.
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const detailName = /glass|lamp|light|mirror|rim_color/i;
+    const detailName = /glass|lamp|light|mirror|rim_color|turnsignal|indicator/i; // Drive59 w10: Digiboy turnsignal prim
     if (detailName.test(mesh.name) || mats.some(m => detailName.test(m.name || ''))) {
       mesh.castShadow = false;
       detail.push(mesh);
+    } else if (isVehicleFarDetail(mesh.name)
+        || mats.some(m => isVehicleFarDetail(m.name || ''))) {
+      // Drive59 w10: interior/hub prims cast no shadow (it lands
+      // inside body/tyre shadow) and hide past VEHICLE_FAR_CULL_M.
+      // Digiboy sedan/lorry: seat+column+4 rims = 6 draws saved
+      // far, 6 shadow draws saved at every distance.
+      mesh.castShadow = false;
+      farDetail.push(mesh);
     }
     if (Array.isArray(mesh.material)) {
       mesh.material = mesh.material.map(mat => {
@@ -830,6 +1131,7 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
     }
   }
   model.userData.detailMeshes = detail;
+  model.userData.farDetailMeshes = farDetail; // Drive59 w10
   return lamps;
 }
 
@@ -850,7 +1152,7 @@ function treatVehicle(model: THREE.Object3D, id: string, variant = 0) {
 // was detail/no-cast; merged rim casts, +191 tris/wheel in shadow).
 // Cycle: body 6 -> 4, steer 4 -> 2, wheels already merged. A failed
 // merge leaves the model untouched.
-function mergeSameMaterial(model: THREE.Object3D) {
+export function mergeSameMaterial(model: THREE.Object3D) { // exported Drive69 lane07 (env-cap test)
   const groups = new Map<string, THREE.Mesh[]>();
   model.traverse(o => {
     const m = o as THREE.Mesh;
@@ -905,6 +1207,17 @@ function mergeSameMaterial(model: THREE.Object3D) {
     mat.color.setRGB(1, 1, 1); mat.vertexColors = true;
     mat.roughness = wavg(m => m.roughness);
     mat.metalness = wavg(m => m.metalness);
+    // Drive69 lane07 white-tyre rendering: the merged material
+    // cloned the BIGGEST prim, so a tyre merged with trim/paint
+    // inherited its envMapIntensity (.55) and a metalness average
+    // — the Drive68 per-treatment env cap (.25 rubber) was lost
+    // in the merge and the sidewall sheen came back. Env is the
+    // group MINIMUM (a merge can only get matter, never paler);
+    // any tyre in the group makes the merged finish dielectric.
+    mat.envMapIntensity = Math.min(...list.map(m =>
+      (m.material as THREE.MeshStandardMaterial).envMapIntensity));
+    if (list.some(m => (m.material as THREE.MeshStandardMaterial)
+        .userData.treatment === 'tyre')) mat.metalness = 0;
     const phys = mat as THREE.MeshPhysicalMaterial;
     if (phys.isMeshPhysicalMaterial)
       phys.clearcoat = wavg(m => (m as THREE.MeshPhysicalMaterial).clearcoat ?? 0);
@@ -921,10 +1234,12 @@ const VEHICLE_URL: Record<string, string> = {
   pickup: 'assets/pickup.glb', tractor: 'assets/tractor.glb',
   cycle: 'assets/cycle.glb', scooter: 'assets/scooter.glb',
   auto: 'assets/auto.glb', truck: 'assets/truck.glb',
+  sedan: 'assets/sedan.glb', lorry: 'assets/lorry.glb',
+  bike: 'assets/bike.glb', // Drive59 Digiboy (preprocessed parts GLBs)
 };
 
-/** Preload all six vehicle GLBs at startup (drive3) so switching with
- *  1-6 never shows a fallback body. Failures are swallowed here — the
+/** Preload all nine vehicle GLBs at startup (drive3) so switching with
+ *  1-9 never shows a fallback body. Failures are swallowed here — the
  *  vehicleMesh for that id retries via loadGLTF and surfaces the error
  *  in the HUD if it still fails. */
 export function preloadVehicles(): Promise<void> {
@@ -955,18 +1270,32 @@ const FALLBACK: Record<string, FallbackSpec> = {
   // glass box around the seated hero (was .8/.35 solid box).
   tractor: { w: 1.45, len: 3.2, bodyH: .7, cabH: 0, cabLen: 0, cabZ: -.5,
              rF: .546, rR: .827, track: 1.5, wheelW: .3, axleF: 1.2, axleR: -.98, layout: 'four' },
-  scooter: { w: .4, len: 1.8, bodyH: .55, cabH: 0, cabLen: 0, cabZ: -.2,
+  // Drive63 lane15: open-vehicle fallback body top (.42+bodyH)
+  // == SEAT seat.y, as cycle already was (.87) — scooter top was
+  // .97 vs seat .87 and bike .97 vs .81, burying the seated
+  // hero's butt 10/16cm inside the fallback box until GLB load
+  // (forever on load failure). Drive64 lane10: bike seat .785
+  // (measured slope) -> bodyH .365, top stays == seat.
+  scooter: { w: .4, len: 1.8, bodyH: .45, cabH: 0, cabLen: 0, cabZ: -.2,
              rF: .23, rR: .23, track: 0, wheelW: .13, axleF: .67, axleR: -.67, layout: 'two' },
   auto:    { w: 1.2, len: 2.5, bodyH: .65, cabH: .75, cabLen: 1.6, cabZ: -.1,
              rF: .27, rR: .27, track: 1.15, wheelW: .24, axleF: 1.04, axleR: -1.0, layout: 'auto' },
   truck:   { w: 1.75, len: 5.2, bodyH: .9, cabH: .9, cabLen: 1.6, cabZ: 1.7,
              rF: .36, rR: .36, track: 1.69, wheelW: .26, axleF: 1.47, axleR: -1.13, layout: 'four' },
+  sedan:   { w: 1.72, len: 4.07, bodyH: .55, cabH: .55, cabLen: 1.9, cabZ: -.15,
+             rF: .31, rR: .31, track: 1.53, wheelW: .20, axleF: 1.25, axleR: -1.20, layout: 'four' },
+  lorry:   { w: 1.70, len: 3.87, bodyH: .80, cabH: .80, cabLen: 1.35, cabZ: 1.15,
+             rF: .268, rR: .268, track: 1.22, wheelW: .20, axleF: 1.25, axleR: -.85, layout: 'four' },
+  bike:    { w: .42, len: 1.94, bodyH: .365, cabH: 0, cabLen: 0, cabZ: -.1,
+             rF: .309, rR: .309, track: 0, wheelW: .11, axleF: .618, axleR: -.618, layout: 'two' },
 };
 const FALLBACK_DEFAULT: FallbackSpec = FALLBACK.pickup;
-const fallbackTyreMat = new THREE.MeshStandardMaterial({ color: 0x2e2a26, roughness: .9, metalness: 0 }); // B33 tyre metalness 0
-const fallbackHubMat = new THREE.MeshStandardMaterial({ color: 0x9a9284, roughness: .45, metalness: .45 });
+const fallbackTyreMat = new THREE.MeshStandardMaterial({ color: 0x2e2a26, roughness: .9, metalness: 0, envMapIntensity: .25 }); // B33 tyre metalness 0; Drive68 env sheen cap
+// Drive63 lane15: hub = the GLB rim lerp target (dusty steel),
+// not pale 0x9a9284 — fallback wheels read white-hubbed in sun.
+const fallbackHubMat = new THREE.MeshStandardMaterial({ color: 0x7a7268, roughness: .5, metalness: .45, envMapIntensity: .55 });
 const fallbackGlassMat = new THREE.MeshStandardMaterial({ color: 0x2c3a40, roughness: .12, metalness: .1,
-  transparent: true, opacity: .35, depthWrite: false }); // Drive42 w15 translucent; Drive43 w03 depthWrite off (parked/traffic too, was solid-depth see-through box)
+  transparent: true, opacity: .35, depthWrite: false, envMapIntensity: .8 }); // Drive42 w15 translucent; Drive43 w03 depthWrite off (parked/traffic too, was solid-depth see-through box)
 fallbackGlassMat.name = 'glass'; // seated.ts ensureCabGlass clears it to .20 on the player gaadi (was unnamed+opaque: seated hero invisible inside the fallback cab box until GLB load, forever on loadError)
 
 export function fallbackVehicle(id: string, variant = 0) { // exported for seated.test geometry gate (Drive43 w03)
@@ -981,6 +1310,19 @@ export function fallbackVehicle(id: string, variant = 0) { // exported for seate
     }));
   body.position.y = .42 + f.bodyH / 2; // body bottom ~0.42m: wheel tops + hubs show below it
   body.castShadow = true; g.add(body);
+  if (id === 'tractor') {
+    // Drive64 lane10: open vehicle, hero visible — fallback body
+    // top 1.12 left the seated butt floating 25cm over the box
+    // (lane15 flagged, unfixed). Seatbox + cushion to the SEAT
+    // socket (top 1.37 at z-.48), same vinyl as the cab tubs.
+    const seatbox = new THREE.Mesh(new THREE.BoxGeometry(.52, .19, .58),
+      new THREE.MeshStandardMaterial({ color: 0x6a4a38, roughness: .8, metalness: 0, envMapIntensity: .3 }));
+    seatbox.position.set(0, 1.215, -.48); seatbox.castShadow = true;
+    const cushion = new THREE.Mesh(new THREE.BoxGeometry(.46, .06, .52),
+      new THREE.MeshStandardMaterial({ color: 0x5a4232, roughness: .72, metalness: 0, envMapIntensity: .3 }));
+    cushion.position.set(0, 1.34, -.48); cushion.castShadow = true;
+    g.add(seatbox, cushion);
+  }
   if (f.cabH > 0) {
     // Drive43 w03: hollow panes, not a solid glass brick the
     // seated hero/grips sat inside (Drive42 verifier). Front/
@@ -1049,6 +1391,148 @@ export function fallbackVehicle(id: string, variant = 0) { // exported for seate
   return { group: g, spin, steer, wheelInfo };
 }
 
+
+/** Drive63 lane14 far-vehicle proxy: past VEHICLE_DETAIL_CULL_M a
+ *  gaadi still submitted its core prims one by one (sedan/lorry
+ *  8 draws: body/trim/door pair/4 tyres; trim alone 11,772 tris on
+ *  the lorry). Build ONE merged, vertex-cluster-decimated proxy
+ *  per material band (gloss/matte, vertex colours like
+ *  mergeSameMaterial; mapped/emissive materials keep their own
+ *  merged mesh) baked in model space, and swap core<->proxy at
+ *  the detail tier. At >70 m in 85-340 m fog the decimation cell
+ *  (5.5 cm) and frozen wheel spin/door angle are sub-pixel; near
+ *  field is untouched. Transparent/emissive prims are never
+ *  proxied (they are detail-tier and already hidden far). */
+function decimateCluster(geo: THREE.BufferGeometry, cell: number):
+    THREE.BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const nor = geo.getAttribute('normal');
+  const uv = geo.getAttribute('uv');
+  const col = geo.getAttribute('color');
+  const clusters = new Map<string, number>();
+  const outPos: number[] = [], outNor: number[] = [];
+  const outUv: number[] = [], outCol: number[] = [];
+  const counts: number[] = [];
+  const remap = new Uint32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = Math.round(x / cell) + ',' + Math.round(y / cell)
+      + ',' + Math.round(z / cell);
+    let idx = clusters.get(key);
+    if (idx === undefined) {
+      idx = counts.length; clusters.set(key, idx); counts.push(0);
+      outPos.push(0, 0, 0); outNor.push(0, 0, 0);
+      outUv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+      outCol.push(col ? col.getX(i) : 1, col ? col.getY(i) : 1,
+        col ? col.getZ(i) : 1);
+    }
+    remap[i] = idx; counts[idx]++;
+    outPos[idx * 3] += x; outPos[idx * 3 + 1] += y; outPos[idx * 3 + 2] += z;
+    if (nor) { outNor[idx * 3] += nor.getX(i);
+      outNor[idx * 3 + 1] += nor.getY(i); outNor[idx * 3 + 2] += nor.getZ(i); }
+  }
+  for (let i = 0; i < counts.length; i++) {
+    const n = counts[i];
+    outPos[i * 3] /= n; outPos[i * 3 + 1] /= n; outPos[i * 3 + 2] /= n;
+    const l = Math.hypot(outNor[i * 3], outNor[i * 3 + 1],
+      outNor[i * 3 + 2]) || 1;
+    outNor[i * 3] /= l; outNor[i * 3 + 1] /= l; outNor[i * 3 + 2] /= l;
+  }
+  const idxArr: number[] = [];
+  for (let t = 0; t + 2 < pos.count; t += 3) {
+    const a = remap[t], b = remap[t + 1], c = remap[t + 2];
+    if (a !== b && b !== c && a !== c) idxArr.push(a, b, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(outNor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(outCol, 3));
+  g.setIndex(idxArr);
+  return g;
+}
+
+export function buildFarProxy(model: THREE.Object3D, detail: THREE.Mesh[], // exported Drive69 lane07 (env-cap test)
+    farDetail: THREE.Mesh[]): { proxy: THREE.Group; core: THREE.Mesh[] } {
+  const core: THREE.Mesh[] = [];
+  model.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+    if (detail.includes(m) || farDetail.includes(m)) return;
+    if (Array.isArray(m.material)) return;
+    const mat = m.material as THREE.MeshStandardMaterial;
+    if (!mat.isMeshStandardMaterial || mat.transparent) return;
+    if (mat.emissiveIntensity > 0
+      && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0) return;
+    core.push(m);
+  });
+  const proxy = new THREE.Group();
+  proxy.name = 'far-proxy';
+  if (core.length < 3) return { proxy, core: [] }; // no saving, no swap
+  model.updateMatrixWorld(true);
+  const groups = new Map<string, { mat: THREE.MeshStandardMaterial;
+    parts: THREE.BufferGeometry[]; cast: boolean; recv: boolean;
+    envMin: number; hasTyre: boolean }>();
+  for (const m of core) {
+    const mat = m.material as THREE.MeshStandardMaterial;
+    const mapped = !!(mat.map || mat.emissiveMap || mat.normalMap
+      || mat.roughnessMap || mat.metalnessMap || mat.aoMap
+      || mat.bumpMap || mat.alphaMap);
+    const key = mapped ? 'mat:' + mat.uuid
+      : 'band:' + (mat.roughness < .68 ? 'gloss' : 'matte');
+    let grp = groups.get(key);
+    if (!grp) {
+      const clone = mat.clone();
+      if (!mapped) { clone.color.setRGB(1, 1, 1); clone.vertexColors = true; }
+      grp = { mat: clone, parts: [], cast: false, recv: false,
+        envMin: Infinity, hasTyre: false };
+      groups.set(key, grp);
+    }
+    grp.cast = grp.cast || m.castShadow;
+    grp.recv = grp.recv || m.receiveShadow;
+    // Drive69 lane07: proxy group material cloned its FIRST prim;
+    // an unmapped tyre banded with trim inherited trim env .55.
+    grp.envMin = Math.min(grp.envMin, mat.envMapIntensity);
+    if (mat.userData.treatment === 'tyre') grp.hasTyre = true;
+    const src = m.geometry.index ? m.geometry.toNonIndexed()
+      : m.geometry.clone();
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', src.getAttribute('position'));
+    if (src.getAttribute('normal'))
+      g.setAttribute('normal', src.getAttribute('normal'));
+    else { g.computeVertexNormals(); }
+    const n = src.getAttribute('position').count;
+    const uvSrc = src.getAttribute('uv');
+    if (uvSrc) g.setAttribute('uv', uvSrc);
+    else g.setAttribute('uv',
+      new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    const col = new Float32Array(n * 3);
+    const c = mapped ? { r: 1, g: 1, b: 1 } : mat.color;
+    const old = src.getAttribute('color');
+    for (let i = 0; i < n; i++) {
+      col[i * 3] = c.r * (old ? old.getX(i) : 1);
+      col[i * 3 + 1] = c.g * (old ? old.getY(i) : 1);
+      col[i * 3 + 2] = c.b * (old ? old.getZ(i) : 1);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.applyMatrix4(m.matrixWorld); // model space (model at origin)
+    grp.parts.push(g);
+  }
+  for (const grp of groups.values()) {
+    const merged = mergeGeometries(grp.parts, false);
+    if (!merged) return { proxy: new THREE.Group(), core: [] };
+    grp.mat.envMapIntensity = grp.envMin; // anti-white, as merge
+    if (grp.hasTyre) grp.mat.metalness = 0;
+    const mesh = new THREE.Mesh(decimateCluster(merged, .055), grp.mat);
+    mesh.name = 'far-proxy-mesh';
+    mesh.castShadow = grp.cast; mesh.receiveShadow = grp.recv;
+    proxy.add(mesh);
+  }
+  proxy.visible = false;
+  model.add(proxy);
+  return { proxy, core };
+}
+
 /** Group returned immediately with a wheeled fallback body; the real GLB
  *  swaps in when loaded (userData.loaded). Driving stays disabled in
  *  main.ts until loaded (or loadError, which the HUD surfaces). */
@@ -1072,24 +1556,63 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     // the shadow pass uses an orthographic camera and is skipped —
     // detail already castShadow=false, so it pays nothing there.
     const detail = (model.userData.detailMeshes ?? []) as THREE.Mesh[];
-    if (detail.length) {
+    const farDetail = (model.userData.farDetailMeshes ?? []) as THREE.Mesh[];
+    // Drive59 w10: mergeSameMaterial above may have replaced prims
+    // (pickup rim_color+rim_main -> one rim-merged mesh per wheel,
+    // lamps -> lamps-merged); re-collect those by name so the tiers
+    // still bite. Other '-merged' meshes are body-band soups whose
+    // first prim name must never classify the whole soup as detail.
+    model.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (/lamp.*-merged$/i.test(m.name) && !detail.includes(m)) {
+        m.castShadow = false; detail.push(m);
+      } else if (/rim.*-merged$/i.test(m.name) && !farDetail.includes(m)) {
+        m.castShadow = false; farDetail.push(m);
+      }
+    });
+    // Drive63 lane14: merged decimated far proxy swaps in past the
+    // detail tier (core prims hide, proxy shows; reverse on approach).
+    const { proxy, core } = buildFarProxy(model, detail, farDetail);
+    if (detail.length || farDetail.length || core.length) {
       let anchor: THREE.Mesh | undefined;
       model.traverse(o => {
         const m = o as THREE.Mesh;
-        if (!anchor && m.isMesh && !detail.includes(m)) anchor = m;
+        if (!anchor && m.isMesh && !detail.includes(m)
+          && !farDetail.includes(m) && m.parent !== proxy) anchor = m;
       });
       if (anchor) {
         const wp = new THREE.Vector3();
-        let shown = true;
-        anchor.onBeforeRender = (_r, _s, camera) => {
+        let shown = true, farShown = true, proxyOn = false;
+        const tier = (camera: THREE.Camera) => {
           if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
           g.getWorldPosition(wp);
-          const show = camera.position.distanceToSquared(wp) < 70 * 70;
+          const d2 = camera.position.distanceToSquared(wp);
+          const show = d2 < VEHICLE_DETAIL_CULL_M * VEHICLE_DETAIL_CULL_M;
           if (show !== shown) {
             shown = show;
             for (const m of detail) m.visible = show;
           }
+          // Drive59 w10 far tier (seat/column/rim/interior).
+          const farShow = d2 < VEHICLE_FAR_CULL_M * VEHICLE_FAR_CULL_M;
+          if (farShow !== farShown) {
+            farShown = farShow;
+            for (const m of farDetail) m.visible = farShow;
+          }
+          // lane14 proxy swap at the detail tier boundary. The
+          // proxy anchor below keeps the callback alive while core
+          // (and this anchor) are hidden.
+          const wantProxy = !show && core.length > 0;
+          if (wantProxy !== proxyOn) {
+            proxyOn = wantProxy;
+            proxy.visible = wantProxy;
+            for (const m of core) m.visible = !wantProxy;
+          }
         };
+        anchor.onBeforeRender = (_r, _s, camera) => tier(camera);
+        const proxyAnchor = proxy.children[0] as THREE.Mesh | undefined;
+        if (proxyAnchor)
+          proxyAnchor.onBeforeRender = (_r, _s, camera) => tier(camera);
       }
     }
     model.rotation.y = Math.PI; // nose -Z -> forward +Z
@@ -1146,7 +1669,7 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     // so rotating pivot.y spins them about the column axis while the
     // tyre keeps its existing main.ts yaw. Tractor/pickup/truck
     // wheels are merged into body meshes: seated.ts builds a torus.
-    if (id === 'cycle' || id === 'scooter') {
+    if (id === 'cycle' || id === 'scooter' || id === 'bike') {
       g.userData.steerNode = model.getObjectByName('steer') ?? undefined;
       for (const wi of wheelInfo) if (wi.steer && wi.centre) wi.steerByParent = true;
     }
@@ -1170,6 +1693,12 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     }
     g.userData.wheelInfo = wheelInfo;
     g.userData.loaded = true;
+    // Drive68 lane11: post-swap dressing hook (seated.ts
+    // dressVehicle via main.ts spawnVehicleMesh) — contact
+    // props/glass/code wheel must re-run against the GLB (sedan/
+    // lorry fallback tub removal, cycle GLB grip hide), including
+    // traffic/parked instances the player never drives.
+    (g.userData.onLoaded as (() => void) | undefined)?.();
   }).catch(err => {
     // Never silent (drive3): main.ts shows this in the HUD and re-enables
     // driving on the wheeled fallback instead of stranding the player.
@@ -1199,15 +1728,22 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
 // path — routing it to mergeSkinned bakes mat.color (default white, hero
 // has no COLOR_0) through castColour tuned for the old rig = white hero
 // by the other door. Preserve path applies fallback tints instead.
-function heroMapState(model: THREE.Object3D, url: string):
-    'textured' | 'dead-map' | 'legacy' {
+export function heroMapState(model: THREE.Object3D, url: string):
+    'textured' | 'dead-map' | 'legacy' { // exported for white-gate test
   if (castKey(url) !== 'hero') return 'legacy';
   let intent = false, decoded = false;
   model.traverse(o => {
+    // Drive58 w05: intent by IDENTITY, not by surviving map object.
+    // GLTFLoader nulls a failed texture, so map-presence sniffing
+    // routed the dead-atlas hero to mergeSkinned = white bake.
+    // Baloch material names / Mixamo rig cannot be the legacy
+    // Quaternius hero (unnamed/eye mats, spine_01 bones).
+    if (/^(Hips|LeftArm|RightArm|Spine2)$/.test(o.name)) intent = true;
     const m = o as THREE.SkinnedMesh;
     if (!m.isSkinnedMesh) return;
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
       const std = mat as THREE.MeshStandardMaterial;
+      if (std.name === 'BalochHero' || std.name in HERO_MAT) intent = true;
       if (std.map && !/eye/i.test(std.name ?? '')) {
         intent = true;
         if (mapDecoded(std.map)) decoded = true;
@@ -1244,7 +1780,7 @@ function isTexturedHero(model: THREE.Object3D, url: string): boolean {
 export const HERO_MAT: Record<string, {
     mr: [number, number, number, number, number, number];
     tint: [number, number, number]; fallback: number }> = {
-  BalochHero:       { mr: [0,   .96, .10, .35, .22, .16], tint: [.84, .80, .74], fallback: 0x8a6a4a },
+  BalochHero:       { mr: [0,   .96, .10, .35, .22, .16], tint: [.72, .66, .58], fallback: 0x8a6a4a }, // Drive58 w05 deeper: cream/skin/pagdi sun-clip
   BrownLeather:     { mr: [0,   .78, .18, .4,  .35, 0],   tint: [.90, .88, .86], fallback: 0x6e4a2c },
   DarkLeatherStrap: { mr: [0,   .74, .18, .4,  .35, 0],   tint: [.90, .88, .86], fallback: 0x4a3220 },
   Brass:            { mr: [.85, .35, .60, 1,   1,   0],   tint: [1, 1, 1],       fallback: 0x9e6b29 },
@@ -1352,9 +1888,9 @@ function attachClothShader(mat: THREE.Material) {
           float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
           float mx = max(c.r, max(c.g, c.b));
           float sat = (mx - min(c.r, min(c.g, c.b))) / max(mx, 0.0001);
-          float cream = w56ramp(lum, 0.30, 0.55) * w56ramp(sat, 0.62, 0.42);
-          c *= vec3(1.0 - 0.18 * cream, 1.0 - 0.18 * cream,
-                    1.0 - 0.26 * cream);
+          float cream = w56ramp(lum, 0.22, 0.42) * w56ramp(sat, 0.68, 0.45);
+          c *= vec3(1.0 - 0.30 * cream, 1.0 - 0.30 * cream,
+                    1.0 - 0.40 * cream);
           float pagdi = w56ramp(c.r, 0.05, 0.12)
             * w56ramp(c.g / max(c.r, 0.0001), 0.45, 0.25);
           c = mix(c, c * vec3(1.12, 0.92, 0.80), pagdi);
@@ -1427,6 +1963,37 @@ function bakeClothWeights(model: THREE.Object3D) {
   return { verts, moving, max };
 }
 
+// Materials authored WITH a baseColor map in hero.glb. A null map
+// on one of these is a failed decode (GLTFLoader nulls it), not an
+// authored flat colour — Brass/Stitching/LetterPaper are the flat
+// ones and keep their tint path.
+const HERO_MAPPED = new Set(['BalochHero', 'BrownLeather',
+  'DarkLeatherStrap', 'EnvelopePaper']);
+/** Bake per-vertex identity colours (heroCloth.heroFallbackColour)
+ *  onto the body geometry. Pure function of bind pose + dominant
+ *  joint, so re-baking shared geometry is idempotent; a later
+ *  live-map material simply ignores the colour attribute. */
+function bakeHeroFallbackColours(mesh: THREE.Mesh) {
+  const geo = mesh.geometry, pos = geo.getAttribute('position');
+  if (!pos) return false;
+  const si = geo.getAttribute('skinIndex'),
+    sw = geo.getAttribute('skinWeight');
+  const names = (mesh as THREE.SkinnedMesh).skeleton?.bones
+    .map(b => b.name) ?? [];
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    let best = 0, bw = -1;
+    for (let k = 0; k < 4; k++) {
+      const wt = sw ? sw.getComponent(i, k) : (k === 0 ? 1 : 0);
+      if (wt > bw) { bw = wt; best = si ? si.getComponent(i, k) : 0; }
+    }
+    col.set(heroFallbackColour(names[best] ?? '',
+      pos.getY(i), pos.getZ(i)), i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return true;
+}
+
 export function preserveHeroTextures(model: THREE.Object3D) { // w03 exported for material gate test
   const clones = new Map<string, THREE.Material>();
   model.traverse(o => {
@@ -1456,9 +2023,15 @@ export function preserveHeroTextures(model: THREE.Object3D) { // w03 exported fo
         if (std.normalMap && !mapDecoded(std.normalMap)) {
           std.normalMap = null; std.needsUpdate = true;
         }
-        if (std.map && !mapDecoded(std.map)) {
+        if (HERO_MAPPED.has(std.name) && !mapDecoded(std.map)) {
+          // Dead OR null map (Drive58 w05: GLTFLoader nulls failed
+          // textures; the old `std.map &&` guard let a null-map
+          // BalochHero fall through to tinted white).
           std.map = null;
-          std.color.setHex(spec.fallback);
+          if (std.name === 'BalochHero' && bakeHeroFallbackColours(m)) {
+            std.vertexColors = true;
+            std.color.setRGB(1, 1, 1); // vertex identity colours carry it
+          } else std.color.setHex(spec.fallback);
           std.userData.b1Fallback = true; // qa-hook: census/QA white-fallback marker
           reportLoadError('hero.glb', new Error(
             `texture failed to decode (${std.name}); fallback colour applied`));
@@ -1570,7 +2143,7 @@ export interface Person {
   /** Drive25 W11 D2: gait rate via action timeScale (fades stay real-time).
    *  Applies to the resolved Walk/Run action; Idle keeps its idleRate.
    *  NPCs never call it (default 1). Negative = reverse gait. */
-  setRate: (r: number) => void;
+  setRate: (r: number, speed?: number) => void;
   /** Drive25 W12: clip coverage guards — no silent Idle fallback.
    *  has() = clip exists in GLB; resolved() = clip actually playing;
    *  fallbacks() = count of requests that fell back to Idle_Loop. */
@@ -1585,6 +2158,13 @@ export interface Person {
    *  update() after mixer+life with snapshot/restore (clock-spin
    *  invariant, same discipline as setSeated); seated wins on hero. */
   setCarry: (pose: CarryPose | null, weight: number) => void;
+  /** Drive60 w01 jump/crouch pose weights (main.ts owns the
+   *  JumpCrouch state + group Y lift; pose offsets compose in
+   *  heroLife via boneRot, ground IK releases as soleDist
+   *  grows with the lift). airW eases 0..1 while airborne,
+   *  vy m/s signs the air pose, landW 0..1 landing dip. */
+  setJumpCrouch: (airW: number, vy: number, crouchW: number,
+    landW: number) => void;
   /** Drive43 w02: re-apply the stored carry pose THIS frame
    *  (restore snapshot, then solve). setCarry alone is stored and
    *  applied inside the next update() — at the lift->carry
@@ -1605,6 +2185,11 @@ export interface Person {
    *  (group rotation also carries lean/bank, which must not tilt
    *  the ground). Default 0/0 = flat. */
   setGroundTilt: (pitch: number, roll: number) => void;
+  /** Drive61 wF: ground foot-plant IK on/off. Airborne/mantling
+   *  feet must not latch world plants (the Idle sole sits on the
+   *  group-origin plane in air, so the plant lock would drag the
+   *  foot backward until hip-reach release). Default on. */
+  setFootIkEnabled: (on: boolean) => void;
   /** Drive37 W01 footplant weights [L,R] 0..1; [-1,-1] = no sole
    *  verts / not measured, never a false 0. __b5foot probe. */
   plantState: () => [number, number];
@@ -1672,8 +2257,12 @@ const CLOTH_BONES: [string, number, number, number, number][] = [
   ['Satchel', 90, 14, .16, .15],   // heavy leather: small, quick settle
 ];
 
-/** Animated cast member (hero/NPC). Idle/walk clips from the GLB when present. */
-export function personMesh(url: string): Person {
+/** Animated cast member (hero/NPC). Idle/walk clips from the GLB when present.
+ *  Drive61 wA: optional cast name keys the deterministic per-NPC
+ *  variant (colour/bulk/arm/counter/lean, npcGait.npcVariant);
+ *  omitted = identity (hero, tests). */
+export function personMesh(url: string, name = ''): Person {
+  const variant = npcVariant(name);
   const group = new THREE.Group();
   let mixer: THREE.AnimationMixer | null = null;
   const actions = new Map<string, THREE.AnimationAction>();
@@ -1681,6 +2270,7 @@ export function personMesh(url: string): Person {
   let current = '';   // requested name (guards repeat setAnim calls)
   let resolved = '';  // clip actually playing (after Idle fallback)
   let gaitRate = 1;   // Drive25 W11 D2: Walk/Run timeScale (setRate)
+  let gaitSpeed = 5;  // Drive64 lane06: ground speed for run warp
   let fallbackCount = 0; // Drive25 W12: missing-clip requests (warned once each)
   const fallbackWarned = new Set<string>();
   // Per-person phase/rate so the cast never breathes or idles in lockstep.
@@ -1694,6 +2284,9 @@ export function personMesh(url: string): Person {
   let t = phase * 7;
   let idleW = 1;
   let talkTarget = 0, talkW = 0; // setTalk() target, eased in update()
+  // Drive61 wA turn bank: smoothed group yaw rate (main writes
+  // group.rotation.y before update; tau .18s in the NPC branch).
+  let prevYaw: number | null = null, yawRateSm = 0;
   // Body bulk (hour11 two-shot: arms stick-thin; hour13: torso slab-thin
   // and pajama legs pipe-thin too; hour14 two-shot STILL thin-armed and
   // thin-legged, Seth a pink slab with a belly shelf). Applied as
@@ -1723,7 +2316,12 @@ export function personMesh(url: string): Person {
     woman:      [1.18, 1.07, 1.11],
     dadi:       [1.19, 1.10, 1.12],
   };
-  const [bulk, torsoBulk, thighBulk] = build[castKey(url)];
+  // Drive61 wA: variant bulk scales the GAINS (not the nets), so
+  // same-GLB villagers differ in build without deforming lengths.
+  const [bulk0, torsoBulk0, thighBulk0] = build[castKey(url)];
+  const bulk = 1 + (bulk0 - 1) * variant.bulkMul;
+  const torsoBulk = 1 + (torsoBulk0 - 1) * variant.bulkMul;
+  const thighBulk = 1 + (thighBulk0 - 1) * variant.bulkMul;
   const foreBulk = 1 + (bulk - 1) * .78;
   const chestBulk = 1 + (torsoBulk - 1) * .75; // spine_03 net X (shoulders)
   const pelvisBulk = 1 + (torsoBulk - 1) * .5; // pelvis net X (leg spread)
@@ -1756,7 +2354,7 @@ export function personMesh(url: string): Person {
       // heroLife() on Mixamo axes (see update()).
       group.userData.mixamoRig = ['Hips', 'mixamorig:Hips', 'LeftArm'] // qa-hook: external QA rig marker (dead-code gate prints it)
         .some(n => model.getObjectByName(n));
-    } else mergeSkinned(model, url);
+    } else mergeSkinned(model, url, variant);
     censusPerson(model, url); // Drive28 B1: state rows + white-risk gate
     prep(model);
     // blob shadow instead of ~15 shadow-pass draws per person
@@ -1769,7 +2367,8 @@ export function personMesh(url: string): Person {
     for (const name of ['pelvis', 'spine_01', 'spine_02', 'spine_03', 'clavicle_l',
       'clavicle_r', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r',
       'hand_l', 'hand_r', 'neck_01', 'Head',
-      'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r'])
+      'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r',
+      'ball_l', 'ball_r']) // Drive61 wA duck-fix toe measurement
       bones[name] = model.getObjectByName(name) ?? undefined;
     // Drive24 W13: Mixamo hero bones for seated IK (Quaternius lookup
     // above finds none of these on hero.glb, and vice versa).
@@ -1891,17 +2490,60 @@ export function personMesh(url: string): Person {
     next.enabled = true; next.paused = false;
     next.setEffectiveWeight(1);
     next.play();
+    // Drive70 lane01: fade-out-only above makes the incoming clip
+    // own half the normalised pose on the FIRST frame (weight 1 vs
+    // outgoing ~1), so every gait switch snaps halfway to the new
+    // clip in one frame — FK: walk->stop swing foot teleports
+    // 228mm, walk-start 62-66mm, run-engage 53-71mm at 120Hz.
+    // When the outgoing total is ~1 and the incoming clip is fully
+    // out, a symmetric fadeIn/fadeOut keeps total weight at 1 (no
+    // rest-pose shortfall) and blends the pose over `fade` instead.
+    // All hazard cases keep the full-weight path: first clip after
+    // load (outgoing 0), outgoing disabled/finished (< .99), and
+    // rapid re-select mid-fade (incoming weight > 0 or outgoing
+    // total > 1), where fadeIn would restart from 0 and dip < 1.
+    let outW = 0;
+    for (const a of actions.values())
+      if (a !== next && a.isRunning()) outW += a.getEffectiveWeight();
+    if (outW > .99 && outW < 1.01) {
+      // Incoming weight before play() above: a mid-fade-out clip
+      // re-selected here was running with weight > 0 — but play()
+      // does not change weight, and setEffectiveWeight(1) just
+      // overwrote it, so detect that case via a still-scheduled
+      // fade on any OTHER action instead: outW ~1 with a second
+      // fading action means a rapid A->B->C, keep full weight.
+      let fading = 0;
+      for (const a of actions.values())
+        if (a !== next && a.isRunning()
+            && a.getEffectiveWeight() < .99) fading++;
+      if (!fading) next.fadeIn(fade);
+    }
     // Fade out ALL other running actions, not just prev — a third action
     // left mid-fade by a rapid A->B->C switch would keep writing bones.
     for (const a of actions.values())
       if (a !== next && a.isRunning()) a.fadeOut(fade);
     current = name;
   }
-  function setRate(r: number) {
+  function setRate(r: number, speed?: number) {
     if (!Number.isFinite(r)) return;
+    // Drive64 lane06: warp endpoints are speed-dependent
+    // (heroGait runWarpAtSpeed); callers that pass no speed
+    // (entry/seated/NPC) get the sprint endpoints = old law.
+    gaitSpeed = Number.isFinite(speed) ? speed! : 5;
     gaitRate = Math.max(-1.3, Math.min(3.2, r)); // w55 NPC stride // w07: entry/main walk rate to 2.1 (was 1.25 cap = silent skate)
     const act = actions.get(resolved);
-    if (act && !/Idle/.test(resolved)) act.timeScale = gaitRate;
+    // Drive68 lane02: preserve the flight warp. heroLife sets
+    // act.timeScale = gaitRate * warpS AFTER mixer.update(dt)
+    // inside update(), but main.ts calls setRate() BEFORE
+    // update() every frame (main.ts hero.setRate -> hero.update),
+    // so the old plain `= gaitRate` here overwrote the warp
+    // before the mixer ever consumed it: the Drive60/63/64/67
+    // flight warp never ran in game or probe (measured cadence
+    // 90spm at run engage / 143 sprint vs 164/189 law, airborne
+    // ~69-74% at all speeds). Multiplying the persisted warpS
+    // here makes heroLife's per-frame warp target reach the
+    // next mixer step; walk/idle warpS decays to 1 in heroLife.
+    if (act && !/Idle/.test(resolved)) act.timeScale = gaitRate * warpS;
   }
   // w||0: a NaN would poison talkW and every bone quaternion after it.
   function setTalk(w: number) { talkTarget = Math.min(1, Math.max(0, w || 0)); }
@@ -2355,6 +2997,7 @@ export function personMesh(url: string): Person {
   const _gq = new THREE.Quaternion(), _gq2 = new THREE.Quaternion();
   const _gEuler = new THREE.Euler();
   let groundPitch = 0, groundRoll = 0; // w45 slope tilt, setGroundTilt()
+  let footIkEnabled = true; // Drive61 wF airborne/mantle gate
   // Drive37 W01: stance plant lock per foot (heroFootplant.ts). The
   // w45 IK only corrected sole HEIGHT; ankle XZ followed the clip's
   // sinusoidal stance sweep (0 -> 1.9 -> 0 m/s walk), so the planted
@@ -2378,7 +3021,7 @@ export function personMesh(url: string): Person {
   function applyGroundFootIK(dt = 1 / 60) {
     if (!bones.Hips || !bones.LeftFoot || !bones.RightFoot || !soleVerts.length) return;
     const gaitClip = /Idle|Walk|Run/.test(resolved);
-    if (!gaitClip || (seated && Math.max(seated.weight, seated.handLW ?? 0,
+    if (!footIkEnabled || !gaitClip || (seated && Math.max(seated.weight, seated.handLW ?? 0,
         seated.handRW ?? 0, seated.footLW ?? 0, seated.footRW ?? 0) > .01)) {
       // Entry/exit/seated contact beats own the legs; release plants
       // so a stale latch cannot yank the first standing frame.
@@ -2559,6 +3202,8 @@ export function personMesh(url: string): Person {
   let breathPhase = phase;
   let exert = 0;
   let cyS = 0; // Drive45 w03 counter-yaw followed phase (tau 45ms)
+  let warpS = 1; // Drive60 w01 flight warp, smoothed (tau 30ms)
+  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0; // Drive60 w01
   function heroLife(dt: number) {
     const act = actions.get(resolved);
     if (!act?.isRunning()) return; // no clip writing bones: offsets would stack
@@ -2648,7 +3293,12 @@ export function personMesh(url: string): Person {
     if ((resolved === 'Walk_Loop' || resolved === 'Run_Loop') &&
         lifeAmp > .01 && bones.Hips && bones.LeftHand &&
         bones.RightHand) {
-      const w = (1 - idleW) * lifeAmp * (1 - carryWeight);
+      // Drive65 laneE: split weights (heroGaitWeights) — the old
+      // single (1-carryWeight) gate killed warp/leg/pelvis laws
+      // while carrying, so the delivery run floated at 82%
+      // airborne / 129spm. Legs+warp full, arms carry-IK-owned.
+      const gw = heroGaitWeights(idleW, lifeAmp, carryWeight);
+      const w = gw.leg, wArm = gw.arm, wTrunk = gw.trunk;
       if (w > .01) {
         group.updateMatrixWorld(true);
         bones.Hips.getWorldPosition(_sv);
@@ -2657,13 +3307,54 @@ export function personMesh(url: string): Person {
         group.getWorldQuaternion(_sq).invert();
         const zL = _sv2.sub(_sv).applyQuaternion(_sq).z;
         const zR = _sv3.sub(_sv).applyQuaternion(_sq).z;
+        // Drive58 w06 duck-walk measurement, pure clip pose
+        // (offsets undone before mixer, nothing applied yet):
+        // per foot ankle height above group origin, toe pitch,
+        // ankle fore-aft vs hips — all group space, heading-safe.
+        const legMeas: { ankleH: number; toePitch: number;
+          ankleZrel: number; toeH: number }[] = [];
+        let hipsRelX = 0, hipsRelY = .872; // Drive60 sway / Drive66 bob measure
+        if (bones.LeftFoot && bones.RightFoot &&
+            bones.LeftToeBase && bones.RightToeBase) {
+          group.getWorldPosition(_sv6);
+          const hipsRel = _sv9.copy(_sv).sub(_sv6)
+            .applyQuaternion(_sq);
+          const hipsZ = hipsRel.z; hipsRelX = hipsRel.x;
+          hipsRelY = hipsRel.y;
+          for (const pre of ['Left', 'Right']) {
+            bones[pre + 'Foot']!.getWorldPosition(_sv7);
+            bones[pre + 'ToeBase']!.getWorldPosition(_sv8);
+            _sv7.sub(_sv6).applyQuaternion(_sq);
+            _sv8.sub(_sv6).applyQuaternion(_sq);
+            legMeas.push({ ankleH: _sv7.y, toeH: _sv8.y,
+              toePitch: Math.atan2(_sv8.y - _sv7.y,
+                Math.hypot(_sv8.x - _sv7.x, _sv8.z - _sv7.z)),
+              ankleZrel: _sv7.z - hipsZ });
+          }
+        }
+        // Drive60 w01 flight-phase warp: Run action timeScale
+        // = gaitRate * warp (Drive63: flight 1.60 / contact .80, smoothed
+        // tau 30ms so phase transitions never judder). Drive68
+        // lane02: setRate() (called by main.ts BEFORE update)
+        // now multiplies the persisted warpS instead of
+        // overwriting it — before that fix this warp was dead
+        // code in game. Walk/idle: warpS decays to 1.
+        if (resolved === 'Run_Loop' && legMeas.length === 2 &&
+            gaitRate > 0) {
+          // Drive68 lane02: toe-height gate (ankle band never
+          // opened on this clip — see heroFlightWarp).
+          const target = heroFlightWarp(legMeas[0].toeH,
+            legMeas[1].toeH, gaitSpeed);
+          warpS += (target - warpS) * (1 - Math.exp(-d / .03));
+          act.timeScale = gaitRate * warpS;
+        } else warpS += (1 - warpS) * (1 - Math.exp(-d / .03));
         // Drive44 w03 thorax counter-rotation (walk + run): clip
         // shoulder yaw is 1.1deg pp vs pelvis 14deg pp — frozen
         // square shoulders. Replaces Drive43 Hips/Spine2 yaw,
         // which netted ~+-0.55deg and rotated with the pelvis
         // (sign FK-verified, see heroCounterYaw). Neck counter-
         // yaws half so the head keeps facing travel. While
-        // carrying w already excludes this (carry IK owns arms;
+        // trunk weight is 40% while carrying (load stabilises;
         // thorax yaw would swing the parcel grip frame).
         // Drive45 w03 follow-through: cyS trails the hand-
         // differential phase (tau 45ms) so hips/shoulders follow
@@ -2673,77 +3364,143 @@ export function personMesh(url: string): Person {
           resolved === 'Run_Loop') - cyS) * (1 - Math.exp(-d / .045));
         const cy = heroCounterYaw(zL, zR, gaitRate,
           resolved === 'Run_Loop', cyS);
-        boneRot(bones.Hips, 0, 1, 0, cy.hips * w);
-        boneRot(bones.Spine, 0, 1, 0, cy.spine * w);
-        boneRot(bones.Spine1, 0, 1, 0, cy.spine1 * w);
-        boneRot(bones.Spine2, 0, 1, 0, cy.spine2 * w);
-        boneRot(bones.Neck, 0, 1, 0, cy.neck * w);
+        boneRot(bones.Hips, 0, 1, 0, cy.hips * wTrunk);
+        boneRot(bones.Spine, 0, 1, 0, cy.spine * wTrunk);
+        boneRot(bones.Spine1, 0, 1, 0, cy.spine1 * wTrunk);
+        boneRot(bones.Spine2, 0, 1, 0, cy.spine2 * wTrunk);
+        boneRot(bones.Neck, 0, 1, 0, cy.neck * wTrunk);
         // Drive46 w04 counter-roll: clip shoulders/head seesaw
         // rigidly with the pelvis (8.1deg pp, corr +.99 walk).
         // Measure pure-clip pelvis roll in group space (heading-
         // safe, same transform as zL/zR; _sv=Hips world, _sq=inv
         // group quat, offsets undone before mixer so no feedback)
         // and counter 55% through the spine + 18% neck. Same w
-        // gate as counter-yaw: carrying/seated excluded.
+        // gate as counter-yaw (trunk weight; seated excluded).
         if (bones.LeftUpLeg && bones.RightUpLeg) {
           bones.LeftUpLeg.getWorldPosition(_sv4);
           bones.RightUpLeg.getWorldPosition(_sv5);
           _sv4.sub(_sv).applyQuaternion(_sq);
           _sv5.sub(_sv).applyQuaternion(_sq);
-          const cr = heroCounterRoll(
-            Math.atan2(_sv4.y - _sv5.y, _sv4.x - _sv5.x), gaitRate);
-          boneRot(bones.Spine, 0, 0, 1, cr.spine * w);
-          boneRot(bones.Spine1, 0, 0, 1, cr.spine1 * w);
-          boneRot(bones.Spine2, 0, 0, 1, cr.spine2 * w);
-          boneRot(bones.Neck, 0, 0, 1, cr.neck * w);
+          const pelvRoll = Math.atan2(_sv4.y - _sv5.y,
+            _sv4.x - _sv5.x);
+          const cr = heroCounterRoll(pelvRoll, gaitRate);
+          // Drive60 w01 pelvis damp: clip sway 70mm pp / yaw
+          // 15.9deg pp walk (20.4 run) is the duck waddle the
+          // spine laws never touched. Oppose measured sway/
+          // yaw/roll at the Hips (laws + signs in heroGait.ts);
+          // dx replaces the old +8mm toward-stance shift
+          // (removed below — clip already sways).
+          const pd = heroPelvisDamp(hipsRelX,
+            Math.atan2(_sv4.z - _sv5.z, _sv4.x - _sv5.x),
+            pelvRoll, gaitRate, resolved === 'Run_Loop');
+          boneRot(bones.Hips, 0, 1, 0, pd.yaw * w);
+          boneRot(bones.Hips, 0, 0, 1, pd.roll * w);
+          const dx = pd.dx * w;
+          // Drive66 lane01 bob speed-scaling (heroGait heroBobDamp)
+          const dy = heroBobDamp(hipsRelY, gaitSpeed,
+            resolved === 'Run_Loop') * w * (1 - jcCrouch) ** 2;
+          heroPelvisDelta = [(heroPelvisDelta?.[0] ?? 0) + dx,
+            (heroPelvisDelta?.[1] ?? 0) + dy];
+          bones.Hips.position.x += dx;
+          bones.Hips.position.y += dy;
+          boneRot(bones.Spine, 0, 0, 1, cr.spine * wTrunk);
+          boneRot(bones.Spine1, 0, 0, 1, cr.spine1 * wTrunk);
+          boneRot(bones.Spine2, 0, 0, 1, cr.spine2 * wTrunk);
+          boneRot(bones.Neck, 0, 0, 1, cr.neck * wTrunk);
         }
         // Drive47 w04 stance narrowing: clip step width 383mm
         // walk / 415mm run (ankles ±191mm, hips ±90mm) reads as
         // a waddle. Mirrored thigh adduction via boneRot (same
-        // w gate: carrying/seated excluded; recorded/undone, no
+        // leg weight (full while carrying); recorded/undone, no
         // clock-spin). Ground foot IK runs after heroLife and
         // measures the offset ankle, so the plant latch moves
         // inboard with it and the knee re-solves to the narrower
         // plant — no IK fight, foot orientation restored flat.
-        if (bones.LeftUpLeg && bones.RightUpLeg) {
+        if (bones.LeftUpLeg && bones.RightUpLeg &&
+            legMeas.length !== 2) {
           const sn = heroStanceNarrow(gaitRate,
             resolved === 'Run_Loop');
           boneRot(bones.LeftUpLeg, 0, 0, 1, sn.l * w);
           boneRot(bones.RightUpLeg, 0, 0, 1, sn.r * w);
         }
+        // Drive58 w06 duck-walk fix (laws + FK numbers in
+        // heroGait.ts): swing-foot dorsiflexion (clip toe points
+        // straight down in swing, yawing +53deg outward — the
+        // sideways duck leg), hip yaw tracking the knee forward,
+        // knee drive (run thigh -.24 rad: clip knee lift is a
+        // jog's). Leg weight (full while carrying), boneRot
+        // recorded/undone. Ground foot IK runs after and plants
+        // the stance ankle as before; dorsiflexion is swing-
+        // gated and cannot move the plant point (no skate).
+        if (legMeas.length === 2) {
+          const run = resolved === 'Run_Loop';
+          for (const [i, pre] of [[0, 'Left'], [1, 'Right']] as const) {
+            const m = legMeas[i];
+            const side = i === 0 ? 1 : -1;
+            boneRot(bones[pre + 'Foot'], 1, 0, 0,
+              heroFootDorsiflex(m.toePitch, m.ankleH, gaitRate, run) * w);
+            boneRot(bones[pre + 'UpLeg'], 0, 1, 0,
+              side * heroHipYaw(m.ankleH, gaitRate, run) * w);
+            const kd = heroKneeDrive(m.ankleH, m.ankleZrel, gaitRate, run);
+            // Drive60 w01 phase-dependent ankle separation:
+            // stance leg adducts hard, swing leg less (passing
+            // clearance grows). Per-leg ankle height gate.
+            const sn = heroStanceNarrow(gaitRate, run, m.ankleH);
+            boneRot(bones[pre + 'UpLeg'], 0, 0, 1,
+              (i === 0 ? sn.l : sn.r) * w);
+            boneRot(bones[pre + 'UpLeg'], 1, 0, 0, kd.thigh * w);
+            boneRot(bones[pre + 'Leg'], 1, 0, 0, kd.shin * w);
+          }
+        }
         if (resolved === 'Walk_Loop') {
           const boost = heroArmBoost(zL, zR, gaitRate);
-          boneRot(bones.LeftArm, 0, 1, 0, boost.l * w);
-          boneRot(bones.RightArm, 0, 1, 0, boost.r * w);
+          boneRot(bones.LeftArm, 0, 1, 0, boost.l * wArm);
+          boneRot(bones.RightArm, 0, 1, 0, boost.r * wArm);
           // Drive56 w05 arm width: clip hands sit 76mm asymmetric
           // laterally (L winged out / R tucked, FK in heroGait.ts);
           // upperarm X offsets halve the gap, sweep untouched.
-          // Same w gate: carrying/seated excluded, boneRot undone.
+          // Arm weight (off while carrying), boneRot undone.
           const width = heroArmWidth(gaitRate);
-          boneRot(bones.LeftArm, 1, 0, 0, width.l * w);
-          boneRot(bones.RightArm, 1, 0, 0, width.r * w);
-          if (bones.LeftFoot && bones.RightFoot) {
-            bones.LeftFoot.getWorldPosition(_sv2);
-            bones.RightFoot.getWorldPosition(_sv3);
-            const stance = Math.max(-1, Math.min(1,
-              (_sv3.y - _sv2.y) / .08));
-            const lat = .008 * stance * w;
-            heroPelvisDelta = [lat, 0];
-            bones.Hips.position.x += lat;
-          }
+          boneRot(bones.LeftArm, 1, 0, 0, width.l * wArm);
+          boneRot(bones.RightArm, 1, 0, 0, width.r * wArm);
+          // Drive60 w01 elbow-flex oscillation (stiff-arm tell):
+          // flex grows as each hand comes forward. Signs are
+          // the idle-layer FK signs (L Z- / R Z+ = hand up).
+          boneRot(bones.LeftForeArm, 0, 0, 1,
+            -heroElbowFlex(zL, gaitRate, false) * wArm);
+          boneRot(bones.RightForeArm, 0, 0, 1,
+            heroElbowFlex(zR, gaitRate, false) * wArm);
+          // Drive60 w01: old +8mm toward-stance pelvis shift
+          // removed — heroPelvisDamp above now opposes the
+          // clip's own 70mm sway instead of adding to it.
         } else {
           // Drive49 w04 run arm equalisation: Run never got the
           // walk boost, baked sweep L .39/R .55m (ratio .71).
           // Z-axis law (bent-elbow run swing axis, FK-probed in
-          // heroGait.ts), same w gate: carrying/seated excluded,
+          // heroGait.ts), arm weight (off while carrying),
           // boneRot recorded/undone, no clock-spin.
           const boost = heroRunArmBoost(zL, zR, gaitRate);
-          boneRot(bones.LeftArm, 0, 0, 1, boost.l * w);
-          boneRot(bones.RightArm, 0, 0, 1, boost.r * w);
+          boneRot(bones.LeftArm, 0, 0, 1, boost.l * wArm);
+          boneRot(bones.RightArm, 0, 0, 1, boost.r * wArm);
+          // Drive60 w01: run arms were winged too (hand x
+          // +-.36m) and elbows near-constant; same width law
+          // at 85% + elbow oscillation, arm weight.
+          const width = heroArmWidth(gaitRate, true);
+          boneRot(bones.LeftArm, 1, 0, 0, width.l * wArm);
+          boneRot(bones.RightArm, 1, 0, 0, width.r * wArm);
+          boneRot(bones.LeftForeArm, 0, 0, 1,
+            -heroElbowFlex(zL, gaitRate, true) * wArm);
+          boneRot(bones.RightForeArm, 0, 0, 1,
+            heroElbowFlex(zR, gaitRate, true) * wArm);
         }
-        const lean = heroLean(gaitRate *
-          (resolved === 'Run_Loop' ? 5.55 : 1.43),
-          resolved === 'Run_Loop') * w;
+        // Drive67 lane02: lean from true ground speed
+        // (gaitSpeed), not gaitRate*authored — the rate proxy
+        // over-leaned the run engage (4.1 vs 3.5deg spine) and
+        // under-leaned sprint (5.2 vs 5.4), because the warp
+        // law decouples rate from speed. Reverse speed is
+        // signed, so back-lean still works.
+        const lean = heroLean(gaitSpeed,
+          resolved === 'Run_Loop') * gw.lean;
         boneRot(bones.Spine, 1, 0, 0, lean / 3);
         boneRot(bones.Spine1, 1, 0, 0, lean / 3);
         boneRot(bones.Spine2, 1, 0, 0, lean / 3);
@@ -2752,6 +3509,52 @@ export function personMesh(url: string): Person {
     }
     if (resolved !== 'Walk_Loop' && resolved !== 'Run_Loop')
       cyS *= Math.exp(-d / .08); // Drive45 w03: no stale yaw into idle
+    // Drive60 w01 jump/crouch pose (laws in heroGait.ts).
+    // Composes over idle/walk/run; seated excluded via lifeAmp,
+    // arms excluded while carrying (carry IK owns them), legs
+    // always (jump with parcel still tucks). Hips drop goes
+    // through heroPelvisDelta [dx,dy] undo contract; ground IK
+    // re-plants crouch feet and releases in the air as the
+    // group lift grows soleDist past its band.
+    if (lifeAmp > .01 && (jcCrouch > .01 || jcAir > .01 ||
+        jcLand > .01)) {
+      const armW = lifeAmp * (1 - carryWeight);
+      if (jcCrouch > .01 || jcLand > .01) {
+        const cw = Math.max(jcCrouch, jcLand * .55);
+        const cp = heroCrouchPose(cw);
+        if (bones.Hips) {
+          heroPelvisDelta = [heroPelvisDelta?.[0] ?? 0,
+            (heroPelvisDelta?.[1] ?? 0) + cp.hipsDrop * lifeAmp];
+          bones.Hips.position.y += cp.hipsDrop * lifeAmp;
+        }
+        for (const pre of ['Left', 'Right']) {
+          boneRot(bones[pre + 'UpLeg'], 1, 0, 0, cp.thigh * lifeAmp);
+          boneRot(bones[pre + 'Leg'], 1, 0, 0, cp.shin * lifeAmp);
+        }
+        boneRot(bones.Spine, 1, 0, 0, cp.spine * .5 * lifeAmp);
+        boneRot(bones.Spine1, 1, 0, 0, cp.spine * .5 * lifeAmp);
+        boneRot(bones.Neck, 1, 0, 0, -.4 * cp.spine * lifeAmp);
+        boneRot(bones.LeftArm, 0, 1, 0, -cp.arm * armW);
+        boneRot(bones.RightArm, 0, 1, 0, cp.arm * armW);
+        boneRot(bones.LeftForeArm, 0, 0, 1, -cp.elbow * armW);
+        boneRot(bones.RightForeArm, 0, 0, 1, cp.elbow * armW);
+      }
+      if (jcAir > .01) {
+        const ap = heroAirPose(jcAir * lifeAmp, jcVy);
+        boneRot(bones.LeftUpLeg, 1, 0, 0, ap.thighL);
+        boneRot(bones.LeftLeg, 1, 0, 0, ap.shinL);
+        boneRot(bones.RightUpLeg, 1, 0, 0, ap.thighR);
+        boneRot(bones.RightLeg, 1, 0, 0, ap.shinR);
+        boneRot(bones.Spine, 1, 0, 0, ap.spine * .5);
+        boneRot(bones.Spine1, 1, 0, 0, ap.spine * .5);
+        // Arms out/up for balance: X+ abducts both sides,
+        // Y swings back on rise (L Y+ / R Y- = hand back).
+        boneRot(bones.LeftArm, 1, 0, 0, ap.armOut * (1 - carryWeight));
+        boneRot(bones.RightArm, 1, 0, 0, ap.armOut * (1 - carryWeight));
+        boneRot(bones.LeftArm, 0, 1, 0, ap.armBack * (1 - carryWeight));
+        boneRot(bones.RightArm, 0, 1, 0, -ap.armBack * (1 - carryWeight));
+      }
+    }
     if (idleW < .01 || lifeAmp < .01) return;
     // Weight shift: pelvis TRANSLATES over the loaded leg (±22 mm =
     // 44 mm peak-to-peak, drop 6 mm at the dwell extremes), hips roll,
@@ -3046,23 +3849,90 @@ export function personMesh(url: string): Person {
     // the baked 19.9deg-pp shoulder twist, spine Z opposes the rigid
     // pelvis seesaw, neck counters 75% so the head stays stabilised.
     // Premultiply (parent-space) like the idle contrapposto layer.
-    if (resolved === 'Walk_Loop') {
+    // Drive61 wA: smoothed yaw rate for turn bank (every NPC
+    // frame, so idle facing turns cannot stale-load the bank).
+    {
+      const yaw = group.rotation.y;
+      if (prevYaw !== null && d > 0) {
+        let dyaw = yaw - prevYaw;
+        dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+        const inst = Math.max(-4, Math.min(4, dyaw / d));
+        yawRateSm += (inst - yawRateSm) * (1 - Math.exp(-d / .18));
+      }
+      prevYaw = yaw;
+    }
+    if (resolved === 'Walk_Loop' || resolved === 'Walk_Carry_Loop') {
       const dur = act.getClip().duration;
       if (dur > 0) {
-        const ph = (((act.time % dur) + dur) % dur) / dur;
-        const sw = npcArmSwing(ph, gaitRate);
-        const cp = npcCounterPose(ph, gaitRate);
+        const carry = resolved === 'Walk_Carry_Loop';
         const w = 1 - idleW;
-        boneRot(bones.upperarm_l, 1, 0, 0, sw.l * w, false);
-        boneRot(bones.upperarm_r, 1, 0, 0, sw.r * w, false);
-        boneRot(bones.spine_01, 0, 1, 0, cp.yaw1 * w);
-        boneRot(bones.spine_02, 0, 1, 0, cp.yaw2 * w);
-        boneRot(bones.spine_03, 0, 1, 0, cp.yaw3 * w);
-        boneRot(bones.neck_01, 0, 1, 0, cp.yawNeck * w);
-        boneRot(bones.spine_01, 0, 0, 1, cp.roll1 * w);
-        boneRot(bones.spine_02, 0, 0, 1, cp.roll2 * w);
-        boneRot(bones.spine_03, 0, 0, 1, cp.roll3 * w);
-        boneRot(bones.neck_01, 0, 0, 1, cp.rollNeck * w);
+        // Approx ground speed from clip rate x authored mean
+        // (Walk .93 / Carry .63); lean/bank only, slide law in
+        // main owns the exact rate.
+        const speed = Math.abs(gaitRate) * (carry ? .63 : .93);
+        if (!carry) {
+          const ph = (((act.time % dur) + dur) % dur) / dur;
+          const sw = npcArmSwing(ph, gaitRate, variant.armMul);
+          const cp = npcCounterPose(ph, gaitRate, variant.counterMul);
+          boneRot(bones.upperarm_l, 1, 0, 0, sw.l * w, false);
+          boneRot(bones.upperarm_r, 1, 0, 0, sw.r * w, false);
+          boneRot(bones.spine_01, 0, 1, 0, cp.yaw1 * w);
+          boneRot(bones.spine_02, 0, 1, 0, cp.yaw2 * w);
+          boneRot(bones.spine_03, 0, 1, 0, cp.yaw3 * w);
+          boneRot(bones.neck_01, 0, 1, 0, cp.yawNeck * w);
+          boneRot(bones.spine_01, 0, 0, 1, cp.roll1 * w);
+          boneRot(bones.spine_02, 0, 0, 1, cp.roll2 * w);
+          boneRot(bones.spine_03, 0, 0, 1, cp.roll3 * w);
+          boneRot(bones.neck_01, 0, 0, 1, cp.rollNeck * w);
+        }
+        // Drive61 wA spine lean + turn bank (laws/signs in
+        // npcGait.ts; main's group pitch/roll sway stays, this
+        // is the spine component it never provided). Carry
+        // gains reduced inside the laws. Neck counters half
+        // the bank / .4 of the lean so the head stays level
+        // and facing travel. boneRot/undoOffsets: no clock-spin.
+        const lean = npcLean(speed, gaitRate, carry,
+          variant.leanMul) * w;
+        boneRot(bones.spine_01, 1, 0, 0, lean / 3);
+        boneRot(bones.spine_02, 1, 0, 0, lean / 3);
+        boneRot(bones.spine_03, 1, 0, 0, lean / 3);
+        boneRot(bones.neck_01, 1, 0, 0, -.4 * lean);
+        const bank = npcBank(yawRateSm, speed, carry) * w;
+        boneRot(bones.spine_01, 0, 0, 1, bank * .30);
+        boneRot(bones.spine_02, 0, 0, 1, bank * .35);
+        boneRot(bones.spine_03, 0, 0, 1, bank * .35);
+        boneRot(bones.neck_01, 0, 0, 1, -bank * .5);
+        // Drive61 wA duck-walk fix (FK numbers/signs in
+        // npcGait.ts): baked swing toe points down/back at
+        // -74deg like the hero clip did pre-Drive58. Measure
+        // the pure clip pose (offsets undone before mixer;
+        // arm/counter/lean above do not move the legs) in
+        // group space, dorsiflex the swing foot + modest knee
+        // drive. Both walk clips: loaded carriers' legs are
+        // free (carry IK owns arms only). Stance/push-off are
+        // swing-gated out; ankle XZ unmoved, no slide change.
+        if (bones.pelvis && bones.foot_l && bones.foot_r &&
+            bones.ball_l && bones.ball_r) {
+          group.updateMatrixWorld(true);
+          group.getWorldPosition(_sv6);
+          group.getWorldQuaternion(_sq).invert();
+          bones.pelvis.getWorldPosition(_sv);
+          const pelvisZ = _sv.sub(_sv6).applyQuaternion(_sq).z;
+          for (const s of ['l', 'r'] as const) {
+            bones['foot_' + s]!.getWorldPosition(_sv7);
+            bones['ball_' + s]!.getWorldPosition(_sv8);
+            _sv7.sub(_sv6).applyQuaternion(_sq);
+            _sv8.sub(_sv6).applyQuaternion(_sq);
+            const toePitch = Math.atan2(_sv8.y - _sv7.y,
+              _sv8.z - _sv7.z); // signed, fwd +Z (npcGait law)
+            boneRot(bones['foot_' + s], 1, 0, 0,
+              npcFootDorsiflex(toePitch, _sv7.y, gaitRate) * w);
+            const kd = npcKneeDrive(_sv7.y, _sv7.z - pelvisZ,
+              gaitRate);
+            boneRot(bones['thigh_' + s], 1, 0, 0, kd.thigh * w);
+            boneRot(bones['calf_' + s], 1, 0, 0, kd.shin * w);
+          }
+        }
       }
     }
     if (idleW < .01) { applyCarry(); return; } // Drive38 P02: walking carriers never reach the idle layer — carry IK must run before this early-out
@@ -3173,10 +4043,15 @@ export function personMesh(url: string): Person {
     applyCarry(); // Drive38 P02: snapshot = clip+life state, restored next frame before undoOffsets
   }
   return { group, setAnim, setRate, setTalk, setSeated, setCarry,
+    setJumpCrouch: (airW: number, vy: number, crouchW: number,
+      landW: number) => { jcAir = Math.min(1, Math.max(0, airW || 0));
+      jcVy = vy || 0; jcCrouch = Math.min(1, Math.max(0, crouchW || 0));
+      jcLand = Math.min(1, Math.max(0, landW || 0)); },
     applyCarryNow,
     carryErr: () => carryErrM,
     setGroundTilt: (pitch: number, roll: number) => {
       groundPitch = pitch; groundRoll = roll; },
+    setFootIkEnabled: (on: boolean) => { footIkEnabled = on; },
     plantState: () => soleVerts.length
       ? [plants[0].w, plants[1].w] as [number, number] : [-1, -1],
     setBlobGroundOffset: (dy: number, dzLocal: number) => {

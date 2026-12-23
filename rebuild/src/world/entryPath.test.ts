@@ -21,20 +21,31 @@ for (const id of IDS) {
     && ENTRY[id].entryDur >= .85 && ENTRY[id].entryDur <= 1.35);
   chk(`${id} grip mirrors SEAT gripR`,
     ENTRY[id].grip.every((v, i) => v === SEAT[id].gripR[i]));
+  // Drive65 laneI: lean was the one unmirrored field — tractor
+  // ENTRY .58 vs SEAT .54 popped 2.3deg at the settle handoff
+  // (main.ts overrides seatedPose.lean with the entry sample).
+  chk(`${id} lean mirrors SEAT`, ENTRY[id].lean === SEAT[id].lean);
 }
 
-// Gate: door vehicles refuse passenger side / tail / nose; open and
-// straddle accept either side; far starts refused everywhere.
-chk('pickup passenger side refused wrong-side',
-  entryGate('pickup', 1.6, .15).reason === 'wrong-side');
-chk('truck tail refused', !entryGate('truck', -1.6, -2.6).ok);
+// Gate (Drive59 w03): EVERY vehicle accepts EITHER side plus
+// nose/tail starts within reach — approach walks to the nearer
+// doorstep, door vehicles slide across. Far starts still refused.
+chk('pickup passenger side ok (slide across)',
+  entryGate('pickup', 1.6, .15).ok
+  && entryGate('pickup', 1.6, .15).side === 1);
+chk('truck passenger side ok', entryGate('truck', 1.7, 1.54).ok);
+chk('pickup nose start ok', entryGate('pickup', 0, 2.6).ok);
+chk('truck far tail-side refused front-rear (walk to cab)',
+  entryGate('truck', -1.6, -2.6).reason === 'front-rear');
+chk('far tail start refused front-rear',
+  entryGate('truck', 0, -5.5).reason === 'front-rear');
 chk('pickup driver doorstep ok',
   entryGate('pickup', -1.45, .15).ok);
 chk('cycle either side ok',
   entryGate('cycle', -.82, -.24).ok && entryGate('cycle', .82, -.24).ok);
 chk('auto either side ok',
   entryGate('auto', -1.25, .28).ok && entryGate('auto', 1.25, .28).ok);
-chk('far start refused', !entryGate('cycle', -3, -.24).ok);
+chk('far start refused', !entryGate('cycle', -3.4, -.24).ok);
 chk('tractor either side ok',
   entryGate('tractor', -1.45, -.48).ok && entryGate('tractor', 1.45, -.48).ok);
 
@@ -43,7 +54,7 @@ const N = 240;
 for (const id of IDS) {
   const s = ENTRY[id];
   const starts: [number, number][] = [];
-  for (const side of (s.driverSideOnly ? [-1] : [-1, 1]) as (-1 | 1)[]) {
+  for (const side of [-1, 1] as (-1 | 1)[]) {
     const d = doorstep(id, side);
     starts.push([d.x, d.z], [d.x + side * .7, d.z + .5],
       [d.x + side * .4, d.z - .8], [d.x + side * 1.0, d.z]);
@@ -100,7 +111,7 @@ for (const id of IDS) {
     }
   }
   // Exit both sides (where allowed): reverse invariants.
-  for (const side of (s.driverSideOnly ? [-1] : [-1, 1]) as (-1 | 1)[]) {
+  for (const side of [-1, 1] as (-1 | 1)[]) {
     const p = buildEntry(id, 'out', 0, 0, 0, side);
     const tag = `${id} exit side ${side}`;
     chk(`${tag} dur in band`, p.dur >= .849999 && p.dur <= 1.350001,

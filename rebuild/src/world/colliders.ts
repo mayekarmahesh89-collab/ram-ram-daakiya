@@ -26,6 +26,8 @@
 //  - signedDist < 0 means penetration; |value| is the depth to the
 //    nearest exit. This is the penetration probe's primitive (L3 §3).
 
+import { obstacleResponse, knockScrub } from '../sim/obstacle.ts';
+
 export type ColliderClass =
   | 'hard'        // walls, houses, handpump: never pass, stepUp 0
   | 'soft'        // crops, tufts, bund grass: slows/rustles, no push-out
@@ -86,6 +88,12 @@ export interface Collider {
   /** Drive29 w06: hard for hero, pushable/destructible for vehicles
    *  (probe manifest field; entity hooks own the actual motion). */
   vehiclePushable?: boolean;
+  /** Drive62 lane04: dynamic prop (crate/sacks/charpai) with a live
+   *  visual state (sim/roadProps.ts). registryContacts routes it to
+   *  onPushable like cls 'pushable' — never a wall for any actor
+   *  that can knock — while cls stays climbable/hard so hero climb,
+   *  support and NPC push-out laws are unchanged. */
+  knockable?: boolean;
   /** Drive29 w06: probe role tag, e.g. 'parapet'. */
   role?: string;
 }
@@ -116,6 +124,18 @@ export interface Contact {
    *  can decide climb-vs-push (world/stepUp.ts) without a second
    *  registry lookup per contact. Vehicle/NPC callers ignore them. */
   cls: ColliderClass; y0: number; y1: number; stepUp: number;
+  /** Drive59 w05: obstacle mass/torque inputs (sim/obstacle.ts) —
+   *  footprint/material/pushable ride along so vehicle resolve
+   *  never treats a rock or bund as a house. */
+  footprintR: number; material: string; vehiclePushable: boolean;
+  /** Drive64 lane18: min half-thickness (see sim/obstacle.ts
+   *  breakaway law); footprintR alone cannot tell a 5cm sign
+   *  board (hw .85, hd .05) from a solid block. */
+  thinM: number;
+  /** Drive63 lane04: role rides along so vehicle resolve can give
+   *  animal contact a flesh response (positional + closing-cancel,
+   *  hitTest owns consequence) instead of house-wall crash law. */
+  role?: string;
 }
 
 const CLASSES: readonly string[] = [
@@ -129,6 +149,22 @@ const LEGACY_SOLID: ReadonlySet<string> = new Set(['hard', 'pushable', 'climbabl
 export const CELL_SIZE = 4; // metres, L3 §2 spatial hash
 const CELL_OFFSET = 32768;  // numeric key packing, cell index ±32767
 const MAX_CELL = 30000;     // ±120km — far beyond the 800x800 map
+const MAX_QUERY_CELLS = 1024; // 4km span cap: finite-but-huge r/bounds
+                              // must not turn the cell walk into a hang
+
+// Drive64 lane19 P0: query paths are per-frame hot paths fed by raw
+// sim state. Throwing on a non-finite coordinate froze the game
+// permanently (same throw before render, every frame). Queries now
+// return empty and count/warn throttled; registration still throws
+// (build-time census bug, not runtime state).
+let badQueries = 0;
+export const badColliderQueries = (): number => badQueries;
+function badQuery(what: string): [] {
+  badQueries++;
+  if (badQueries === 1 || badQueries % 600 === 0)
+    console.warn(`[colliders] bad ${what} ignored (count=${badQueries})`);
+  return [];
+}
 
 function fail(id: string, msg: string): never {
   throw new Error(`collider '${id}': ${msg}`);
@@ -265,6 +301,7 @@ export function validateCollider(input: ColliderInput): Collider {
     ...(input.nonSolidReason !== undefined ? { nonSolidReason: input.nonSolidReason } : {}),
     ...(input.entity !== undefined ? { entity: input.entity } : {}),
     ...(input.vehiclePushable !== undefined ? { vehiclePushable: input.vehiclePushable } : {}),
+    ...(input.knockable !== undefined ? { knockable: input.knockable } : {}),
     ...(input.role !== undefined ? { role: input.role } : {}),
   };
   return Object.freeze(c);
@@ -431,8 +468,18 @@ export function circleContact(
   }
   const cp = closestPoint2D(c, px, pz);
   if (cp.sd >= r) return null;
+  const sh = c.shape;
+  const footprintR = sh.kind === 'circle' ? sh.r
+    : sh.kind === 'capsule2d'
+      ? Math.hypot(sh.bx - sh.ax, sh.bz - sh.az) / 2 + sh.r
+      : Math.hypot(sh.hw, sh.hd);
+  const thinM = sh.kind === 'circle' || sh.kind === 'capsule2d'
+    ? sh.r : Math.min(sh.hw, sh.hd);
   return { nx: cp.nx, nz: cp.nz, pen: r - cp.sd, id: c.id,
-    cls: c.cls, y0: c.y0, y1: c.y1, stepUp: c.stepUp };
+    cls: c.cls, y0: c.y0, y1: c.y1, stepUp: c.stepUp,
+    footprintR, thinM, material: c.material,
+    vehiclePushable: !!c.vehiclePushable,
+    ...(c.role !== undefined ? { role: c.role } : {}) };
 }
 
 export interface MismatchAudit {
@@ -593,7 +640,19 @@ export class ColliderRegistry {
     const rec = this.byId.get(id);
     if (!rec) fail(id, 'update of unregistered collider');
     const merged: ColliderInput = { ...rec.c, ...patch, id };
-    const c = validateCollider(merged);
+    let c: Collider;
+    try {
+      c = validateCollider(merged);
+    } catch (e) {
+      // Drive64 lane19: dynamic updates run per frame (animals, door
+      // leaves). A non-finite patch is poisoned runtime state, not a
+      // census bug: keep the last good collider, never throw into
+      // the frame loop. Other validation errors still throw.
+      if (!String((e as Error)?.message ?? e).includes('must be finite'))
+        throw e;
+      badQuery(`update '${id}'`);
+      return rec.c;
+    }
     const cells = this.cellsFor(colliderAABB(c));
     const wasAnimal = rec.c.role === 'animal';
     this.eject(rec);
@@ -617,9 +676,8 @@ export class ColliderRegistry {
    *  result is identical to brute force over all() (fuzz-tested).
    *  Order is hash order — callers needing determinism sort by id. */
   query(x: number, z: number, r: number, opts?: QueryOptions): Collider[] {
-    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r) || r < 0) {
-      throw new Error(`collider query: bad x/z/r (${x},${z},${r})`);
-    }
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(r) || r < 0)
+      return badQuery(`query x/z/r (${x},${z},${r})`);
     const stamp = ++this.queryStamp;
     const out: Collider[] = [];
     // Hot path (called per footprint circle per substep): inline cell
@@ -629,9 +687,9 @@ export class ColliderRegistry {
     const cx0 = Math.floor((x - r) / CELL_SIZE), cx1 = Math.floor((x + r) / CELL_SIZE);
     const cz0 = Math.floor((z - r) / CELL_SIZE), cz1 = Math.floor((z + r) / CELL_SIZE);
     if (Math.abs(cx0) > MAX_CELL || Math.abs(cx1) > MAX_CELL ||
-        Math.abs(cz0) > MAX_CELL || Math.abs(cz1) > MAX_CELL) {
-      throw new RangeError(`collider query: (${x},${z}) outside supported ±${MAX_CELL * CELL_SIZE}m`);
-    }
+        Math.abs(cz0) > MAX_CELL || Math.abs(cz1) > MAX_CELL ||
+        cx1 - cx0 > MAX_QUERY_CELLS || cz1 - cz0 > MAX_QUERY_CELLS)
+      return badQuery(`query (${x},${z},r=${r}) outside supported range`);
     for (let cx = cx0; cx <= cx1; cx++) {
       for (let cz = cz0; cz <= cz1; cz++) {
         const set = this.hash.get((cx + CELL_OFFSET) * 65536 + (cz + CELL_OFFSET));
@@ -654,9 +712,12 @@ export class ColliderRegistry {
   queryAABB(
     minX: number, minZ: number, maxX: number, maxZ: number, opts?: QueryOptions,
   ): Collider[] {
-    if (![minX, minZ, maxX, maxZ].every(Number.isFinite) || minX > maxX || minZ > maxZ) {
-      throw new Error(`collider queryAABB: bad bounds [${minX},${minZ},${maxX},${maxZ}]`);
-    }
+    if (![minX, minZ, maxX, maxZ].every(Number.isFinite) || minX > maxX || minZ > maxZ ||
+        maxX - minX > MAX_QUERY_CELLS * CELL_SIZE ||
+        maxZ - minZ > MAX_QUERY_CELLS * CELL_SIZE ||
+        Math.abs(minX) > MAX_CELL * CELL_SIZE || Math.abs(maxX) > MAX_CELL * CELL_SIZE ||
+        Math.abs(minZ) > MAX_CELL * CELL_SIZE || Math.abs(maxZ) > MAX_CELL * CELL_SIZE)
+      return badQuery(`queryAABB bounds [${minX},${minZ},${maxX},${maxZ}]`);
     const stamp = ++this.queryStamp;
     const out: Collider[] = [];
     for (const k of this.cellsFor([minX, minZ, maxX, maxZ])) {
@@ -679,6 +740,9 @@ export class ColliderRegistry {
     px: number, pz: number, r: number, y?: number, height = 1.7,
     opts?: QueryOptions,
   ): Contact | null {
+    if (!Number.isFinite(px) || !Number.isFinite(pz) || !Number.isFinite(r) ||
+        r < 0 || (y !== undefined && !Number.isFinite(y)) ||
+        !Number.isFinite(height)) { badQuery('deepestContact'); return null; }
     let best: Contact | null = null;
     for (const c of this.query(px, pz, r, opts)) {
       if (c.cls === 'soft' || c.cls === 'trigger' || c.cls === 'nonSolid') continue;
@@ -782,21 +846,39 @@ export function visualBounds(shape: Shape, x: number, z: number):
  *  this, vehicle resolve (no footY) treated a deck centre as pen
  *  5.55m and the dakghar floor/apron pair oscillated a truck centre
  *  through the postbox (seed-29 probe TUNNEL — not a substep-size
- *  fault: travel cap .10 still tunnelled). Bunds/chabutra/khal
- *  (.32-.34) stay walls for vehicles; hero climb (.35) and NPC
+ *  fault: travel cap .10 still tunnelled). Drive59 w05: bunds/khal/
+ *  stones are rollover+scrub for vehicles that can climb them
+ *  (opts.vehicle, sim/obstacle.ts); chabutra/plinth (mud) still
+ *  block. Hero climb (.35) and NPC
  *  skipLowSteppable laws are unchanged. Probe blocks() mirrors. */
 export const VEHICLE_STEP_OVER_M = .2;
 export function registryContacts(px: number, pz: number, r: number,
   footY?: number, height = 1.7,
   opts?: { skipRole?: string; skipLowSteppable?: boolean;
-    stepOverM?: number }): Contact[] {
+    stepOverM?: number; skipId?: string;
+    vehicle?: string;
+    /** Drive65 laneH: actor speed m/s for speed-aware scrub
+     *  (sim/obstacle.ts scrubAtSpeed). Absent = legacy raw scrub. */
+    vehicleSpeed?: number;
+    onScrub?: (c: Contact, scrub: number, kind: string) => void;
+    onPushable?: (id: string) => void;
+  }): Contact[] {
+  if (!Number.isFinite(px) || !Number.isFinite(pz) || !Number.isFinite(r) ||
+      r < 0 || (footY !== undefined && !Number.isFinite(footY)) ||
+      !Number.isFinite(height) ||
+      (opts?.stepOverM !== undefined && !Number.isFinite(opts.stepOverM)))
+    return badQuery(`registryContacts (${px},${pz},${r})`);
   const out: Contact[] = [];
   for (const c of registry.query(px, pz, r)) {
-    // Drive30 w03: vehicle resolve skips role 'animal' — hitTest()
-    // owns vehicle-vs-animal (buffalo dv-stop, goat scatter); treating
-    // a goat as a house wall gave crash/deflect/grind-pin. Hero on
-    // foot and NPCs pass no skipRole and are blocked normally.
+    // Drive63 lane04 (P1-8): vehicle resolve no longer skips role
+    // 'animal' — that left hitTest's centre test as the only law and
+    // a creeping gaadi drove through the horse. The capsule now
+    // blocks positionally for every actor; main.ts gives animal
+    // contacts a flesh response (no crash/deflect) and hitTest
+    // still owns dv/scatter/shor. skipRole remains for callers
+    // that truly want census-style exclusion.
     if (opts?.skipRole && c.role === opts.skipRole) continue;
+    if (opts?.skipId && c.id === opts.skipId) continue; // Drive58 w02 own horse
     // Drive30 w03: villagers step over bunds/track/chabutra (y1<=.35
     // Gate0 step-up contract). Without this NPC push-out pinned
     // grass carriers against field bund capsules forever (verified
@@ -804,12 +886,52 @@ export function registryContacts(px: number, pz: number, r: number,
     // this — his climb law is isClimbContact. Vehicles pass
     // stepOverM instead (ground slabs only, VEHICLE_STEP_OVER_M).
     if (opts?.skipLowSteppable && c.cls === 'steppable' && c.y1 <= .35) continue;
+    // Drive63 lane06: earth/stone steppables are NOT ground slabs —
+    // a stone top below .20 absolute (low/depressed terrain) must
+    // still reach obstacleResponse, or the registry pre-skips it
+    // and the same stone is ghost on low ground, wall on raised
+    // ground (rock datum flip). Track/bund/stone judged there by
+    // exposed height; decks/aprons/breakers keep the slab skip.
     if (opts?.stepOverM !== undefined && c.cls === 'steppable' &&
+        c.material !== 'earth' && c.material !== 'stone' &&
         c.y1 <= opts.stepOverM) continue;
     if (c.cls === 'soft' || c.cls === 'trigger' || c.cls === 'nonSolid') continue;
     if (c.shape.kind === 'heightfield') continue;
     const hit = circleContact(c, px, pz, r, footY, height);
-    if (hit) out.push(hit);
+    if (!hit) continue;
+    // Drive62 lane04: knockable props (crate/sacks/charpai) take the
+    // cone path — onPushable knocks the dynamic visual, never a
+    // wall — plus vehicle scrub (light gaadi included: they knock
+    // and pay decel instead of wall-stopping, obstacle knockScrub).
+    // Hero exception: stepping UP onto a climbable crate/charpai is
+    // a climb (stepUp law), not a shove; fall through to the normal
+    // contact main.ts filters via isClimbContact.
+    // Drive63 lane04: animals are cls 'pushable' when they flee
+    // (horse/goat/dog) but they are bodies, not knockable props —
+    // routing them to onPushable swallowed the contact into
+    // knockRoadProp (no-op for animal: ids) and the hero walked
+    // through the horse. Only real props take the cone path.
+    if (opts?.onPushable && c.role !== 'animal'
+        && (c.cls === 'pushable' || c.knockable)) {
+      const climb = footY !== undefined && c.cls === 'climbable'
+        && c.y1 > footY - .02 && c.y1 - footY <= c.stepUp + .02;
+      if (!climb) {
+        opts.onPushable(c.id);
+        if (opts.vehicle && c.knockable && opts.onScrub)
+          opts.onScrub(hit, knockScrub(opts.vehicle as never, hit,
+            opts.vehicleSpeed), 'push');
+        continue;
+      }
+    }
+    if (opts?.vehicle) {
+      const { response, scrub } = obstacleResponse(
+        opts.vehicle as never, hit, opts.vehicleSpeed);
+      if (response !== 'block') {
+        if (scrub > 0) opts.onScrub?.(hit, scrub, response);
+        continue; // roll over / push through: not a wall
+      }
+    }
+    out.push(hit);
   }
   out.sort((a, b) => b.pen - a.pen);
   return out;
@@ -831,6 +953,10 @@ export function registerOpening(o: Opening): Opening {
   return o;
 }
 export function clearOpenings(): void { openings.length = 0; }
+export function unregisterOpening(id: string): void {
+  const i = openings.findIndex(p => p.id === id);
+  if (i >= 0) openings.splice(i, 1);
+}
 
 // ---- Penetration-probe manifest (tools/penetration-probe.mjs) ----
 type ProbeShape =
@@ -915,6 +1041,7 @@ export function exportManifest(opts: ManifestOpts) {
     };
     if (c.entity) base.entity = c.entity;
     if (c.vehiclePushable) base.vehiclePushable = true;
+    if (c.knockable) base.knockable = true;
     if (c.role) base.role = c.role;
     if (c.nonSolidReason) base.nonSolidReason = c.nonSolidReason;
     if (!shape) { // heightfield

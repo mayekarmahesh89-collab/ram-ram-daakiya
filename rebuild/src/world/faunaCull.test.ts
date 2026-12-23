@@ -87,7 +87,7 @@ const ok = (c: boolean, m: string) => { c ? pass++ : fail++;
 {
   const a = new Animals({});
   const s0 = a.stats();
-  ok(s0.draws === 5 && s0.tris === 17258,
+  ok(s0.draws === 5 && s0.tris === 17394 /* Drive67 lane04 animals +96 tris */,
     `pre-cull stats full pool ${JSON.stringify(s0)}`);
   const cam = new THREE.PerspectiveCamera(58, 16 / 9, .1, 450);
   cam.position.set(126, 4, -6); cam.lookAt(200, 2, -6); // looking east, away

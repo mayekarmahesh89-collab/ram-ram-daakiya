@@ -92,19 +92,22 @@ export const clothDisp = (angle: number) => Math.sin(angle) * CLOTH_LEVER;
 
 /** Colour-band cloth grade, LINEAR rgb in/out (shader mirror in
  *  assets.ts — keep constants in sync; test pins the bands).
- *  Bands from the header audit converted to linear: cream pajama
- *  ~(.68,.49,.35) after tint, pagdi ~(.14,.036,.008), kurta
- *  ~(.028,.020,.017), skin ~(.47,.20,.11) must pass through. */
+ *  Bands from the header audit converted to linear, after the
+ *  Drive58 w05 tint (.72,.66,.58): cream pajama ~(.58,.40,.27),
+ *  pagdi ~(.12,.030,.006), kurta ~(.024,.016,.013), skin
+ *  ~(.40,.165,.086) must pass through (sat ~.79, cream gate shut). */
 export function clothColour(r: number, g: number, b: number):
     [number, number, number] {
   const lum = .2126 * r + .7152 * g + .0722 * b;
   const sat = (Math.max(r, g, b) - Math.min(r, g, b))
     / Math.max(Math.max(r, g, b), 1e-4);
   // Cream cloth (pajama/right sleeve): high lum, low sat -> pull
-  // down 18% and warm (blue down more) so sun+ACES cannot clip it
-  // to white; it stays the palest cloth, just not a white-out.
-  const cream = ramp(lum, .30, .55) * ramp(sat, .62, .42)  // cream sat~.49, skin~.77;
-  r *= 1 - .18 * cream; g *= 1 - .18 * cream; b *= 1 - .26 * cream;
+  // down 30% and warm (blue down 40%) so sun 3.45 + ACES cannot
+  // clip it to the pure-white kurta Ratin reported; it stays the
+  // palest cloth, just not a white-out. Gate lowered with the
+  // deeper tint (lum .42, not .52) or the pull never engages.
+  const cream = ramp(lum, .22, .42) * ramp(sat, .68, .45);
+  r *= 1 - .30 * cream; g *= 1 - .30 * cream; b *= 1 - .40 * cream;
   // Pagdi saffron: strongly red-dominant -> saturation + slight lift
   // so the recolour survives distance/fog instead of muddying.
   const pagdi = ramp(r, .05, .12) * ramp(g / Math.max(r, 1e-4), .45, .25);
@@ -116,6 +119,38 @@ export function clothColour(r: number, g: number, b: number):
   const dark = ramp(lum, .10, .02);
   r += .014 * dark; g += .010 * dark; b += .007 * dark;
   return [r, g, b];
+}
+
+/** Drive58 w05 dead-atlas fallback, LINEAR rgb by dominant joint +
+ *  bind y/z. When the BalochHero map cannot decode in the panel
+ *  (blob:/CSP class), one flat fallback colour made skin, kurta
+ *  and pagdi a single pale mass — Ratin's "pure white character".
+ *  Baking these per-vertex keeps the identity readable with no
+ *  texture at all: saffron pagdi, brown skin/beard, dark shawl
+ *  kurta over cream sleeve/hem/pajama, dark jutti. No channel
+ *  pair is near-white; cream is warm and sun-safe. */
+export function heroFallbackColour(joint: string, y: number, z: number):
+    [number, number, number] {
+  const pagdi: [number, number, number] = [.42, .10, .012];
+  const skin: [number, number, number] = [.34, .13, .058];
+  const beard: [number, number, number] = [.035, .022, .014];
+  const kurta: [number, number, number] = [.075, .045, .030];
+  const cream: [number, number, number] = [.46, .34, .20];
+  const pajama: [number, number, number] = [.52, .40, .25];
+  const jutti: [number, number, number] = [.16, .07, .03];
+  let c: [number, number, number];
+  if (joint === 'Head') c = y >= 1.52 ? pagdi
+    : (z > .02 && y < 1.46 ? beard : skin);
+  else if (joint === 'Neck' || /Hand$/.test(joint)) c = skin;
+  else if (/^Left(Arm|ForeArm|Shoulder)$/.test(joint)) c = kurta; // shawl side
+  else if (/^Right(Arm|ForeArm|Shoulder)$/.test(joint)) c = cream;
+  else if (/^Spine/.test(joint)) c = kurta;
+  else if (joint === 'Hips') c = y >= .98 ? kurta : cream; // waist/hem
+  else if (/UpLeg$|Leg$/.test(joint)) c = pajama;
+  else if (/Foot$|ToeBase$/.test(joint)) c = jutti;
+  else c = kurta;
+  const shade = .88 + .12 * Math.max(0, Math.min(1, y / 1.7));
+  return [c[0] * shade, c[1] * shade, c[2] * shade];
 }
 
 // ---- Drive37 X05: cloth realism pass -------------------------------------

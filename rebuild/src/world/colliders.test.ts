@@ -254,8 +254,19 @@ const vis = (x: number, z: number, e: number): ColliderInput['visual'] =>
   }
   chk('query ≡ brute force, 2000 mixed colliders x 600 queries (seed 20261220)', queryOk, worst);
   chk('queryAABB ≡ brute force', aabbOk, worst);
-  chk('query rejects negative r / NaN', throws(() => reg.query(0, 0, -1), 'bad') &&
-    throws(() => reg.query(NaN, 0, 1), 'bad'));
+  // Drive64 lane19 P0: queries are per-frame hot paths — bad input
+  // returns empty, never throws (throwing froze the game forever).
+  chk('query bad r/NaN/huge returns empty, no throw',
+    reg.query(0, 0, -1).length === 0 && reg.query(NaN, 0, 1).length === 0 &&
+    reg.query(0, 0, Infinity).length === 0 &&
+    reg.query(0, 0, 1e9).length === 0 && reg.query(1e9, 0, 1).length === 0);
+  chk('queryAABB bad/huge bounds return empty, no throw',
+    reg.queryAABB(NaN, 0, 1, 1).length === 0 &&
+    reg.queryAABB(1, 1, -1, -1).length === 0 &&
+    reg.queryAABB(-1e9, -1e9, 1e9, 1e9).length === 0);
+  chk('1000 NaN queries: no throw, no freeze',
+    Array.from({ length: 1000 }, () => reg.query(NaN, NaN, NaN))
+      .every(a => a.length === 0));
   // Cell-boundary straddlers: collider centred exactly on a 4m grid
   // intersection must be found from all four neighbouring cells.
   const edge = new ColliderRegistry();
@@ -278,8 +289,11 @@ const vis = (x: number, z: number, e: number): ColliderInput['visual'] =>
   reg.update('pickup#1', { x: 100, z: -50, shape: { kind: 'obb', hw: 2.4, hd: 0.95, rot: 1.2 } });
   chk('update moves across hash cells', reg.query(0, 0, 3).length === 0 &&
     reg.query(100, -50, 3).some(c => c.id === 'pickup#1'));
-  chk('failed update leaves old collider intact',
-    throws(() => reg.update('pickup#1', { x: NaN }), 'finite') && reg.get('pickup#1')!.x === 100);
+  // Drive64 lane19: per-frame dynamic update with NaN keeps the last
+  // good collider and does not throw into the frame loop.
+  chk('NaN update keeps old collider, no throw',
+    reg.update('pickup#1', { x: NaN }).x === 100 &&
+    reg.get('pickup#1')!.x === 100);
   chk('update unknown id throws', throws(() => reg.update('nope', { x: 1 }), 'unregistered'));
   chk('remove (GLB load-fail) leaves no invisible wall',
     reg.remove('pickup#1') === true && reg.query(100, -50, 5).length === 0 &&

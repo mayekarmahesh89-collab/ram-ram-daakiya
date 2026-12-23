@@ -159,5 +159,56 @@ const obs = (ankleX: number, ankleZ: number, sole: number, ankle: number,
   chk('clear-lift weight free by ~67ms', out.w === 0);
   chk('clear-lift target back on ankle', near(out.targetZ, -.3, .001));
 }
+// Drive70 lane01: re-latch must not teleport the IK target, and a
+// stopped plant must gather to the clip ankle instead of freezing
+// in a split stance until age-out. FK baseline (Drive69 probes on
+// Drive68 base): walk->stop foot jumps 205-228mm in one 1/120
+// frame ~1.3s after stopping; walk-start jump 213mm.
+{
+  // Age-out re-latch at the correction cap: plant z=.23, clip ankle
+  // held at z=-.1 (correction capped .22), travelling so no gather.
+  const s = createPlant();
+  stepPlant(s, obs(0, .23, .01, .14, 0, 0, 1 / 60, true, -.5, .5));
+  let prev = stepPlant(s, obs(0, -.1, .01, .23, 0, .3, 1 / 60, true, -.5, .5));
+  for (let i = 0; i < 10; i++)
+    prev = stepPlant(s, obs(0, -.1, .01, .23, 0, .3, 1 / 60, true, -.5, .5));
+  chk('pre-relatch correction at cap', near(prev.targetZ, .12, .01));
+  let maxStep = 0, out = prev;
+  for (let i = 0; i < 180; i++) {
+    out = stepPlant(s, obs(0, -.1, .01, .23, 0, .3, 1 / 60, true, -.5, .5));
+    maxStep = Math.max(maxStep, Math.abs(out.targetZ - prev.targetZ));
+    prev = out;
+  }
+  chk('age relatch no teleport (<=30mm/frame @60Hz)', maxStep <= .03);
+  chk('offset decays to ankle target', near(out.targetZ, -.1, .01));
+  // Stopped gather: plant latched .45m ahead of the idle ankle,
+  // body stopped. Plant migrates at shuffle speed, target moves
+  // continuously and reaches the ankle well before PLANT_MAX_AGE.
+  const g = createPlant();
+  stepPlant(g, obs(0, .45, .01, .14, 0, 0, 1 / 60, true, 0, 0));
+  let gPrev = stepPlant(g, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+  for (let i = 0; i < 10; i++)
+    gPrev = stepPlant(g, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+  let gMax = 0, gOut = gPrev, gatherFrames = 0;
+  for (let i = 0; i < 60; i++) {
+    gOut = stepPlant(g, obs(0, 0, .005, .13, 0, 0, 1 / 60, true, 0, 0));
+    gMax = Math.max(gMax, Math.abs(gOut.targetZ - gPrev.targetZ));
+    gPrev = gOut;
+    if (Math.abs(g.z) > .04) gatherFrames = i;
+  }
+  chk('stopped gather no teleport (<=30mm/frame)', gMax <= .03);
+  chk('stopped plant gathers to ankle <1s', Math.abs(g.z) <= .04
+    && gatherFrames < 60);
+  chk('gathered target on ankle', near(gOut.targetZ, 0, .05));
+  // Gather must NOT run while travelling: stance target stays
+  // locked to the plant at walk speed (existing lock, pinned).
+  const t = createPlant();
+  stepPlant(t, obs(0, .28, .01, .14));
+  let tOut = stepPlant(t, obs(0, .1, .005, .13, 0, .15));
+  for (let i = 0; i < 20; i++)
+    tOut = stepPlant(t, obs(0, .1, .005, .13, 0, .15));
+  chk('no gather while travelling', near(t.z, .28, .001)
+    && near(tOut.targetZ, .28, .001));
+}
 console.log(`heroFootplant: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);

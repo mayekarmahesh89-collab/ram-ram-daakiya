@@ -26,7 +26,7 @@ for (const id of IDS) {
   const s = ENTRY[id];
   for (const phase of ['in', 'hijack', 'out'] as const) {
     const starts: [number, number][] = [];
-    for (const side of (s.driverSideOnly ? [-1] : [-1, 1]) as (-1 | 1)[]) {
+    for (const side of [-1, 1] as (-1 | 1)[]) { // Drive59 w03 either side
       const d = doorstep(id, side);
       for (let a = 0; a < 16; a++) for (const r of [0, .5, 1.0, 1.3])
         starts.push([d.x + Math.cos(a / 16 * 6.283) * r,

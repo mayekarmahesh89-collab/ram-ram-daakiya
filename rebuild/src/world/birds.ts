@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { W70_BIJUKA, W70_BIJUKA_ARM_Y } from './w70.ts';
 import { compactInstances, cameraFrustum, sphereLive } from './faunaCull.ts'; // Drive57 w09
+import { themeMaterial, themeGradeHex, attachThemeDetail } from './theme.ts'; // Drive60 w06 rusty unify
 export type BirdSpecies = 'sparrow' | 'crow' | 'pigeon' | 'peacock' | 'parakeet' | 'egret' | 'chicken';
 export type PerchKind = 'eave'|'roof'|'wire'|'branch'|'rail'|'post'|'ground';
 export interface Perch { id: string; kind: PerchKind; species: BirdSpecies[];
@@ -68,6 +69,7 @@ const SPEC: Record<BirdSpecies, Spec> = {
     coh: .9, ali: .5, flush: .8, wander: 2.0, hop: .55, peckHz: 3.4, peckAmp: .75,
     home: ['ground'] } };
 const SPECIES = Object.keys(SPEC) as BirdSpecies[];
+export const BIRD_SPEC = SPEC; // Drive60 w06 theme census (coat colours)
 /** Perch slots on geometry that exists today (testLoop/buildings): haveli
  *  chhajja y3.86, parapet merlons y7.65, clothesline y2.52, chaupal chabutra
  *  top y.32, Dakghar postbox/parcel tops, south pole arms y6.68 (no wires
@@ -146,7 +148,10 @@ function birdGeometry(sp: BirdSpecies): THREE.BufferGeometry {
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
       new THREE.Vector3(sx, sy, sz)));
-    const c = new THREE.Color(hex), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    // Drive60 w06 rusty grade at bake: egret 0xf2f0e8/0xf7f5ee
+    // lands warm cream (was pure-white Lambert blob in sun),
+    // peacock/parakeet saturation dusted into the village family.
+    const c = themeGradeHex(hex), n = g.attributes.position.count, col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); parts.push(g); };
   if (sp === 'peacock') { // unit ~2.1m train-to-beak at scale .5; feet y=0
@@ -259,7 +264,9 @@ export class Birds { // registerPerch(p) adds scarecrow/tapri slots later
       const n = opts.counts?.[sp] ?? SPEC[sp].n, geo = birdGeometry(sp);
       const flapAttr = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); // flap,fold,variant,gait
       flapAttr.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aFlap', flapAttr);
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      // Drive60 w06: Lambert -> theme feather PBR (hero family).
+      const mat = themeMaterial('feather',
+        { side: THREE.DoubleSide, name: 'theme-feather-' + sp });
       mat.customProgramCacheKey = () => `birds-${sp}`; // w15: peacock train chunk
       const legTop = sp === 'peacock' ? .62 : sp === 'egret' ? .95
         : sp === 'chicken' ? .45 : .34;
@@ -298,6 +305,7 @@ export class Birds { // registerPerch(p) adds scarecrow/tapri slots later
             float drop = ${legTop} - transformed.y;
             transformed.z += sin(ph) * ${legAmp} * drop;
             transformed.y += max(0., sin(ph)) * .18 * drop; }`); };
+      attachThemeDetail(mat, 160); // w06 feather grain, wraps flap shader
       const mesh = new THREE.InstancedMesh(geo, mat, n);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;

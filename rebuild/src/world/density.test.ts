@@ -1,0 +1,13 @@
+import { canPlace, audit } from './density.ts';
+let n=0; const ok=(c:boolean,m:string)=>{ if(!c) throw new Error(m); n++; };
+const road=[{x1:-100,z1:0,x2:100,z2:0,halfWidth:3.5}];
+ok(canPlace({id:'a',cls:'prop',x:0,z:20,r:.5},[],road).ok,'open prop ok');
+ok(!canPlace({id:'b',cls:'building',x:0,z:4,r:4},[],road).ok,'building in road corridor blocked');
+ok(canPlace({id:'cone',cls:'roadProp',x:0,z:1,r:.3},[],road).ok,'knockable cone allowed on road');
+ok(!canPlace({id:'v2',cls:'vehicle',x:5,z:20,r:2},[{id:'v1',cls:'vehicle',x:0,z:20,r:2}]).ok,'vehicles 5m apart blocked (need 8)');
+ok(canPlace({id:'v2',cls:'vehicle',x:9,z:20,r:2},[{id:'v1',cls:'vehicle',x:0,z:20,r:2}]).ok,'vehicles 9m apart ok');
+const crowded=Array.from({length:14},(_,i)=>({id:'p'+i,cls:'prop' as const,x:(i%5)*4,z:40+Math.floor(i/5)*4,r:.3}));
+ok(!canPlace({id:'p14',cls:'prop',x:18,z:58,r:.3},crowded).ok,'cell count cap blocks 15th');
+ok(audit([{id:'x',cls:'tree',x:0,z:30,r:1},{id:'y',cls:'tree',x:2,z:30,r:1}],road).length>0,'audit flags close trees');
+ok(audit([{id:'x',cls:'tree',x:0,z:30,r:1},{id:'y',cls:'tree',x:20,z:30,r:1}],road).length===0,'audit clean when spaced');
+console.log(`density ALL PASS (${n})`);

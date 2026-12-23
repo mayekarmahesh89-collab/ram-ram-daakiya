@@ -31,10 +31,26 @@ export interface BuildingPlacement {
   // 'never'; houses 'padded-sphere' (geometry sphere radius +10%).
   cull: 'never' | 'padded-sphere';
   lods: readonly string[]; // Drive29 w08: houses ['full','silhouette'] (houseLod.ts)
-  tint?: { wall: [number,number,number]; roof: [number,number,number]; trim: [number,number,number] };
+  tint?: { wall: [number,number,number]; roof: [number,number,number]; trim: [number,number,number]; curtain?: [number,number,number] };
 }
 /** Registry entry for a procedural building (no GLB to load/census). */
 export type RegistryEntry = Omit<BuildingPlacement, 'url'> & { url: string | null };
+export const RUSTY_HOUSE_TINT: NonNullable<BuildingPlacement['tint']> = {
+  wall: [.82,.62,.47], roof: [.62,.38,.28], trim: [.48,.30,.22] }; // Drive60 w05 one rusty theme
+// Drive62 lane10: house-b.glb deleted — its BIN chunk was byte-identical
+// to house-a.glb (same geometry/textures, 289,224 B); only material
+// baseColorFactors differed (A: wall/roof/trim 1,1,1, glass_curtain
+// .62,.58,.46; B: wall .74,.90,.78, roof 1,.70,.55, trim .55,.85,.80,
+// glass_curtain .70,.60,.42). Final colour = baseColorFactor x
+// instanceColor tint, so B placements load house-a.glb with the B
+// factors folded into the tint (curtain = B/A ratio, >1 is legal in
+// the float instanceColor attribute). Pixel-identical, one GLB
+// (294,192 raw / ~188,680 base64-gzip) and 4 instanced draws saved;
+// all six houses now share one InstancedMesh set. Silhouette tint
+// also picks up the B factors (previously ignored there).
+export const RUSTY_HOUSE_TINT_B: NonNullable<BuildingPlacement['tint']> = {
+  wall: [.82*.74,.62*.90,.47*.78], roof: [.62*1,.38*.70,.28*.55],
+  trim: [.48*.55,.30*.85,.22*.80], curtain: [.70/.62,.60/.58,.42/.46] };
 export const BUILDINGS: BuildingPlacement[] = [
   // Drive34 (w71/w88 rebase): original procedural Dakghar GLB
   // (authored 1:1, front +Z, origin building centre at floor)
@@ -45,18 +61,18 @@ export const BUILDINGS: BuildingPlacement[] = [
   // centre z +0.59 — census and the placeholder use it, so neither
   // pops at load. No targetW: 1:1.
   { id: 'dakghar', url: 'assets/dakghar.glb', x: -18, z: 44, rotY: 0, hw: 5.0, hd: 4.48, h: 4.09, cx: 0, cz: 0.59, visualHw: 5.25, visualHd: 5.32, visualH: 4.66, landmark: true, enterable: true, cull: 'never', lods: ['full'] },
-  { id: 'house-a-ne', url: 'assets/house-a.glb', x: 15, z: 50, rotY: Math.PI + .15, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: false, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: { wall: [.94,.90,.84], roof: [.85,.72,.62], trim: [.92,.62,.55] } },
-  { id: 'house-b-nw', url: 'assets/house-b.glb', x: -34, z: 47, rotY: Math.PI - .3, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: false, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: { wall: [1.02,.88,.78], roof: [.92,.76,.68], trim: [.72,.80,.68] } },
-  { id: 'house-b-ne', url: 'assets/house-b.glb', x: 38, z: 45, rotY: Math.PI + .4, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: false, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: { wall: [.96,.84,.72], roof: [.88,.70,.60], trim: [.68,.76,.64] } },
-  { id: 'house-a-sw', url: 'assets/house-a.glb', x: -58, z: -34, rotY: .7, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: false, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: { wall: [.88,.84,.80], roof: [.78,.66,.58], trim: [.80,.74,.66] } },
-  { id: 'house-a-se', url: 'assets/house-a.glb', x: 60, z: -36, rotY: -.7, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: false, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: { wall: [.97,.93,.86], roof: [.90,.76,.66], trim: [.86,.78,.68] } },
-  { id: 'house-b-s', url: 'assets/house-b.glb', x: 0, z: -53, rotY: 0, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: false, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: { wall: [.99,.86,.74], roof: [.95,.74,.62], trim: [.75,.82,.70] } },
+  { id: 'house-a-ne', url: 'assets/house-a.glb', x: 15, z: 50, rotY: Math.PI + .15, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
+    tint: RUSTY_HOUSE_TINT },
+  { id: 'house-b-nw', url: 'assets/house-a.glb', x: -34, z: 47, rotY: Math.PI - .3, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
+    tint: RUSTY_HOUSE_TINT_B },
+  { id: 'house-b-ne', url: 'assets/house-a.glb', x: 38, z: 45, rotY: Math.PI + .4, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
+    tint: RUSTY_HOUSE_TINT_B },
+  { id: 'house-a-sw', url: 'assets/house-a.glb', x: -58, z: -34, rotY: .7, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
+    tint: RUSTY_HOUSE_TINT },
+  { id: 'house-a-se', url: 'assets/house-a.glb', x: 60, z: -36, rotY: -.7, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
+    tint: RUSTY_HOUSE_TINT },
+  { id: 'house-b-s', url: 'assets/house-a.glb', x: 0, z: -53, rotY: 0, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
+    tint: RUSTY_HOUSE_TINT_B },
 ];
 /** Drive25 haveli: procedural (testLoop merged props draw, no GLB, merged
  *  props mesh is frustumCulled=false so cull:'never' is already true).
@@ -96,8 +112,38 @@ export interface HouseColliderSpec {
   material: string; stepUp?: number; nonSolidReason?: string;
 }
 export const HOUSE_COLLIDERS: HouseColliderSpec[] = [
-  { name: 'wall', cx: -0.1755, cz: 0.471, hw: 6.2595, hd: 3.071,
+  // Drive59 w01: solid 'wall' OBB replaced by perimeter segments with
+  // a real door gap in the veranda (-z) wall at the measured GLB door
+  // x[-3.15,-1.91] (houseInterior.ts HOUSE_DOOR). Interior floor is
+  // steppable at plinth top .29; furniture/west GLB interior block
+  // hard/climbable matching HOUSE_INTERIOR_BOXES visuals.
+  { name: 'wall-front', cx: -0.1755, cz: 3.456, hw: 6.2595, hd: 0.086,
     y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'wall-back-w', cx: -4.7925, cz: -2.46, hw: 1.6425, hd: 0.14,
+    y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'wall-back-e', cx: 2.087, cz: -2.46, hw: 3.997, hd: 0.14,
+    y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'wall-side-w', cx: -6.31, cz: 0.525, hw: 0.125, hd: 2.845,
+    y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'wall-side-e', cx: 5.959, cz: 0.525, hw: 0.125, hd: 2.845,
+    y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'door-lintel', cx: -2.53, cz: -2.46, hw: 0.62, hd: 0.14,
+    y0: 2.24, y1: 2.838, cls: 'nonSolid', material: 'brick',
+    nonSolidReason: 'house door lintel above 2.24m head clearance' },
+  { name: 'floor', cx: -0.18, cz: 0.525, hw: 6.0, hd: 2.825,
+    y0: 0, y1: 0.29, cls: 'steppable', material: 'concrete', stepUp: 0.35 },
+  { name: 'interior-west', cx: -4.35, cz: 0.35, hw: 1.0, hd: 0.7,
+    y0: 0.29, y1: 2.2, cls: 'hard', material: 'wood' },
+  { name: 'almari', cx: 4.8, cz: 3.02, hw: 0.9, hd: 0.3,
+    y0: 0.29, y1: 2.29, cls: 'hard', material: 'wood' },
+  { name: 'shelf', cx: -5.78, cz: -0.6, hw: 0.3, hd: 0.98,
+    y0: 0.29, y1: 2.14, cls: 'hard', material: 'wood' },
+  { name: 'charpai', cx: 2.6, cz: -1.55, hw: 1.0, hd: 0.5,
+    y0: 0.29, y1: 0.73, cls: 'climbable', material: 'wood', stepUp: 0.55 },
+  { name: 'trunk', cx: 0.25, cz: 3.0, hw: 0.76, hd: 0.34,
+    y0: 0.29, y1: 0.97, cls: 'hard', material: 'wood' },
+  { name: 'chauki', cx: 1.6, cz: 0.6, hw: 0.52, hd: 0.4,
+    y0: 0.29, y1: 0.86, cls: 'hard', material: 'wood' },
   { name: 'porch', cx: -2.1735, cz: 4.142, hw: 0.8825, hd: 0.60,
     y0: 0, y1: 1.56, cls: 'hard', material: 'brick' },
   { name: 'front-rail', cx: 2.8665, cz: 4.48, hw: 0.2565, hd: 0.14,

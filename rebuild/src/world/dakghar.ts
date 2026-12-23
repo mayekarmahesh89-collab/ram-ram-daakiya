@@ -45,11 +45,44 @@ export const interiorColliders = (): WallBox[] => [
   { x: -20.6, z: 46.9, hw: 1.1, hd: 0.25, rot: 0 },   // bench
   { x: -21.9, z: 41.2, hw: 0.5, hd: 0.9, rot: 0 },    // mail sacks
   { x: -15.2, z: 41.1, hw: 0.55, hd: 0.4, rot: 0 },   // floor parcels
-  // Open door leaf swung inside against the west jamb (GLB sal_wood
-  // x~-18.86, z 47.22..48.11, handle at z~47.3): w54 leaf was solid;
-  // without this the hero walks through the GLB leaf.
-  { x: -18.86, z: 47.66, hw: 0.06, hd: 0.45, rot: 0 },
+  // Drive64 lane08: NO static door-leaf box. The GLB's baked open
+  // leaf (sal_wood, local x[-1.04,-.80] z[3.22,4.11]) duplicated
+  // main.ts's hinged B/tap leaf: two leaves showed open, and
+  // shutting the hinged leaf still left the GLB leaf visibly open
+  // inside + this strip blocking the hero (pen .41 at its centre).
+  // testLoop now drops those GLB tris (isDakgharDoorLeafTri); the
+  // hinged leaf's dynamic collider is the only leaf solid.
 ];
+
+/** Drive64 lane08: hinged-door specs for the two non-house
+ *  buildings, pure so houseEnter.test.ts gates the exact leaves
+ *  main.ts hangs (was hard-coded there, untestable; houses already
+ *  had houseInterior.houseDoorLeaf). Dakghar: 1.8m gap
+ *  x[-18.9,-17.1] at z48.48, floor .14, hinge west jamb, swings
+ *  inside (-Z). Haveli: 1.76m gap x[-2.88,-1.12] at z41.325,
+ *  plinth .34, double leaf, both swing inside. */
+export interface DoorLeafSpec { hingeX: number; hingeZ: number;
+  length: number; dirX: number; dirZ: number; sign: 1 | -1 }
+export const DAKGHAR_DOOR = { label: 'Dakghar darwaza',
+  centreX: -18, centreZ: 48.3, baseY: .14, height: 2.2,
+  leaves: [{ hingeX: -18.86, hingeZ: 48.3, length: 1.72,
+    dirX: 1, dirZ: 0, sign: 1 }] as DoorLeafSpec[] } as const;
+export const HAVELI_DOOR = { label: 'Haveli darwaza',
+  centreX: -2, centreZ: 41.3, baseY: .34, height: 2.78,
+  leaves: [
+    { hingeX: -2.86, hingeZ: 41.3, length: .84, dirX: 1, dirZ: 0, sign: 1 },
+    { hingeX: -1.14, hingeZ: 41.3, length: .84, dirX: -1, dirZ: 0, sign: -1 },
+  ] as DoorLeafSpec[] } as const;
+/** Drive64 lane08: centroid test for the GLB's baked open door
+ *  leaf + its handle, dropped in testLoop so only the hinged leaf
+ *  renders. Measured on dakghar.glb (local frame): sal_wood leaf
+ *  82 tris, vert bbox x[-1.04,-.80] y[.14,2.44] z[3.22,4.11];
+ *  flat_metal handle 28 tris x[-.82,-.75] y[1.12,1.19] z[3.22,3.38].
+ *  Door-frame tris sit at centroid z>=4.24, outside the z<4.20
+ *  bound, so the frame survives. Pure; testLoop applies the cut
+ *  only on the exact measured counts (82/28). */
+export const isDakgharDoorLeafTri = (cx: number, cy: number, cz: number) =>
+  cx > -1.05 && cx < -.65 && cy > 0 && cy < 2.45 && cz > 3.05 && cz < 4.20;
 
 /** Forecourt solids proud of the wall footprint (GLB COL_postbox +
  *  measured tread verts): red post box east of the door, and the
@@ -171,7 +204,10 @@ export const insideDakghar = (x: number, z: number) =>
  *  jamb/column XZ, where the wall/column visual is still solid). */
 export const INTERIOR_KEEPOUT: readonly (readonly [number, number, number, number, number])[] = [
   [-14.28, -13.42, 40.32, 44.08, 1.90], [-22.18, -16.22, 39.90, 40.60, 2.55],
-  [-21.50, -14.50, 42.50, 43.90, 2.08], [-19.05, -18.65, 47.00, 48.20, 2.30],
+  [-21.50, -14.50, 42.50, 43.90, 2.08],
+  // Drive64 lane08: open HINGED leaf segment (-18.86,48.3)->
+  // (-19.33,46.65) bbox +.18 (was the baked GLB leaf's box).
+  [-19.51, -18.68, 46.47, 48.48, 2.34],
   // Drive42 w11: jamb faces .18m clear of the leaf east face
   // (-18.80) / east reveal (-17.10); was .02/.12, inside the .1
   // near plane, so a glide sliding on the keep-out face clipped
@@ -213,7 +249,7 @@ export const DAKGHAR_ROOM: InteriorRoom = {
   want: 3.1, ...INTERIOR_CAM, keepout: INTERIOR_KEEPOUT,
   visual: [
     [-14.10, -13.60, 40.50, 43.90], [-22.00, -16.40, 40.08, 40.42],
-    [-21.20, -14.80, 42.85, 43.55], [-18.92, -18.80, 47.15, 48.05],
+    [-21.20, -14.80, 42.85, 43.55], [-19.33, -18.86, 46.65, 48.30], // open hinged leaf bbox (lane08)
   ],
 };
 export const HAVELI_ROOM: InteriorRoom = {
@@ -252,6 +288,65 @@ export const HAVELI_ROOM: InteriorRoom = {
 export const insideHaveli = (x: number, z: number) =>
   x > HAVELI_ROOM.cx - HAVELI_ROOM.hw && x < HAVELI_ROOM.cx + HAVELI_ROOM.hw &&
   z > HAVELI_ROOM.cz - HAVELI_ROOM.hd && z < HAVELI_ROOM.frontInnerZ;
+/** Drive66 lane04: haveli interior floor support. The visual floor
+ *  slab (testLoop haveli(): 15.3x.06x6.3 at local y .37, top .40,
+ *  = HAVELI_ROOM.floorY) had no steppable collider — support fell
+ *  to the plinth top .34, so hero feet sank 6cm under the floor
+ *  visual everywhere in the hall (dakghar floor .14 and house
+ *  floor .29 both carry matching supports). testLoop registers
+ *  this as the steppable; stepUp .35 covers door-step .17 ->
+ *  plinth .34 -> floor .40 in two small rises. */
+export const HAVELI_FLOOR = { x: -2, z: 38, hw: 7.65, hd: 3.15,
+  top: HAVELI_ROOM.floorY } as const;
+/** Drive66 lane04: E step-through parity for the two landmark
+ *  buildings. The six houses had E enter/exit + inside hint
+ *  (houseInterior); dakghar/haveli had only walk-in + B leaf, so
+ *  2/8 enterable buildings taught a different verb set and gave
+ *  no inside-exit hint. Same contract as houses: atDoor is the
+ *  door column only (|dx| < .72, inside both gaps' half-widths
+ *  .90/.88 with jamb margin, so no E through the wall beside the
+ *  gap) within 1.45m of the door centre, either side; landings
+ *  ~1.05m past the wall plane, clear of the open leaves, bench,
+ *  counter, veranda columns and forecourt parcels (gated in
+ *  houseEnter.test.ts against the real collider sets). */
+export interface LandmarkDoorState {
+  id: 'dakghar' | 'haveli'; inside: boolean; atDoor: boolean;
+  doorDist: number;
+}
+const LANDMARK_DOORS = [
+  { id: 'dakghar' as const, doorX: DAKGHAR_DOOR.centreX,
+    doorZ: DAKGHAR_DOOR.centreZ, inZ: 47.25, outZ: 49.35,
+    inside: insideDakghar },
+  { id: 'haveli' as const, doorX: HAVELI_DOOR.centreX,
+    doorZ: HAVELI_DOOR.centreZ, inZ: 40.25, outZ: 42.10,
+    inside: insideHaveli },
+];
+export function landmarkDoorState(x: number, z: number):
+    LandmarkDoorState | null {
+  let best: LandmarkDoorState | null = null;
+  for (const d of LANDMARK_DOORS) {
+    const inside = d.inside(x, z);
+    const doorDist = Math.hypot(x - d.doorX, z - d.doorZ);
+    const atDoor = Math.abs(x - d.doorX) < .72 && doorDist < 1.45;
+    if (!inside && !atDoor) continue;
+    if (!best || doorDist < best.doorDist)
+      best = { id: d.id, inside, atDoor, doorDist };
+  }
+  return best;
+}
+/** E step-through target, mirror of houseStepThrough: shut leaf
+ *  refuses (main.ts opens it instead), heading faces through. */
+export function landmarkStepThrough(x: number, z: number,
+    doorOpen = true):
+    { x: number; z: number; heading: number; entering: boolean;
+      id: 'dakghar' | 'haveli' } | null {
+  const st = landmarkDoorState(x, z);
+  if (!st || !st.atDoor || !doorOpen) return null;
+  const d = LANDMARK_DOORS.find(e => e.id === st.id)!;
+  const entering = !st.inside;
+  return { x: d.doorX, z: entering ? d.inZ : d.outZ,
+    heading: entering ? Math.PI : 0, entering, id: st.id };
+}
 /** Drive43 w03: best feasible lens point on a circle around the
  *  hero (radii .55-.9, 72 headings), scored by weighted distance
  *  to the reference point(s) minus a small radius bonus, so the

@@ -544,12 +544,40 @@ export function bundHeightAt(edge: number): number {
 /** Authored bund gap where a track crosses: crest feathers to track
  *  level inside the track ribbon (half ~1.8 m), full height by 3.2 m
  *  from the centreline — no buried ribbon, no invisible wall, no
- *  cliff. Dormant until B4's network crosses a bund (no current track
- *  does); bund geometry and physics share this factor. */
+ *  cliff. Bund geometry and physics share this factor; Drive67
+ *  lane10 adds FARM_GATES for fields no track crosses. */
 export function bundGapK(x: number, z: number): number {
   const t = Math.max(0, Math.min(1, (trackDist(x, z).d - 2.0) / 1.2));
-  return t * t * (3 - 2 * t);
+  let k = t * t * (3 - 2 * t);
+  // Drive67 lane10 farm gates: measured census — 6 of 16 fields
+  // (1, 8, 11, 12, 14, 15) had NO bund gap at all (min bundGapK
+  // = 1.00 around the whole perimeter), so scooter/auto/sedan/
+  // cycle/bike could never enter them and even a truck had to
+  // climb the crest. One worn gate per gapless field, on the
+  // village-facing edge midpoint, feathered exactly like a track
+  // gap (full crest by 3.2 m) so visual crest, heightAt, surface
+  // and the testLoop collider split all agree. Fields with a
+  // track gap keep only that gap.
+  for (const g of FARM_GATES) {
+    const d = Math.hypot(x - g.x, z - g.z);
+    if (d >= 3.2) continue;
+    const gt = Math.max(0, Math.min(1, (d - 2.0) / 1.2));
+    k = Math.min(k, gt * gt * (3 - 2 * gt));
+    if (k === 0) break;
+  }
+  return k;
 }
+/** Drive67 lane10: farm-gate points on the bund perimeter of the
+ *  six fields no track crosses (field index + village-facing edge
+ *  midpoint, from FIELD_RECTS geometry). */
+export const FARM_GATES: { field: number; x: number; z: number }[] = [
+  { field: 1, x: 34, z: -38 },     // stubble, south edge (phirni-south side)
+  { field: 8, x: -95, z: -133 },   // ring NW sarson, north edge
+  { field: 11, x: 102, z: 134 },   // ring SE sarson, south edge
+  { field: 12, x: -159, z: -95 },  // ring W ploughed, east edge
+  { field: 14, x: 163, z: -98 },   // ring E sown, west edge
+  { field: 15, x: 159, z: 98 },    // ring E ploughed, west edge
+];
 
 const smooth01 = (a: number, b: number, v: number) => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t);

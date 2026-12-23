@@ -31,10 +31,19 @@ export interface PlantState {
   x: number; z: number;   // latched plant point (world XZ)
   w: number;              // IK blend weight 0..1 (ramped, no pop)
   age: number;            // seconds since latch
+  // Drive70 lane01: residual correction offset. A re-latch (age-out
+  // after stopping, hip-reach release mid-stance, fresh latch with
+  // residual weight) moved the plant point to the clip ankle while
+  // the applied correction sat at the .22m cap, so the IK target —
+  // and the foot — teleported up to 228mm in one frame (FK probe,
+  // walk->stop and walk-start). The pre-latch correction is kept
+  // here and decayed at PLANT_OFFSET_SPEED, so the foot glides the
+  // same distance over ~150ms instead of snapping in 1 frame.
+  ox: number; oz: number;
 }
 
 export function createPlant(): PlantState {
-  return { planted: false, x: 0, z: 0, w: 0, age: 0 };
+  return { planted: false, x: 0, z: 0, w: 0, age: 0, ox: 0, oz: 0 };
 }
 
 export interface PlantObs {
@@ -79,6 +88,17 @@ export const PLANT_MAX_CORR = .22;   // cap XZ correction (no leg stretch pop)
 // release let two-bone IK clamp ~55mm short at toe-off (ankle
 // dragged forward/up). .46 releases into the natural toe roll.
 export const PLANT_MAX_HIP_REACH = .46;
+// Drive70 lane01: residual-offset decay speed (m/s) after a
+// re-latch, and stopped-gather speed: while the body is stopped
+// (|originFwdVel| < .08, same near-zero band as the sweep test) a
+// plant left >40mm from the clip ankle — the frozen split stance
+// after walk->stop, held until the 1.4s age-out snapped it —
+// migrates toward the ankle at shuffle speed, so the feet gather
+// to neutral shortly after stopping. Never migrates while
+// travelling: stance lock is untouched at walk/run speed.
+export const PLANT_OFFSET_SPEED = 1.4;
+export const PLANT_GATHER_SPEED = .45;
+export const PLANT_GATHER_MIN = .04;
 
 const clamp = (x: number, a: number, b: number) =>
   Math.max(a, Math.min(b, x));
@@ -86,6 +106,14 @@ const clamp = (x: number, a: number, b: number) =>
 export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
   const dt = clamp(o.dt, 0, .05);
   let event: PlantOut['event'] = null;
+  // Drive70 lane01: correction applied last frame (capped, as
+  // returned then). If this call re-latches the plant onto the
+  // ankle, the difference becomes the residual offset (below).
+  let pcx = (s.x - o.ankleX) * s.w, pcz = (s.z - o.ankleZ) * s.w;
+  const pd = Math.hypot(pcx, pcz);
+  if (pd > PLANT_MAX_CORR) { pcx *= PLANT_MAX_CORR / pd; pcz *= PLANT_MAX_CORR / pd; }
+  pcx += s.ox; pcz += s.oz;
+  let relatched = false;
   // Contact + sweeping back against travel (see PlantObs). Near-zero
   // travel (idle/shuffle) only rejects a fast swing-through.
   const sweeping = Math.abs(o.originFwdVel) < .08
@@ -107,7 +135,7 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
     if (s.planted) { s.planted = false; event = 'release'; }
   } else if (!s.planted) {
     if (canLatch) {
-      s.planted = true; s.x = o.ankleX; s.z = o.ankleZ; s.age = 0;
+      s.planted = true; s.x = o.ankleX; s.z = o.ankleZ; s.age = 0; relatched = true;
       event = 'plant';
     }
   } else {
@@ -132,10 +160,34 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
         && hipReach <= PLANT_MAX_HIP_REACH;
       if ((canLatch && reach <= PLANT_MAX_REACH
           && hipReach <= PLANT_MAX_HIP_REACH) || ageRelatch) {
-        s.planted = true; s.x = o.ankleX; s.z = o.ankleZ; s.age = 0;
+        s.planted = true; s.x = o.ankleX; s.z = o.ankleZ; s.age = 0; relatched = true;
         event = 'plant';
       }
     }
+  }
+  // Drive70 lane01: stopped gather (see PLANT_GATHER_SPEED). Runs
+  // before the age-out can fire, so the split stance left by a
+  // stop gathers to the idle ankle in ~0.5s instead of freezing
+  // for up to PLANT_MAX_AGE then snapping. Age resets while
+  // gathering so age-out cannot re-latch mid-gather.
+  if (o.enabled && s.planted && Math.abs(o.originFwdVel) < .08) {
+    const gx = o.ankleX - s.x, gz = o.ankleZ - s.z;
+    const gd = Math.hypot(gx, gz);
+    if (gd > PLANT_GATHER_MIN) {
+      const step = Math.min(gd, PLANT_GATHER_SPEED * dt);
+      s.x += gx / gd * step; s.z += gz / gd * step;
+      s.age = 0;
+    }
+  }
+  // Drive70 lane01: a (re-)latch this call moved the plant onto
+  // the ankle; keep the previously applied correction as a
+  // residual offset so the target is continuous, then decay it.
+  if (relatched) { s.ox = pcx; s.oz = pcz; }
+  const od = Math.hypot(s.ox, s.oz);
+  if (od > 0) {
+    const decay = Math.min(od,
+      PLANT_OFFSET_SPEED * dt * (o.enabled ? 1 : 3));
+    s.ox -= s.ox / od * decay; s.oz -= s.oz / od * decay;
   }
   // Weight ramps: in over ~28ms (Drive45 w03, was 35: correction
   // is zero at latch by construction, so faster-in is not a snap;
@@ -156,8 +208,11 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
   const rate = s.planted ? dt / .028
     : dt / (o.enabled ? (clearLift ? .055 : .11) : .03);
   s.w = clamp(s.w + (s.planted ? rate : -rate), 0, 1);
-  // Target: ankle XZ pulled toward the plant by w, correction capped.
-  let dx = (s.x - o.ankleX) * s.w, dz = (s.z - o.ankleZ) * s.w;
+  // Target: ankle XZ pulled toward the plant by w, correction
+  // capped; residual re-latch offset added inside the same cap
+  // (cap scaling is continuous, so it cannot reintroduce a snap).
+  let dx = (s.x - o.ankleX) * s.w + s.ox;
+  let dz = (s.z - o.ankleZ) * s.w + s.oz;
   const d = Math.hypot(dx, dz);
   if (d > PLANT_MAX_CORR) { dx *= PLANT_MAX_CORR / d; dz *= PLANT_MAX_CORR / d; }
   return { targetX: o.ankleX + dx, targetZ: o.ankleZ + dz,
