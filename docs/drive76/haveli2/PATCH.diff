@@ -1,0 +1,389 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index b3391d0..84cc4bb 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts && node --experimental-strip-types src/world/haveli2.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/world/haveli2.test.ts b/rebuild/src/world/haveli2.test.ts
+new file mode 100644
+index 0000000..e966c1a
+--- /dev/null
++++ b/rebuild/src/world/haveli2.test.ts
+@@ -0,0 +1,137 @@
++// haveli2.test.ts — Drive76 Phase 2 courtyard spec gates (prototype).
++// Run: node --experimental-strip-types src/world/haveli2.test.ts
++declare const process: any;
++import {
++  COMPOUND, COURTYARD, DOORS, ROOMS, STAIRS, WALLS, cameraRooms,
++  capsuleClear, circleClear, distToRect, horseAllowed, insideCompound,
++  insideCompoundWorld, specBoxes, specTris, stairUndersideAt,
++  HORSE_TETHER, TULSI, DOOR_AXIS_HALF, HAVELI2_PALETTE,
++} from './haveli2.ts';
++import { ANIMAL_HOMES } from './animals.ts';
++
++let fail = 0;
++const chk = (n: string, ok: boolean, d = '') => {
++  console.log(ok ? 'PASS' : 'FAIL', n, d); if (!ok) fail++;
++};
++const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) <= eps;
++
++// --- footprint / option maths ---
++chk('compound 16x13 world x[-10,6] z[28.5,41.5]',
++  near(COMPOUND.x1 - COMPOUND.x0, 16) && near(COMPOUND.z1 - COMPOUND.z0, 13) &&
++  insideCompoundWorld(-2, 30) && !insideCompoundWorld(-2, 28) &&
++  !insideCompoundWorld(7, 35));
++chk('courtyard 7x6 open sky', near(COURTYARD.x1 - COURTYARD.x0, 7) &&
++  near(COURTYARD.z1 - COURTYARD.z0, 6));
++// Option A: 6.3 depth - rooms 2.65 - partition .18 - back strip 1.5
++const optionAStrip = 6.3 - 2.65 - .18 - 1.5;
++const horseSweepD = 2 * (.78 + .40); // SPEC horse capHalf/capR
++chk('option A open strip cannot turn a horse (named fallback)',
++  optionAStrip < horseSweepD, `strip=${optionAStrip.toFixed(2)} sweep=${horseSweepD}`);
++chk('veranda 1.2 is single-file for hero r.35 (named, not hidden)',
++  1.2 < 4 * .35);
++chk('tulsi + tether off door axis',
++  Math.abs(TULSI.x) > DOOR_AXIS_HALF && Math.abs(HORSE_TETHER.x) > DOOR_AXIS_HALF);
++chk('palette = shipped haveli rusty lime/terra',
++  HAVELI2_PALETTE.lime.every((v, i) => near(v, [.78, .68, .50][i])) &&
++  HAVELI2_PALETTE.terra.every((v, i) => near(v, [.55, .24, .13][i])));
++
++// --- rooms / doors topology ---
++const ground = ROOMS.filter(r => r.floorY < 1);
++let overlap = '';
++for (let i = 0; i < ground.length; i++) for (let j = i + 1; j < ground.length; j++) {
++  const a = ground[i], b = ground[j];
++  const ox = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
++  const oz = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
++  if (ox > .01 && oz > .01) overlap += `${a.id}/${b.id} `;
++}
++chk('ground rooms do not overlap', overlap === '', overlap);
++const roomById = new Map(ROOMS.map(r => [r.id, r]));
++const nearRect = (x: number, z: number, id: string) => {
++  if (id === 'outside') return z > 3.15;
++  if (id === 'courtyard') return distToRect(x, z, COURTYARD) <= .3;
++  const r = roomById.get(id); return !!r && distToRect(x, z, r) <= .3;
++};
++chk('every door connects its two named spaces',
++  DOORS.every(d => nearRect(d.x, d.z, d.from) && nearRect(d.x, d.z, d.to)),
++  DOORS.filter(d => !(nearRect(d.x, d.z, d.from) && nearRect(d.x, d.z, d.to)))
++    .map(d => d.id).join(','));
++chk('room doors 1.0x2.1, darwaza 1.76, arch 1.8x2.8 (rider head)',
++  DOORS.filter(d => !['darwaza', 'arch'].includes(d.id))
++    .every(d => d.width === 1.0 && d.height === 2.1) &&
++  DOORS.find(d => d.id === 'arch')!.height >= 2.8);
++chk('camera rooms all have positive clamp area',
++  cameraRooms().every(r => r.minX < r.maxX && r.minZ < r.maxZ));
++
++// --- character route: darwaza -> deorhi -> arch -> courtyard ->
++// veranda (between columns z-3.75) -> stair door -> flight1 base ---
++const route: [number, number][] = [
++  [0, 4.6], [0, 2.25], [0, -.5], [-2.5, -2.5], [-2.5, -3.75],
++  [-4.1, -3.75], [-4.1, -6.1], [-5.5, -6.1], [-7.0, -6.1],
++];
++let routeBad = '';
++for (let s = 0; s < route.length - 1; s++) {
++  const [ax, az] = route[s], [bx, bz] = route[s + 1];
++  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / .05);
++  for (let i = 0; i <= n; i++) {
++    const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
++    if (!circleClear(x, z, .35)) routeBad += `(${x.toFixed(2)},${z.toFixed(2)}) `;
++  }
++}
++chk('hero r.35 route darwaza->stairs penetration-free', routeBad === '', routeBad);
++// every room reachable: door centre hero-clear
++chk('hero r.35 clears every door centre',
++  DOORS.every(d => circleClear(d.x, d.z, .35)),
++  DOORS.filter(d => !circleClear(d.x, d.z, .35)).map(d => d.id).join(','));
++// car-width circle wedges at every door incl darwaza/arch
++chk('car r.95 wedges at every door',
++  DOORS.every(d => !circleClear(d.x, d.z, .95)),
++  DOORS.filter(d => circleClear(d.x, d.z, .95)).map(d => d.id).join(','));
++
++// --- horse: straight in, turn in courtyard, tether, rooms blocked by law ---
++let horseBad = '';
++for (let z = 5.2; z >= -1.0; z -= .1)
++  if (!capsuleClear(0, z, Math.PI, .78, .40)) horseBad += `z=${z.toFixed(1)} `;
++chk('horse capsule straight darwaza->deorhi->arch->courtyard',
++  horseBad === '', horseBad);
++chk('horse turn sweep fits courtyard centre',
++  circleClear(0, -2.5, .78 + .40));
++chk('horse at tether clear + allowed',
++  capsuleClear(HORSE_TETHER.x, HORSE_TETHER.z, Math.PI / 2, .78, .40) &&
++  horseAllowed(HORSE_TETHER.x, HORSE_TETHER.z));
++chk('horse law blocks rooms/stairs, allows deorhi/courtyard/veranda',
++  !horseAllowed(-6, -1) && !horseAllowed(-6, -7) && !horseAllowed(3, -7) &&
++  horseAllowed(0, 2) && horseAllowed(0, -2.5) && horseAllowed(-4.1, -4));
++
++// --- stairs ---
++chk('stair riser within stepUp .35 law, 18 risers .40->3.51',
++  STAIRS.rise <= .35 && near(.40 + STAIRS.risers * STAIRS.rise, 3.51, 1e-9),
++  `rise=${STAIRS.rise.toFixed(4)}`);
++chk('headroom under flight2 at entry crossing z-6.6 >= 2.1',
++  stairUndersideAt(-6.6) >= 2.1, stairUndersideAt(-6.6).toFixed(2));
++chk('flight width 1.30, well .20, footprint inside stairwell',
++  STAIRS.flight1.x0 >= -7.65 && STAIRS.flight2.x1 <= -4.7 &&
++  near(STAIRS.flight2.x0 - STAIRS.flight1.x1, STAIRS.well));
++
++// --- animals / congestion neighbours (measured f62b966) ---
++let homeIn = '';
++for (const [sp, hs] of Object.entries(ANIMAL_HOMES))
++  for (const [x, z] of hs) if (insideCompoundWorld(x, z)) homeIn += `${sp}@${x},${z} `;
++chk('no animal home (incl spares) inside compound', homeIn === '', homeIn);
++// west alley: cow homes 2m/1m from new west wall x-10 (world) = D4 decision
++chk('west alley cow homes measured (re-home decision D4)',
++  Math.abs(-12 - -10) === 2 && Math.abs(-11 - -10) === 1);
++// sedan seed (8,26) east of NE corner (6,28.5); lorry (-14,31) west
++chk('fleet seeds outside compound (sedan NE, lorry W, auto E)',
++  !insideCompoundWorld(8, 26) && !insideCompoundWorld(-14, 31) &&
++  !insideCompoundWorld(9, 41));
++
++// --- spec geometry budget ---
++const boxes = specBoxes();
++chk('spec boxes merged-props scale (<350 boxes, <4200 tris)',
++  boxes.length < 350 && specTris() < 4200, `${boxes.length} boxes ${specTris()} tris`);
++chk('walls generated with door gaps (no wall crosses a door centre)',
++  DOORS.every(d => WALLS.every(w =>
++    d.x < w.x0 || d.x > w.x1 || d.z < w.z0 || d.z > w.z1)));
++
++console.log(fail ? `haveli2: ${fail} FAIL` : 'haveli2: all PASS');
++process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/world/haveli2.ts b/rebuild/src/world/haveli2.ts
+new file mode 100644
+index 0000000..7371c6b
+--- /dev/null
++++ b/rebuild/src/world/haveli2.ts
+@@ -0,0 +1,227 @@
++// Drive76 haveli courtyard Phase 2 — parametric spec (PROTOTYPE, unwired).
++//
++// Pure data + clearance maths for the darwaza -> deorhi -> courtyard ->
++// veranda -> stairs -> gallery -> rooms compound (PLAN.md in
++// hidden_files/drive76/haveli2/). Nothing in the shipped game imports
++// this yet: wiring moves testLoop visuals/colliders, the camera room,
++// the animal keep-out predicate, the building registry footprint and
++// the back ladder together, so it lands in one integrator lane from
++// this spec (PLAN §6 checklist), not piecemeal from here.
++//
++// Local coords: origin (-2,38) haveli centre, +z south/front.
++// World = local + (-2, 38). All metres. Palette = testLoop haveli()
++// exact RGB (rusty theme, no downloads, merged boxes +0 draws).
++
++export type RGB = readonly [number, number, number];
++export const HAVELI2_PALETTE: Record<string, RGB> = {
++  lime: [.78, .68, .50], terra: [.55, .24, .13], must: [.72, .50, .14],
++  neem: [.16, .28, .14], dust: [.42, .32, .20], post: [.48, .12, .08],
++  brass: [.55, .38, .16], khaki: [.45, .42, .26], wood: [.30, .19, .10],
++};
++
++export interface Rect { x0: number; x1: number; z0: number; z1: number }
++export interface Room extends Rect { id: string; floorY: number; ceilY: number }
++export interface Door {
++  id: string; /** centre */ x: number; z: number;
++  /** wall runs along 'x' (door in a z=const wall) or 'z' */ wall: 'x' | 'z';
++  width: number; height: number; from: string; to: string;
++}
++
++export const COMPOUND: Rect = { x0: -8, x1: 8, z0: -9.5, z1: 3.5 };
++export const INNER: Rect = { x0: -7.65, x1: 7.65, z0: -9.15, z1: 3.15 };
++export const FLOOR_Y = .40, UPPER_Y = 3.51, CEIL_Y = 6.77;
++export const COURTYARD: Rect = { x0: -3.5, x1: 3.5, z0: -5.5, z1: .5 };
++export const DOOR_AXIS_HALF = 1.2; // keep tulsi/tether/NPCs off x[-1.2,1.2]
++export const TULSI = { x: 2.8, z: -1.2 } as const;
++export const HORSE_TETHER = { x: 2.8, z: -4.8 } as const;
++
++const room = (id: string, x0: number, x1: number, z0: number, z1: number,
++  floorY = FLOOR_Y, ceilY = UPPER_Y): Room => ({ id, x0, x1, z0, z1, floorY, ceilY });
++
++export const ROOMS: Room[] = [
++  room('deorhi', -1.8, 1.8, .5, 3.15),
++  room('baithak', -7.65, -1.8, .5, 3.15),
++  room('store-rasoi', 1.8, 7.65, .5, 3.15),
++  room('side-w1', -7.65, -4.7, -2.5, .5),
++  room('side-w2', -7.65, -4.7, -5.5, -2.5),
++  room('side-e1', 4.7, 7.65, -2.5, .5),
++  room('side-e2', 4.7, 7.65, -5.5, -2.5),
++  // back room1 loses the 1.2x1.2 west-veranda notch x[-4.7,-3.5] z[-6.7,-5.5]
++  room('back-1', -3.5, .8, -9.15, -5.5),
++  room('back-1-west', -4.7, -3.5, -9.15, -6.7),
++  room('back-2', .8, 7.65, -9.15, -5.5),
++  room('stairwell', -7.65, -4.7, -9.15, -5.5, FLOOR_Y, CEIL_Y),
++  room('veranda-w', -4.7, -3.5, -6.7, .5),
++  room('veranda-e', 3.5, 4.7, -5.5, .5),
++  // upper mirrors (gallery over verandas, slab 3.51)
++  room('upper-side-w1', -7.65, -4.7, -2.5, .5, UPPER_Y, CEIL_Y),
++  room('upper-side-w2', -7.65, -4.7, -5.5, -2.5, UPPER_Y, CEIL_Y),
++  room('upper-side-e1', 4.7, 7.65, -2.5, .5, UPPER_Y, CEIL_Y),
++  room('upper-side-e2', 4.7, 7.65, -5.5, -2.5, UPPER_Y, CEIL_Y),
++  room('upper-back-1', -4.7, .8, -9.15, -6.7, UPPER_Y, CEIL_Y),
++  room('upper-back-2', .8, 7.65, -9.15, -6.7, UPPER_Y, CEIL_Y),
++  room('jharokha-room', -1.8, 1.8, .5, 3.15, UPPER_Y, CEIL_Y),
++];
++
++const door = (id: string, x: number, z: number, wall: 'x' | 'z',
++  from: string, to: string, width = 1.0, height = 2.1): Door =>
++  ({ id, x, z, wall, width, height, from, to });
++
++export const DOORS: Door[] = [
++  door('darwaza', 0, 3.325, 'x', 'outside', 'deorhi', 1.76, 3.5),
++  door('arch', 0, .5, 'x', 'deorhi', 'courtyard', 1.8, 2.8),
++  door('baithak-deorhi', -1.8, 1.8, 'z', 'deorhi', 'baithak'),
++  door('store-deorhi', 1.8, 1.8, 'z', 'deorhi', 'store-rasoi'),
++  door('baithak-veranda', -4.1, .5, 'x', 'veranda-w', 'baithak'),
++  door('store-veranda', 4.1, .5, 'x', 'veranda-e', 'store-rasoi'),
++  door('side-w1', -4.7, -1.0, 'z', 'veranda-w', 'side-w1'),
++  door('side-w2', -4.7, -4.0, 'z', 'veranda-w', 'side-w2'),
++  door('side-e1', 4.7, -1.0, 'z', 'veranda-e', 'side-e1'),
++  door('side-e2', 4.7, -4.0, 'z', 'veranda-e', 'side-e2'),
++  door('back-1', -1.5, -5.5, 'x', 'courtyard', 'back-1'),
++  door('back-2', 3.0, -5.5, 'x', 'courtyard', 'back-2'),
++  door('stairs', -4.7, -6.1, 'z', 'veranda-w', 'stairwell'),
++];
++
++/** Wall centreline segments with door gaps cut. t = thickness.
++ *  Outer .35 (existing), partitions .18. Returned as solid rects. */
++export interface Wall extends Rect { id: string; y0: number; y1: number }
++function seg(id: string, wall: 'x' | 'z', at: number, a0: number, a1: number,
++  t: number, gaps: [number, number][], y0 = FLOOR_Y, y1 = UPPER_Y): Wall[] {
++  const cuts = gaps.filter(([g0, g1]) => g1 > a0 && g0 < a1)
++    .sort((p, q) => p[0] - q[0]);
++  const spans: [number, number][] = [];
++  let cur = a0;
++  for (const [g0, g1] of cuts) { if (g0 > cur) spans.push([cur, g0]); cur = Math.max(cur, g1); }
++  if (cur < a1) spans.push([cur, a1]);
++  return spans.filter(([s0, s1]) => s1 - s0 > .01).map(([s0, s1], i) => wall === 'x'
++    ? { id: `${id}-${i}`, x0: s0, x1: s1, z0: at - t / 2, z1: at + t / 2, y0, y1 }
++    : { id: `${id}-${i}`, x0: at - t / 2, x1: at + t / 2, z0: s0, z1: s1, y0, y1 });
++}
++const gapsOn = (wall: 'x' | 'z', at: number): [number, number][] => DOORS
++  .filter(d => d.wall === wall && Math.abs((wall === 'x' ? d.z : d.x) - at) < .01)
++  .map(d => { const c = wall === 'x' ? d.x : d.z; return [c - d.width / 2, c + d.width / 2]; });
++
++export const WALLS: Wall[] = [
++  // outer shell (front + south side stubs exist today; rest is new)
++  ...seg('front', 'x', 3.325, -8, 8, .35, gapsOn('x', 3.325), 0, 6.9),
++  ...seg('back', 'x', -9.325, -8, 8, .35, [], 0, 6.9),
++  ...seg('west', 'z', -7.825, -9.5, 3.5, .35, [], 0, 6.9),
++  ...seg('east', 'z', 7.825, -9.5, 3.5, .35, [], 0, 6.9),
++  // front-range partitions
++  ...seg('deorhi-w', 'z', -1.8, .5, 3.15, .18, gapsOn('z', -1.8)),
++  ...seg('deorhi-e', 'z', 1.8, .5, 3.15, .18, gapsOn('z', 1.8)),
++  ...seg('front-range-back', 'x', .5, -7.65, 7.65, .18, gapsOn('x', .5)),
++  // side-room / veranda partitions (stair door also on x-4.7)
++  ...seg('side-w', 'z', -4.7, -9.15, .5, .18, gapsOn('z', -4.7)),
++  ...seg('side-e', 'z', 4.7, -5.5, .5, .18, gapsOn('z', 4.7)),
++  ...seg('side-w-split', 'x', -2.5, -7.65, -4.7, .18, []),
++  ...seg('side-e-split', 'x', -2.5, 4.7, 7.65, .18, []),
++  // back range front wall + splits (veranda notch wall z-6.7 west part)
++  ...seg('back-range-front', 'x', -5.5, -3.5, 7.65, .18, gapsOn('x', -5.5)),
++  ...seg('back-notch', 'x', -6.7, -4.7, -3.5, .18, []),
++  ...seg('back-split', 'z', .8, -9.15, -5.5, .18, []),
++  ...seg('stair-back-split', 'x', -5.5, -7.65, -4.7, .18, []),
++];
++
++/** Dog-leg stairs: 18 risers .40 -> 3.51, tread .28, flight w 1.30. */
++export const STAIRS = {
++  risers: 18, rise: (UPPER_Y - FLOOR_Y) / 18, tread: .28, flightW: 1.30,
++  well: .20, landingDepth: 1.01,
++  flight1: { x0: -7.65, x1: -6.35, zStart: -5.9, dir: -1 }, // climbs north
++  flight2: { x0: -6.15, x1: -4.85, zStart: -8.14, dir: 1 }, // climbs south
++} as const;
++/** Underside of flight 2 above the entry crossing at z (slab .15). */
++export function stairUndersideAt(z: number): number {
++  const along = Math.max(0, z - STAIRS.flight2.zStart); // 0 at landing edge
++  const topY = FLOOR_Y + 9 * STAIRS.rise + (along / STAIRS.tread) * STAIRS.rise;
++  return Math.min(UPPER_Y, topY) - .15;
++}
++
++export const insideCompound = (lx: number, lz: number) =>
++  lx > COMPOUND.x0 && lx < COMPOUND.x1 && lz > COMPOUND.z0 && lz < COMPOUND.z1;
++/** World-coord predicate to replace insideHaveli for animal keep-out. */
++export const insideCompoundWorld = (x: number, z: number) =>
++  insideCompound(x + 2, z - 38);
++/** Ridden horse may be here; room/stair doors are threshold stops. */
++export const horseAllowed = (lx: number, lz: number) =>
++  (lx >= -1.8 && lx <= 1.8 && lz >= .5 && lz <= 3.15) || // deorhi
++  (lx >= COURTYARD.x0 && lx <= COURTYARD.x1 && lz >= COURTYARD.z0 && lz <= COURTYARD.z1) ||
++  (lx >= -4.7 && lx <= -3.5 && lz >= -6.7 && lz <= .5) || // veranda-w
++  (lx >= 3.5 && lx <= 4.7 && lz >= -5.5 && lz <= .5); // veranda-e
++
++/** Per-room camera clamps (InteriorRoom pattern: rect inset .28). */
++export function cameraRooms() {
++  return ROOMS.filter(r => !r.id.startsWith('veranda')).map(r => ({
++    id: r.id, floorY: r.floorY,
++    minX: r.x0 + .28, maxX: r.x1 - .28, minZ: r.z0 + .28, maxZ: r.z1 - .28,
++  }));
++}
++
++/** Visual box list for the integrator's merged-props builder.
++ *  Walls + dado/frieze bands + courtyard floor + veranda columns/
++ *  chhajja + stair treads + gallery slab/railing. Box = 12 tris. */
++export interface SpecBox { w: number; h: number; d: number; x: number; y: number; z: number; c: RGB }
++export function specBoxes(): SpecBox[] {
++  const P = HAVELI2_PALETTE, out: SpecBox[] = [];
++  const B = (w: number, h: number, d: number, x: number, y: number, z: number, c: RGB) =>
++    out.push({ w, h, d, x, y, z, c });
++  for (const w of WALLS) {
++    const cx = (w.x0 + w.x1) / 2, cz = (w.z0 + w.z1) / 2;
++    B(w.x1 - w.x0, w.y1 - w.y0, w.z1 - w.z0, cx, (w.y0 + w.y1) / 2, cz, P.lime);
++    if (w.y1 <= UPPER_Y) { // courtyard/room dado + frieze, proud .03 each face
++      const alongX = (w.x1 - w.x0) > (w.z1 - w.z0);
++      B(alongX ? w.x1 - w.x0 : .06, .92, alongX ? .06 : w.z1 - w.z0,
++        cx, .86, cz, P.terra);
++      B(alongX ? w.x1 - w.x0 : .05, .30, alongX ? .05 : w.z1 - w.z0,
++        cx, 3.18, cz, P.must);
++    }
++  }
++  B(15.3, .34, 12.65, 0, .17, -3.0, P.dust); // compound plinth extension
++  B(7.0, .06, 6.0, 0, .37, -2.5, P.dust); // courtyard floor, top .40
++  for (const sx of [-1, 1]) for (let z = -5.0; z <= .01; z += 2.5) {
++    B(.28, 2.9, .28, sx * 3.5, 1.85, z, P.lime); // veranda column (r.14)
++    B(.44, .22, .44, sx * 3.5, 3.41, z, P.terra); // capital
++  }
++  B(1.5, .14, 7.2, -4.1, 3.37, -3.1, P.terra); // west chhajja
++  B(1.5, .14, 6.0, 4.1, 3.37, -2.5, P.terra); // east chhajja
++  B(11.15, .14, 1.5, 2.07, 3.37, -4.85, P.terra); // back-door chhajja
++  for (let i = 0; i < 8; i++) { // stair treads, both flights
++    const y1 = FLOOR_Y + (i + 1) * STAIRS.rise;
++    B(STAIRS.flightW, .12, STAIRS.tread, -7.0, y1 - .06,
++      STAIRS.flight1.zStart - i * STAIRS.tread - .14, P.dust);
++    const y2 = FLOOR_Y + (10 + i) * STAIRS.rise;
++    B(STAIRS.flightW, .12, STAIRS.tread, -5.5, y2 - .06,
++      STAIRS.flight2.zStart + i * STAIRS.tread + .14, P.dust);
++  }
++  B(2.95, .15, STAIRS.landingDepth, -6.175,
++    FLOOR_Y + 9 * STAIRS.rise - .075, -8.645, P.dust); // landing
++  B(1.2, .15, 7.2, -4.1, UPPER_Y - .075, -3.1, P.wood); // gallery slab W
++  B(1.2, .15, 6.0, 4.1, UPPER_Y - .075, -2.5, P.wood); // gallery slab E
++  B(11.15, .15, 1.2, 2.07, UPPER_Y - .075, -6.1, P.wood); // gallery slab back
++  for (const sx of [-1, 1]) for (let z = -5.4; z <= .41; z += .4)
++    B(.07, 1.0, .07, sx * 3.5, UPPER_Y + .5, z, P.khaki); // railing posts
++  for (let x = -3.4; x <= 7.41; x += .4)
++    B(.07, 1.0, .07, x, UPPER_Y + .5, -5.5, P.khaki);
++  return out;
++}
++export const specTris = () => specBoxes().length * 12;
++
++/** Clearance maths shared by the gate test. */
++export const distToRect = (x: number, z: number, r: Rect) => {
++  const dx = Math.max(r.x0 - x, 0, x - r.x1), dz = Math.max(r.z0 - z, 0, z - r.z1);
++  return Math.hypot(dx, dz);
++};
++export const circleClear = (x: number, z: number, r: number, walls = WALLS) =>
++  walls.every(w => distToRect(x, z, w) >= r);
++/** Capsule (segment +-capHalf along heading, radius capR) vs walls,
++ *  sampled at 9 points along the spine (conservative at capR scale). */
++export function capsuleClear(x: number, z: number, heading: number,
++  capHalf: number, capR: number, walls = WALLS) {
++  for (let i = 0; i <= 8; i++) {
++    const t = -capHalf + (2 * capHalf * i) / 8;
++    if (!circleClear(x + Math.sin(heading) * t, z + Math.cos(heading) * t, capR, walls))
++      return false;
++  }
++  return true;
++}

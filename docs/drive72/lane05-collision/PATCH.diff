@@ -1,0 +1,407 @@
+diff --git a/src/sim/obstacle.ts b/src/sim/obstacle.ts
+--- a/src/sim/obstacle.ts
++++ b/src/sim/obstacle.ts
+@@ -80,6 +80,14 @@ export interface ObstacleProfile {
+    *  stones that must still block them. */
+   stoneBumpM: number;
++  /** Drive72 lane05: GLB-measured tyre radii (sim/vehicles.ts SPECS
++   *  wheelRF/wheelR) + driven axle. A porch/veranda edge is a SQUARE
++   *  RISER, not a bund slope: whether a tyre mounts it is h vs R of
++   *  the LEADING axle (stepCapM below), which the material gate
++   *  alone could not express — concrete veranda .286 / mud chabutra
++   *  .32 / mud plinth .34 wall-stopped every vehicle, tractor rear
++   *  tyre R .827 included (Ratin Drive72). */
++  wheelRF: number;
++  wheelRR: number;
++  drivenAxle: 'front' | 'rear';
+ }
+ 
+ export const OBSTACLE_PROFILE: Record<VehicleId, ObstacleProfile> = {
+   // Bund crest .34, biggest scattered stone .29: tractor/truck/
+   // pickup enter farms over the bund and roll small rocks;
+   // auto/scooter/cycle bund-block and use the track gap — real.
+-  tractor: { massKg: MASS.tractor, climbM: .48, rollOverM: .42, smallR: .55, pushMassKg: 900, stoneBumpM: .48 },
+-  truck:   { massKg: MASS.truck,   climbM: .44, rollOverM: .38, smallR: .55, pushMassKg: 900, stoneBumpM: .44 },
+-  pickup:  { massKg: MASS.pickup,  climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40 },
+-  auto:    { massKg: MASS.auto,    climbM: .22, rollOverM: .18, smallR: .35, pushMassKg: 1400, stoneBumpM: .26 },
+-  scooter: { massKg: MASS.scooter, climbM: .12, rollOverM: .10, smallR: .22, pushMassKg: 1400, stoneBumpM: .17 },
+-  cycle:   { massKg: MASS.cycle,   climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20 },
++  tractor: { massKg: MASS.tractor, climbM: .48, rollOverM: .42, smallR: .55, pushMassKg: 900, stoneBumpM: .48, wheelRF: .546, wheelRR: .827, drivenAxle: 'rear' },
++  truck:   { massKg: MASS.truck,   climbM: .44, rollOverM: .38, smallR: .55, pushMassKg: 900, stoneBumpM: .44, wheelRF: .36, wheelRR: .36, drivenAxle: 'rear' },
++  pickup:  { massKg: MASS.pickup,  climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40, wheelRF: .364, wheelRR: .364, drivenAxle: 'rear' },
++  auto:    { massKg: MASS.auto,    climbM: .22, rollOverM: .18, smallR: .35, pushMassKg: 1400, stoneBumpM: .26, wheelRF: .27, wheelRR: .27, drivenAxle: 'rear' },
++  scooter: { massKg: MASS.scooter, climbM: .12, rollOverM: .10, smallR: .22, pushMassKg: 1400, stoneBumpM: .17, wheelRF: .23, wheelRR: .23, drivenAxle: 'rear' },
++  cycle:   { massKg: MASS.cycle,   climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20, wheelRF: .298, wheelRR: .332, drivenAxle: 'rear' },
+   // Drive59 integrator w05xw07: sedan low car (bund-block, gap entry),
+   // lorry mini-truck climbs like pickup, bike like scooter+.
+-  sedan:   { massKg: MASS.sedan,   climbM: .18, rollOverM: .15, smallR: .35, pushMassKg: 1400, stoneBumpM: .24 },
+-  lorry:   { massKg: MASS.lorry,   climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40 },
+-  bike:    { massKg: MASS.bike,    climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20 },
++  sedan:   { massKg: MASS.sedan,   climbM: .18, rollOverM: .15, smallR: .35, pushMassKg: 1400, stoneBumpM: .24, wheelRF: .31, wheelRR: .31, drivenAxle: 'front' },
++  lorry:   { massKg: MASS.lorry,   climbM: .40, rollOverM: .32, smallR: .45, pushMassKg: 900, stoneBumpM: .40, wheelRF: .268, wheelRR: .268, drivenAxle: 'rear' },
++  bike:    { massKg: MASS.bike,    climbM: .14, rollOverM: .12, smallR: .22, pushMassKg: 1400, stoneBumpM: .20, wheelRF: .309, wheelRR: .309, drivenAxle: 'rear' },
+ };
+ 
+ /** Low props only: crate .64 / sacks .85 / charpai .53 push;
+  *  handpump 1.43 / dung stack 1.2 stay walls (see header). */
+ export const PUSH_MAX_TOP_M = .95;
++
++/** Drive72 lane05 square-riser step cap for one axle, m. Driven
++ *  axle torque about the riser corner (~W*sqrt(2Rh-h^2)) mounts
++ *  h <= .60R; a pushed (non-driven) axle, shoved by the driven
++ *  one, h <= .55R; absolute cap .36 so the peepal ring (.39) and
++ *  anything taller stays a wall for everyone. Tractor: rear .36
++ *  (abs cap), front .300 — mounts veranda .286 either way, mounts
++ *  chabutra .32 / haveli plinth .34 rear-first only. Pickup/truck
++ *  rear .218/.216: a small 21cm step rear-first, veranda kerb
++ *  blocks. Every other cap sits under the .20 slab bypass, so no
++ *  light gaadi behaviour moves. Axle absent = driven axle
++ *  (classification-only callers; main passes travel direction). */
++export const STEP_ABS_CAP_M = .36;
++export type Axle = 'front' | 'rear';
++export function stepCapM(id: VehicleId, axle?: Axle): number {
++  const p = OBSTACLE_PROFILE[id];
++  const a = axle ?? p.drivenAxle;
++  const R = a === 'front' ? p.wheelRF : p.wheelRR;
++  return Math.min(STEP_ABS_CAP_M, (a === p.drivenAxle ? .60 : .55) * R);
++}
++/** Largest step cap either axle (rockBump platform-lift gate: a
++ *  trailing tyre already committed by the leading axle still gets
++ *  its lift, never a sink). */
++export const maxStepCapM = (id: VehicleId): number =>
++  Math.max(stepCapM(id, 'front'), stepCapM(id, 'rear'));
+ 
+ export type ObstacleResponse = 'block' | 'rollover' | 'push';
+ 
+@@ -151,9 +185,10 @@ export function obstacleHeight(c: ObstacleContact): number {
+  *  decel (m/s^2) applied while crossing/pushing; 0 for block (wall
+  *  response owns that) and for ground slabs under the legacy .20 m
+  *  step-over (decks/aprons/breakers stay free). */
+ export function obstacleResponse(
+-  id: VehicleId, c: ObstacleContact, speedMps?: number,
++  id: VehicleId, c: ObstacleContact, speedMps?: number, axle?: Axle,
+ ): { response: ObstacleResponse; scrub: number } {
+-  const r = obstacleResponseRaw(id, c);
++  const r = obstacleResponseRaw(id, c, axle);
+   return speedMps === undefined ? r
+     : { response: r.response, scrub: scrubAtSpeed(r.scrub, speedMps) };
+ }
+@@ -171,7 +206,7 @@ export function scrubAtSpeed(scrub: number, speedMps?: number): number {
+ }
+ 
+ function obstacleResponseRaw(
+-  id: VehicleId, c: ObstacleContact,
++  id: VehicleId, c: ObstacleContact, axle?: Axle,
+ ): { response: ObstacleResponse; scrub: number } {
+   const p = OBSTACLE_PROFILE[id];
+   const h = obstacleHeight(c); // exposed height, datum-free for earth/stone
+@@ -213,8 +248,8 @@ function obstacleResponseRaw(
+     if (c.material !== 'earth' && c.material !== 'stone' && c.y1 <= .2)
+       return { response: 'rollover', scrub: 0 };
+-    // Terrain climbs only (w12 material gate): earth bund/khal,
+-    // stone. Mud/brick/concrete platforms block everyone.
++    // Terrain climbs (w12 material gate): earth bund/khal, stone —
++    // SLOPES, judged by climbM. Built platforms are square risers,
++    // judged by wheel radius below (Drive72 lane05).
+     if ((c.material === 'earth' || c.material === 'stone')
+         && h <= p.climbM + H_EPS) {
+       // Scrub grows with crest height, shrinks with mass: tractor
+       // (2600 kg) over .34 bund ~0.33 m/s^2, truck (5200) ~0.23,
+       // pickup (2100) ~0.36. Torque pays, momentum helps; body
+       // pitch comes from heightAt/suspension riding the profile.
+       const scrub = 2.6 * Math.max(0, h - .2) * Math.sqrt(2100 / p.massKg);
+       return { response: 'rollover', scrub };
+     }
++    // Drive72 lane05: built platform square riser (house veranda
++    // .286 concrete, chaupal chabutra .32 mud, haveli plinth .34
++    // mud). Was: material gate blocked EVERY vehicle — a 28.6cm
++    // platform edge judged like the 2.84m wall behind it, tractor
++    // rear tyre R .827 reversing onto the porch included. Now the
++    // leading axle's tyre radius decides (stepCapM): tractor
++    // mounts, pickup/truck mount a small 21cm step rear-first,
++    // light gaadi still meet a visible kerb. Gates keep it honest:
++    // steppable only (climbable furniture unchanged), built
++    // materials only, ground-based only (y0<=.02; stacked floors
++    // y0 .29/.34 excluded), h<=climbM as well as the step cap.
++    // Wall/posts/porch-mass behind the platform are hard colliders
++    // and still block the body — mount the porch, never the house.
++    // Scrub graded by (h/R)^2 and mass (torque pays): tractor rear
++    // veranda .32, front .74, pickup rear 21cm step 1.00 m/s^2 raw,
++    // speed-aware upstream so crawl+throttle always wins.
++    // Per-tyre lift follows the same gate (rockBump platformLiftAt)
++    // so the tyre rides ON the platform, never sinks through it.
++    if (c.cls === 'steppable' && c.y0 <= .02
++        && (c.material === 'concrete' || c.material === 'mud'
++          || c.material === 'brick')
++        && h > .2 && h <= Math.min(stepCapM(id, axle), p.climbM) + H_EPS) {
++      const a = axle ?? p.drivenAxle;
++      const R = a === 'front' ? p.wheelRF : p.wheelRR;
++      const scrub = Math.min(2.2,
++        3 * (h / R) * (h / R) * Math.sqrt(2100 / p.massKg));
++      return { response: 'rollover', scrub };
++    }
+     // Drive70 lane10: a small roundish loose stone just above
+     // climbM wall-stopped light gaadi with house crash law —
+     // scooter pinned forever on a 14cm stone (median scattered
+diff --git a/src/sim/rockBump.ts b/src/sim/rockBump.ts
+--- a/src/sim/rockBump.ts
++++ b/src/sim/rockBump.ts
+@@ -22,7 +22,7 @@
+ // per-tyre solver — no second body model.
+ import type { VehicleId } from './vehicles.ts';
+-import { obstacleResponse, obstacleHeight } from './obstacle.ts';
++import { obstacleResponse, obstacleHeight, maxStepCapM } from './obstacle.ts';
+ 
+ export interface RockLike {
+   x: number; z: number; r: number; y0: number; y1: number;
+@@ -118,10 +118,67 @@ export interface RockSpec {
+  *  registry.query radius 1.1 — covers max contact radius
+  *  .33+.6*.83=.83). Front tyres use wheelRF (tractor .546). */
+ export function wheelRockBumps(id: VehicleId, sp: RockSpec,
+     x: number, z: number, heading: number,
+     rocksNear: (x: number, z: number) => readonly RockLike[],
+ ): [number, number, number, number] {
++  return wheelBumps(id, sp, x, z, heading, rocksNear, () => []);
++}
++
++/** Drive72 lane05: built-platform candidate (house veranda .286,
++ *  chabutra .32, haveli plinth .34). OBB (hw/hd/rot) or circle (r),
++ *  as registered; main.ts platformsNear supplies them. */
++export interface PlatformLike {
++  x: number; z: number; r?: number;
++  hw?: number; hd?: number; rot?: number;
++  y0: number; y1: number; material: string; cls: string;
++}
++/** Per-tyre lift onto a square-riser platform: exact circle-vs-
++ *  corner geometry. Signed distance d to the footprint (negative
++ *  inside): lift = h inside; for 0<=d<=a=sqrt(2Rh-h^2) (corner
++ *  contact travel) lift = h + sqrt(R^2-d^2) - R — 0 at first
++ *  corner contact, h when the patch centre crosses the edge.
++ *  Tractor rear (R .827) rises over a=.63m, front (R .546) over
++ *  a=.48m: per-tyre pitch/roll from the existing solver. Gate
++ *  mirrors obstacle.ts platform law (steppable built material,
++ *  ground-based, .20<h<=vehicle max step cap): a vehicle the
++ *  contact law blocks gets NO levitation, and decks/aprons
++ *  <=.20 (height already in heightAt) never double-lift. Max
++ *  over platforms, never stacked. */
++export function platformLiftAt(id: VehicleId,
++    platforms: readonly PlatformLike[],
++    x: number, z: number, tyreR: number): number {
++  let lift = 0;
++  const cap = maxStepCapM(id);
++  for (const pf of platforms) {
++    if (pf.cls !== 'steppable' || pf.y0 > .02) continue;
++    if (pf.material !== 'concrete' && pf.material !== 'mud'
++        && pf.material !== 'brick') continue;
++    const h = pf.y1;
++    if (!(h > .2) || h > cap + 1e-9 || h >= tyreR) continue;
++    let d: number;
++    if (pf.hw !== undefined && pf.hd !== undefined) {
++      const dx = x - pf.x, dz = z - pf.z;
++      const co = Math.cos(pf.rot ?? 0), sn = Math.sin(pf.rot ?? 0);
++      const lx = dx * co - dz * sn, lz = dx * sn + dz * co;
++      const qx = Math.abs(lx) - pf.hw, qz = Math.abs(lz) - pf.hd;
++      d = Math.hypot(Math.max(qx, 0), Math.max(qz, 0))
++        + Math.min(Math.max(qx, qz), 0);
++    } else if (pf.r !== undefined) {
++      d = Math.hypot(x - pf.x, z - pf.z) - pf.r;
++    } else continue;
++    if (d <= 0) { lift = Math.max(lift, h); continue; }
++    const a = Math.sqrt(2 * tyreR * h - h * h);
++    if (d >= a) continue;
++    lift = Math.max(lift, h + Math.sqrt(tyreR * tyreR - d * d) - tyreR);
++  }
++  return lift;
++}
++
++/** Per-wheel bump FL FR RL RR: max(rock lift, platform lift) per
++ *  tyre at the exact Suspension.step sample points. */
++export function wheelBumps(id: VehicleId, sp: RockSpec,
++    x: number, z: number, heading: number,
++    rocksNear: (x: number, z: number) => readonly RockLike[],
++    platformsNear: (x: number, z: number) => readonly PlatformLike[],
++): [number, number, number, number] {
+   const fx = Math.sin(heading), fz = Math.cos(heading);
+   const lx = fz, lz = -fx; // left vector, as Suspension.step
+   const ht = Math.max(0, sp.track) / 2, htF = id === 'auto' ? 0 : ht;
+   const offs: [number, number, number][] = [
+     [htF, sp.axleF, sp.wheelRF ?? sp.wheelR],
+     [-htF, sp.axleF, sp.wheelRF ?? sp.wheelR],
+     [ht, sp.axleR, sp.wheelR], [-ht, sp.axleR, sp.wheelR]];
+   return offs.map(([ox, oz, r]) => {
+     const wx = x + lx * ox + fx * oz, wz = z + lz * ox + fz * oz;
+-    return rockLiftAt(id, rocksNear(wx, wz), wx, wz, r);
++    return Math.max(rockLiftAt(id, rocksNear(wx, wz), wx, wz, r),
++      platformLiftAt(id, platformsNear(wx, wz), wx, wz, r));
+   }) as [number, number, number, number];
+ }
+diff --git a/src/world/colliders.ts b/src/world/colliders.ts
+--- a/src/world/colliders.ts
++++ b/src/world/colliders.ts
+@@ -848,8 +848,10 @@
+  *  through the postbox (seed-29 probe TUNNEL — not a substep-size
+  *  fault: travel cap .10 still tunnelled). Drive59 w05: bunds/khal/
+  *  stones are rollover+scrub for vehicles that can climb them
+- *  (opts.vehicle, sim/obstacle.ts); chabutra/plinth (mud) still
+- *  block. Hero climb (.35) and NPC
++ *  (opts.vehicle, sim/obstacle.ts); Drive72 lane05: built platforms
++ *  (veranda/chabutra/plinth) rollover+scrub for a leading axle whose
++ *  tyre radius mounts the riser (opts.vehicleAxle), block otherwise.
++ *  Hero climb (.35) and NPC
+  *  skipLowSteppable laws are unchanged. Probe blocks() mirrors. */
+ export const VEHICLE_STEP_OVER_M = .2;
+ export function registryContacts(px: number, pz: number, r: number,
+   footY?: number, height = 1.7,
+   opts?: { skipRole?: string; skipLowSteppable?: boolean;
+     stepOverM?: number; skipId?: string;
+     vehicle?: string;
++    /** Drive72 lane05: leading axle by travel direction (reverse =
++     *  'rear') for the square-riser platform law (sim/obstacle.ts
++     *  stepCapM). Absent = driven axle. */
++    vehicleAxle?: 'front' | 'rear';
+     /** Drive65 laneH: actor speed m/s for speed-aware scrub
+      *  (sim/obstacle.ts scrubAtSpeed). Absent = legacy raw scrub. */
+     vehicleSpeed?: number;
+@@ -924,7 +930,7 @@ export function registryContacts(px: number, pz: number, r: number,
+     }
+     if (opts?.vehicle) {
+       const { response, scrub } = obstacleResponse(
+-        opts.vehicle as never, hit, opts.vehicleSpeed);
++        opts.vehicle as never, hit, opts.vehicleSpeed, opts.vehicleAxle);
+       if (response !== 'block') {
+         if (scrub > 0) opts.onScrub?.(hit, scrub, response);
+         continue; // roll over / push through: not a wall
+       }
+     }
+diff --git a/src/sim/suspension.ts b/src/sim/suspension.ts
+--- a/src/sim/suspension.ts
++++ b/src/sim/suspension.ts
+@@ -172,9 +172,11 @@ export class Suspension {
+    *  at FL FR RL RR, added to the sampled ground each step. Main can
+    *  feed surface roughness per tyre; null/omitted clears. The
+    *  resulting per-wheel loads feed Vehicle.setWheelLoads(). */
+   setBumpInput(bumps: number[] | null) {
++    // Drive72 lane05: clamp .30 -> .45 — platform lift is .286
++    // (veranda) to .34 (haveli plinth); .30 sank the tyre 2-4cm
++    // into chabutra/plinth tops. Still a finite poison guard.
+     this.bumpIn = bumps && bumps.length >= 4
+-      ? bumps.slice(0, 4).map(b => isFinite(b) ? Math.max(-.3, Math.min(.3, b)) : 0)
++      ? bumps.slice(0, 4).map(b => isFinite(b) ? Math.max(-.45, Math.min(.45, b)) : 0)
+       : [0, 0, 0, 0];
+   }
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -2,7 +2,7 @@
+ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+ import { Vehicle, SPECS, PARCEL_KG, type VehicleId, type Readout } from './sim/vehicles';
+ import { Suspension, squashDelta, cornerSpeed, camberDelta, bulgeScale, cornerTravelLoad } from './sim/suspension';
+-import { wheelRockBumps } from './sim/rockBump'; // Drive60 w07 per-tyre rock lift
++import { wheelBumps } from './sim/rockBump'; // Drive60 w07 rock lift + Drive72 lane05 platform lift
+ import { scrubGroupKey, bodyScrubApplies } from './sim/obstacle'; // Drive67+69 lane10 scrub dedup/leading-circle
+ import { exhaustSmoke, TRACTOR_STACK } from './sim/exhaust'; // v04b
+ import { MASS, vehicleImpact, scrapeFriction, sustainedPush, wallDeflectRate, parkedLateralDecel, footprintOffsets, circleBoxPush, circleCirclePush, buildingSpeedKeep, wallTangentialKeep, grindPinKeep, ContactGate, footprintFollowGap, personFollowGap, trafficLookahead, trafficBrakeTarget, trafficBrakeDecel, ellipseArcAhead, TRAFFIC_BRAKE_SERVICE, separationShare, freshImpact, trafficSwerveVel, circleFootprintPush, driverExitCandidates, npcCullIndices } from './sim/collision';
+@@ -1058,6 +1058,18 @@ const rocksNear = (x: number, z: number) => registry.query(x, z, 1.1, { includeAll: true })
+         rot: (c.shape as { rot: number }).rot,
+         y0: c.y0, y1: c.y1, material: c.material, cls: c.cls }); });
++// Drive72 lane05: built-platform candidates for per-tyre lift
++// (veranda/chabutra/plinth). Query r=1.0 covers corner-contact
++// travel a<=.63 (tractor rear) plus the inside case (sd<0).
++const platformsNear = (x: number, z: number) =>
++  registry.query(x, z, 1.0, { classes: ['steppable'] })
++    .filter(c => (c.material === 'concrete' || c.material === 'mud'
++        || c.material === 'brick')
++      && (c.shape.kind === 'obb' || c.shape.kind === 'circle'))
++    .map(c => c.shape.kind === 'circle'
++      ? { x: c.x, z: c.z, r: c.shape.r, y0: c.y0, y1: c.y1,
++          material: c.material, cls: c.cls }
++      : { x: c.x, z: c.z, hw: (c.shape as { hw: number }).hw,
++          hd: (c.shape as { hd: number }).hd,
++          rot: (c.shape as { rot: number }).rot,
++          y0: c.y0, y1: c.y1, material: c.material, cls: c.cls });
+ const entSusp = new WeakMap<object, { s: Suspension; x: number; z: number; h: number; spd: number }>();
+ function entityPose(ent: object, id: VehicleId, x: number, z: number,
+     h: number, fwd: number, yawRate: number | undefined, dt: number) {
+@@ -1070,7 +1082,7 @@ function entityPose(ent: object, id: VehicleId, x: number, z: number,
+   const accel = Math.max(-8, Math.min(8, (fwd - st.spd) / Math.max(dt, 1e-4)));
+   const yaw = Math.max(-1.5, Math.min(1.5, yawRate ??
+     ((h - st.h + Math.PI * 3) % (Math.PI * 2) - Math.PI) / Math.max(dt, 1e-4)));
+   st.x = x; st.z = z; st.h = h; st.spd = fwd;
+-  st.s.setBumpInput(wheelRockBumps(id, sp, x, z, h, rocksNear)); // Drive60 w07
++  st.s.setBumpInput(wheelBumps(id, sp, x, z, h, rocksNear, platformsNear)); // Drive60 w07 + Drive72 lane05
+   return { pose: st.s.step(dt, x, z, h, heightAt, accel,
+     Math.max(-1, Math.min(1, fwd * yaw / 9.81))), yaw };
+ }
+@@ -4920,6 +4932,10 @@ function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
+           : { stepOverM: VEHICLE_STEP_OVER_M, // Drive63 lane04: animals block (flesh law in applyPush)
+               vehicle: v.id,
++              // Drive72 lane05: leading axle by travel direction —
++              // reversing onto the porch is rear-tyre law, forward
++              // is front-tyre law (sim/obstacle.ts stepCapM).
++              vehicleAxle: (v.speed < -.05
++                || (Math.abs(v.speed) <= .05 && throttle < 0))
++                ? 'rear' as const : 'front' as const,
+               // Drive67 lane10 P0: vehicleSpeed was NEVER passed, so
+               // Drive65's speed-aware scrub (scrubAtSpeed) was dead
+               // in-game and every crossing paid raw scrub for the
+@@ -5010,6 +5026,7 @@ function resolveBodyWorld(x: number, z: number, heading: number, id: VehicleId,
+       const push = registryContacts(x + fx * off, z + fz * off, fp.r,
+         undefined, 1.7,
+         { stepOverM: VEHICLE_STEP_OVER_M,
+           vehicle: id, vehicleSpeed: Math.hypot(vx, vz),
++          vehicleAxle: velFwd < -.05 ? 'rear' as const : 'front' as const, // Drive72 lane05
+           // Drive68 lane10: knock with the body's REAL velocity +
+           // mass. Was fx*4 for everyone: a parked gaadi creeping
+           // at .2m/s launched cones at 3.4m/s, a truck at 15m/s
+@@ -6585,7 +6602,7 @@ function stepGame(dt: number) {
+     // breakers/bridges unchanged). setBumpInput stays unused: the
+     // per-tyre ground function already carries the same signal.
+-    if (!onFoot) { susp.setBumpInput(wheelRockBumps(v.id, SPECS[v.id], v.x, v.z, v.heading, rocksNear)); // Drive60 w07
++    if (!onFoot) { susp.setBumpInput(wheelBumps(v.id, SPECS[v.id], v.x, v.z, v.heading, rocksNear, platformsNear)); // Drive60 w07 + Drive72 lane05
+       suspPose = susp.step(1 / 60, v.x, v.z, v.heading, groundBumpy,
+       readout.accel, readout.latG); // signed latG
+diff --git a/src/sim/obstacle.test.ts b/src/sim/obstacle.test.ts
+--- a/src/sim/obstacle.test.ts
++++ b/src/sim/obstacle.test.ts
+@@ -75,17 +75,24 @@ for (const id of ['tractor', 'truck', 'pickup'] as const) {
+ chk('scooter crate blocks', obstacleResponse('scooter', crate).response === 'block');
+ 
+-// CASE houses still block — and platforms are not terrain (w12 gate).
++// CASE houses still block. Drive72 lane05: built platforms are
++// square risers judged by leading-tyre radius — tractor (rear
++// R .827, default driven axle) mounts chabutra/plinth, every
++// other gaadi still meets a kerb, peepal ring blocks everyone.
+ for (const id of ['tractor', 'truck', 'pickup', 'auto', 'scooter', 'cycle'] as const) {
+   chk(`${id} house blocks`, obstacleResponse(id, house).response === 'block');
+   chk(`${id} house wall on plinth blocks`,
+     obstacleResponse(id, houseWallOnPlinth).response === 'block');
+   chk(`${id} pole blocks`, obstacleResponse(id, pole).response === 'block');
+   chk(`${id} haystack blocks`, obstacleResponse(id, haystack).response === 'block');
+-  chk(`${id} mud chabutra blocks`, obstacleResponse(id, chabutra).response === 'block');
+-  chk(`${id} mud plinth blocks`, obstacleResponse(id, plinth).response === 'block');
+   chk(`${id} brick peepal ring blocks`, obstacleResponse(id, peepalRing).response === 'block');
++  if (id === 'tractor') {
++    chk('tractor mounts mud chabutra rear-first (Drive72)',
++      obstacleResponse(id, chabutra).response === 'rollover');
++    chk('tractor mounts mud plinth rear-first (Drive72)',
++      obstacleResponse(id, plinth).response === 'rollover');
++  } else {
++    chk(`${id} mud chabutra blocks`, obstacleResponse(id, chabutra).response === 'block');
++    chk(`${id} mud plinth blocks`, obstacleResponse(id, plinth).response === 'block');
++  }
+ }
+ 
+ // Registry integration: bund capsule split at a track gap (testLoop
+diff --git a/tools/penetration-probe.mjs b/tools/penetration-probe.mjs
+--- a/tools/penetration-probe.mjs
++++ b/tools/penetration-probe.mjs
+@@ -182,8 +182,10 @@ function blocks(e, agent) {
+   // through the postbox (seed-29 probe TUNNEL — not a substep-size
+   // fault: travel cap .10 still tunnelled). Bunds/chabutra (.32-.34) still
+-  // block vehicles here and in runtime.
++  // block vehicles HERE (probe stays conservative); runtime since
++  // Drive72 lane05 lets a tractor mount chabutra/plinth rear-first
++  // (sim/obstacle.ts stepCapM) — probe modelling it as a wall is
++  // the safe direction (no false pass), kept deliberately.
+   if (agent.kind === 'vehicle' && e.cls === 'steppable' &&
+       (e.y1 ?? 1) <= 0.20) return false;

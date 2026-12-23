@@ -1,0 +1,589 @@
+diff --git a/rebuild/index.html b/rebuild/index.html
+index 943f553..220fc87 100644
+--- a/rebuild/index.html
++++ b/rebuild/index.html
+@@ -18,11 +18,11 @@ color:rgba(255,255,255,.94);
+ border:1px solid rgba(255,255,255,.14);border-radius:10px;line-height:1.3;
+ backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+ text-shadow:0 1px 2px rgba(0,0,0,.55);
+-padding:5px 10px 6px;font-size:12px;max-width:min(84vw,330px)}
++padding:4px 8px 5px;font-size:12px;max-width:min(84vw,248px)} /* Drive77: was 330px = 41% of an 800px frame */
+ .hud-top{display:flex;align-items:baseline;justify-content:space-between;gap:14px}
+ .hud-mode{font-size:10.5px;font-weight:700;letter-spacing:.09em;
+ text-transform:uppercase;opacity:.82}
+-.hud-speed{font-size:26px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
++.hud-speed{font-size:20px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
+ .hud-speed small{font-size:10px;font-weight:600;opacity:.7}
+ .hud-gear{display:inline-flex;align-items:center;gap:7px;margin:0 10px;font-weight:750;font-size:14px;flex:1}
+ .hud-gear small{font-weight:500;opacity:.75;font-size:10px}
+@@ -48,6 +48,23 @@ font-variant-numeric:tabular-nums} /* w21: nowrap overflowed 330px/coarse with r
+ .hud-hint{margin-top:2px;font-size:10.5px}
+ .hud-msg{margin-top:3px;font-size:11.5px;color:#ffe9b0}
+ .hud-debug{margin-top:3px;font-size:10px;opacity:.75;font-variant-numeric:tabular-nums}
++/* Drive77 compact HUD (hud.ts expanded absent; U expands): hint/msg
++   clamp to 2 lines so the 200-char controls hint can never stack
++   4-6 lines tall again; objective clamps likewise; micro gauges. */
++.hud-compact .hud-hint,.hud-compact .hud-msg,.hud-compact .hud-objtext{
++display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
++line-clamp:2;overflow:hidden}
++.hud-compact .hud-gauges{gap:8px;margin-top:2px}
++.hud-micro{gap:3px}
++.hud-micro .hud-bar{width:30px;height:5px}
++.hud-micro small{font-size:9px}
++.hud-compact .hud-top{flex-wrap:nowrap;gap:8px}
++.hud-compact .hud-mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
++.hud-compact .hud-gear{margin:0;flex:0 1 46px;min-width:30px}
++.hud-compact .hud-speed{white-space:nowrap}
++.hud-build{display:block;font-size:8.5px;font-weight:600;letter-spacing:.04em;opacity:.65}
++.hud-expanded .hud-build{display:inline}
++.hud-expanded .hud-build::before{content:' · '}
+ /* Loading overlay (drive3): shown until the player vehicle GLB is in,
+    driving input is disabled meanwhile — never drive a fallback box. */
+ #loading{position:fixed;inset:0;z-index:7;display:flex;align-items:center;
+@@ -70,7 +87,7 @@ right:calc(8px + env(safe-area-inset-right));bottom:calc(6px + env(safe-area-ins
+ color:rgba(255,255,255,.92);font-size:9.5px;text-align:right;max-width:min(92vw,560px)}
+ #credits summary{pointer-events:auto;cursor:pointer;list-style:none;display:inline-block;
+ background:rgba(24,18,10,.72);border:1px solid rgba(255,255,255,.18);border-radius:8px;/* w82 alpha pass, cf C6 */
+-padding:10px 12px;min-height:40px;text-shadow:0 1px 2px rgba(0,0,0,.55)}
++padding:7px 10px;min-height:34px;text-shadow:0 1px 2px rgba(0,0,0,.55)}
+ #credits .credits-body{pointer-events:auto;user-select:text;text-align:left;margin-top:4px;
+ background:rgba(24,18,10,.88);border:1px solid rgba(255,255,255,.18);border-radius:10px;
+ padding:8px 10px;line-height:1.45;max-height:46vh;overflow:auto}
+@@ -218,7 +235,7 @@ left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right))/2)!impo
+      override) so 1.15x HUD cannot cover the 92px minimap in short
+      landscape (480px wide: scaled right was 387 vs minimap left 378). */
+   #hud{font-size:10.5px;line-height:1.22;padding:3px 8px 4px;
+-  max-width:min(calc(70vw / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)))}
++  max-width:min(calc(70vw / var(--hud-scale,1)),calc(248px / var(--hud-scale,1)))}
+   .hud-speed{font-size:16px}
+   .hud-obj{font-size:11px;margin-top:2px}
+ }
+@@ -299,7 +316,7 @@ body.reduced-motion *{transition:none!important;animation:none!important}
+    22px clear); only the lane/wrap rules apply there. Coarse
+    rules untouched — this block is pointer:fine only. */
+ @media (pointer:fine) and (max-width:519px){
+-  #hud{max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)));
++  #hud{max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(248px / var(--hud-scale,1)));
+   padding:4px 8px 5px}
+   .hud-top{flex-wrap:wrap;gap:8px;row-gap:1px}
+   .hud-mode{min-width:0;overflow-wrap:anywhere}
+@@ -336,7 +353,7 @@ body.reduced-motion *{transition:none!important;animation:none!important}
+ <div id="diary"></div>
+ <div id="loading" role="status" aria-live="polite"><div class="load-card">Loading Sarsonpur…<small>gaadi taiyaar ho rahi hai</small></div></div>
+ <details id="credits">
+-<summary>Credits &amp; licences — models CC BY 4.0 / CC0, modified · tap for full list</summary>
++<summary>Credits &amp; licences · CC BY/CC0 ▸</summary>
+ <div class="credits-body">
+ <!-- Credits footer carries the full three.js MIT notice: the single-file
+      bundle does not ship CREDITS.md, so the footer must not claim it does.
+diff --git a/rebuild/package.json b/rebuild/package.json
+index b3391d0..25499f4 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node tools/surface-gate.test.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/steering-loose.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/world/lane04Vehicles.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/sim/drive72Porch.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive72CameraJump.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/sim/props71.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts && node tools/bundle-defer.test.mjs && node --experimental-strip-types src/sim/drive72Physics.test.ts && node --experimental-strip-types src/sim/drive72Speed.test.ts && node --experimental-strip-types src/sim/drive73BikeLatG.test.ts && node --experimental-strip-types src/ui/drive71SpeedAudio.test.ts && node --experimental-strip-types src/world/drive75Seed.test.ts && node --experimental-strip-types src/sim/drive71CanalReverse.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index 856468b..5e54fbc 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -1633,6 +1633,8 @@ addEventListener('keydown', e => { void audio.resume();
+   if (code === 'KeyQ') tryShove();
+   if (code === 'KeyR') tryTow(); // B26 tow-rope attach/detach
+   if (code === 'KeyH') honk();
++  if (code === 'KeyU') { hudExpanded = !hudExpanded; // Drive77 HUD collapse toggle
++    say(hudExpanded ? 'HUD bada — U dabake chhota karo' : 'HUD chhota — U dabake bada karo'); }
+   if (code === 'KeyM') { // B58 persisted mute; w10 settings.audio is home
+     audio.setMuted(!audio.getSettings().muted);
+     settings = { ...settings, audio: audio.getSettings() };
+@@ -2762,7 +2764,7 @@ promptEl.style.cssText = 'position:fixed;z-index:7;left:50%;transform:translateX
+   'bottom:calc(' + (matchMedia('(pointer:coarse)').matches ? '148px' : '16px') + ' + env(safe-area-inset-bottom));display:none;' +
+   'background:rgba(24,18,10,.78);color:#ffe9b0;border:1px solid rgba(255,201,51,.5);' +
+   'border-radius:16px;padding:6px 14px;font:600 13px system-ui,sans-serif;' +
+-  'white-space:pre-line;max-width:92vw;text-align:center;line-height:1.35'; // Drive25 W25: wraps, stacks
++  'white-space:pre-line;max-width:min(92vw,560px);text-align:center;line-height:1.35'; // Drive25 W25 wraps/stacks; Drive77 cap keeps prompt clear of credits pill
+ // Drive65 laneF speed vignette: peripheral darkening cue (views.ts
+ // speedCue), z5 BELOW prompt/dialogue (z7) + pointer-events none,
+ // so it can never occlude or steal taps from the prompt.
+@@ -2788,6 +2790,7 @@ appendToBody(dlgEl, promptEl);
+ dlgEl.setAttribute('aria-live', 'polite'); // Drive25 W27
+ promptEl.setAttribute('aria-live', 'polite'); // w21: opening objective is prompt-only
+ let promptAction: PromptAction | null = null; // Drive63 lane02: promptOrder() top = tap target
++let hudExpanded = false; // Drive77: compact HUD default; U expands (legacy full)
+ let parcelTooFast = false; // Drive25 W25/W33: sprint-through explains itself
+ 
+ // ---- Drive60 w08: jump / crouch / openable doors -------------------
+@@ -8609,7 +8612,11 @@ function frameBody(now: number) {
+       brakeFade: onFoot ? 0 : v.brakeFade,
+       brakeWarn01: onFoot ? 0 : v.brakeWarn01, // X08 pre-bite warning
+       esc01: onFoot ? 0 : Math.min(1, (readout.escScrub ?? 0) / 3.1), // Drive51 w04 ESC lamp
+-      hint, hintOpacity: hintOp, showHint: !dlg,
++      hint, hintOpacity: hintOp, expanded: hudExpanded,
++      // Drive77: compact hint only while teaching (11s per context);
++      // it used to sit at .85 opacity forever (AUTO pinned .92) and
++      // was the tallest block in every screenshot. Expanded = legacy.
++      showHint: !dlg && (hudExpanded || DEBUG || hintAge < 11),
+       colourblindSafe: settings.colourblindSafe, // w82 C3: HUD palette
+       crouch01: onFoot && !riding ? heroCrouch.amount : 0, // Drive68 lane12 jhuke chip
+       air01: onFoot && heroJump.air ? 1 : 0, // Drive68 lane12 hawa chip
+diff --git a/rebuild/src/sim/drive71CanalReverse.test.ts b/rebuild/src/sim/drive71CanalReverse.test.ts
+new file mode 100644
+index 0000000..b16433d
+--- /dev/null
++++ b/rebuild/src/sim/drive71CanalReverse.test.ts
+@@ -0,0 +1,105 @@
++// Drive71 lane07 canal reverse: double grade feedforward +
++// S-brake creep trap.
++// (1) Drive69 truck/lorry vTgt shift (grade*g/gain, throttle-
++// unscaled) union Drive70 demand feedforward double-counted
++// gravity: reverse-up equilibrium overshot target (truck
++// thr-.5 -10% settled -5.75 vs -4.6 km/h target, -18% claw
++// -6.88; lorry -5.96 vs -3.68; full S pinned at rev cap
++// uphill). Fix: sole unscaled demand feedforward —
++// equilibrium AT vTgt at any throttle, demand still saturates
++// at -revA*claw on steep banks. (Thr-scaled single FF was
++// measured too: gentle S under-compensated, truck/lorry
++// rolled forward +5.3/+9.7 km/h on -10/-18%.)
++// (2) S pressed at standstill on the bank: gravity creep
++// +0.3 km/h crossed the .05 m/s S-brake gate, flipping R
++// intent into patch-capped service brake that cannot hold
++// a -25% silt bank — truck crept deeper ~12 s before claw
++// grip let reverse engage (esc 17.5-24.8 s), lorry crept
++// until intake stall then rolled to centre (back 3.3 m).
++// Fix: revArmed heavy vehicles keep R engaged at crawl
++// (<.35 m/s); S-stop from speed never arms revArmed, light
++// class keeps brake-hold at the edge (no centre slide).
++// + front hill-hold supplement at full S while creeping
++// forward (rear claws, front holds: roll-deeper back
++// 1.8-2.5 m -> 0.01-0.65 m tractor/truck).
++// After: truck edge rev-out 17.2-22.1 s back<=0.65, lorry
++// dry edge 17.7->8.3 s, tractor back<=0.07; gentle -.3/-.5 still
++// bogs deep; scooter centre/edge still stalled.
++// Run: node --experimental-strip-types src/sim/drive71CanalReverse.test.ts
++declare const process: any;
++let fail=0; const chk=(n:string,ok:boolean,d='')=>{console.log(ok?'PASS':'FAIL',n,d);if(!ok)fail++;};
++import { Vehicle, SPECS, type VehicleId } from './vehicles.ts';
++import { WaterModel } from './water.ts';
++import { StallMachine } from './stall.ts';
++import { RutStore, RUT_GRIP_CAP } from './ruts.ts';
++import { heightAt, waterDepthAt, mudDepthAt, surfaceAt, LOOP, FIELD_RECTS } from '../world/height.ts';
++const DT=1/60, zc=(x:number)=>3*Math.sin(Math.PI*x/LOOP.a);
++const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
++// FAITHFUL main.ts: grade +-2.2/4.4, lagged wheelSurf, ruts, bleed clamp
++function run(id:VehicleId,x0:number,z0:number,heading:number,pol:(t:number)=>[number,number],opts:{secs?:number,dwell?:number,v0?:number,brakeDwell?:boolean,target?:(v:any)=>boolean}={}){
++ const secs=opts.secs??35,dwell=opts.dwell??3;
++ const v=new Vehicle(id);v.x=x0;v.z=z0;v.heading=heading;v.speed=opts.v0??0;
++ const wm=new WaterModel(id),sm=new StallMachine(id),ruts=new RutStore();
++ let waterGrip=[1,1,1,1],waterLoad=[1,1,1,1];
++ const wheelSurf:[number,number,number,number][]=[[1,0,.12,0],[1,0,.12,0],[1,0,.12,0],[1,0,.12,0]];
++ let escT=-1,state='',maxD=0,minZ=v.z,maxZ=v.z,back=0;
++ for(let i=0;i<(dwell+secs)*60;i++){const t=i*DT;const[th,st]=t<dwell?[0,0]:pol(t-dwell);
++  const fx=Math.sin(v.heading),fz=Math.cos(v.heading),lx=Math.cos(v.heading),lz=-Math.sin(v.heading);
++  v.grade=(heightAt(v.x+fx*2.2,v.z+fz*2.2)-heightAt(v.x-fx*2.2,v.z-fz*2.2))/4.4;
++  const sp=SPECS[id],ht=Math.max(0,sp.track)/2;
++  const offs:[number,number][]=[[sp.axleF,ht],[sp.axleF,-ht],[sp.axleR,ht],[sp.axleR,-ht]];
++  const samples=offs.map(([a,b])=>{const x=v.x+fx*a+lx*b,z=v.z+fz*a+lz*b;return{water:waterDepthAt(x,z),mud:mudDepthAt(x,z)}});
++  for(let j=0;j<4;j++){const[a,b]=offs[j],px=v.x+fx*a+lx*b,pz=v.z+fz*a+lz*b,sf=surfaceAt(px,pz);
++   const gripT=((sf.kind==='ford'||sf.kind==='mud'||sf.kind==='water'||sf.kind==='johad')?Math.min(RUT_GRIP_CAP,sf.grip+ruts.bonusAt(px,pz,t)):sf.grip)*waterGrip[j];
++   wheelSurf[j][0]+=(gripT-wheelSurf[j][0])*(1-Math.exp(-DT*(gripT<wheelSurf[j][0]?16:5)));
++   wheelSurf[j][1]+=(sf.roll-wheelSurf[j][1])*(1-Math.exp(-DT*(sf.roll>wheelSurf[j][1]?16:5)));
++   wheelSurf[j][2]+=(sf.bump-wheelSurf[j][2])*(1-Math.exp(-DT*5));}
++  v.setWheelSurfaces(wheelSurf.map(w=>[w[0],w[1],w[2]]as[number,number,number]));v.setWheelLoads(waterLoad);
++  const out=wm.step(DT,{vx:v.speed,vy:v.vy,drive:th,steer:st,wheelLongSlip:v.wheelLongSlip,samples});
++  waterGrip=out.gripScale;waterLoad=out.loadScale;v.extDriveScale=out.driveScale;v.extYawAccel=out.yawAccel;
++  const stm=sm.update(DT,{depthAtIntake:out.intakeDepth,waterDepth:waterDepthAt(v.x,v.z),sinkage:out.sinkage,bellyGrounded:out.bellyK>.5,mudDepth:mudDepthAt(v.x,v.z),speed:v.speed,throttle:th,steer:st});
++  wm.sinkage=Math.max(0,wm.sinkage-stm.reliefRate*DT);state=stm.state;
++  const bleed=(out.dragAccel+out.suctionAccel)*DT;
++  if(Math.sign(v.speed+bleed)===Math.sign(v.speed))v.speed+=bleed;else v.speed=0;
++  v.step(DT,{throttle:th*stm.driveScale,steer:st,brake:t<dwell&&!!opts.brakeDwell,handbrake:false});
++  if(Math.abs(v.speed)>.3)for(let j=0;j<4;j++)if(samples[j].mud>.03){const[a,b]=offs[j];ruts.stamp(v.x+fx*a+lx*b,v.z+fz*a+lz*b,fx,fz,.11,t,clamp(.3+out.sinkTyre[j]*2+samples[j].mud,.25,.9));}
++  maxD=Math.max(maxD,waterDepthAt(v.x,v.z));minZ=Math.min(minZ,v.z);maxZ=Math.max(maxZ,v.z);
++  if(t>=dwell)back=Math.max(back,-( (v.x-x0)*Math.sin(heading)+(v.z-z0)*Math.cos(heading) )*Math.sign(pol(0)[0]||1));
++  const done=opts.target?opts.target(v):(waterDepthAt(v.x,v.z)<=.02&&Math.hypot(v.x-x0,v.z-z0)>3);
++  if(escT<0&&t>=dwell&&done){escT=t-dwell;break;}}
++ return{esc:+escT.toFixed(1),dist:+Math.hypot(v.x-x0,v.z-z0).toFixed(2),depth:+waterDepthAt(v.x,v.z).toFixed(2),state,maxD:+maxD.toFixed(2),x:+v.x.toFixed(1),z:+v.z.toFixed(1),surf:surfaceAt(v.x,v.z).kind,kmh:+(v.speed*3.6).toFixed(1),back:+back.toFixed(2)};}
++
++
++const BX=30,BZ=zc(BX);
++// synthetic constant-grade reverse equilibrium == flat target
++function gradeRun(id:VehicleId,grade:number,thr:number,ext:number){
++ const v=new Vehicle(id);
++ for(let i=0;i<12*60;i++){v.grade=grade;v.extDriveScale=ext;
++  v.step(DT,{throttle:thr,steer:0,brake:false,handbrake:false});}
++ return v.speed*3.6;}
++for(const [id,flat] of [['truck',[-2.35,-4.34,-9.72]],['lorry',[-1.85,-3.43,-7.73]]] as [VehicleId,number[]][]){
++ [-.3,-.5,-1].forEach((thr,i)=>{
++  const g10=gradeRun(id,-.10,thr,1),g18=gradeRun(id,-.18,thr,2.38);
++  chk(`${id} rev-up equilibrium at target thr${thr} (no double FF)`,
++   Math.abs(g10-flat[i])<.15&&Math.abs(g18-flat[i])<.15,
++   `-10%=${g10.toFixed(2)} -18%claw=${g18.toFixed(2)} flat=${flat[i]}`);});
++ const creep=gradeRun(id,-.18,-.3,1);
++ chk(`${id} gentle S -18% dry holds/climbs, no fwd runaway (was +9.6)`,
++  creep<0&&creep>-3,`settle=${creep.toFixed(2)}`);}
++for(const id of ['tractor','truck','lorry'] as VehicleId[]){
++ const e26=run(id,BX,BZ+2.6,Math.PI,()=>[-1,0],{secs:28,brakeDwell:true});
++ const e34=run(id,BX,BZ+3.4,Math.PI,()=>[-1,0],{secs:28,brakeDwell:true});
++ chk(`${id} nose-in revOut off2.6+3.4 escape, no stall-roll`,
++  e26.esc>0&&e26.esc<21&&e34.esc>0&&e34.esc<20&&(id==='lorry'||(e26.back<.8&&e34.back<.8)),
++  `2.6=${e26.esc}s back=${e26.back} 3.4=${e34.esc}s back=${e34.back}`);
++ const g=run(id,BX,BZ+2.6,Math.PI,()=>[-.5,0],{secs:25,brakeDwell:true});
++ chk(`${id} gentle rev -.5 at edge still bogs deep`,g.esc<0&&g.depth>.35,
++  `depth=${g.depth} back=${g.back}`);
++ const f0=FIELD_RECTS[0];
++ const farmOut=run(id,f0.x,f0.z,0,()=>[-1,0],{secs:25,target:v=>v.z<=f0.z-16});
++ chk(`${id} farm reverse exit`,farmOut.esc>0&&farmOut.esc<14,`esc=${farmOut.esc}`);}
++{ const sc=run('scooter',BX,BZ+3.0,Math.PI,()=>[-1,0],{secs:15,brakeDwell:true});
++  chk('scooter nose-in edge brake-held, no centre slide (back<1.2)',
++   sc.esc<0&&sc.back<1.2&&sc.state==='stalled',`back=${sc.back} depth=${sc.depth} state=${sc.state}`); }
++console.log(fail?`drive71CanalReverse: ${fail} FAIL`:'drive71CanalReverse: ALL PASS');
++if(fail)process.exit(1);
+diff --git a/rebuild/src/sim/vehicles.ts b/rebuild/src/sim/vehicles.ts
+index 35bc450..551d8cd 100644
+--- a/rebuild/src/sim/vehicles.ts
++++ b/rebuild/src/sim/vehicles.ts
+@@ -1280,9 +1280,27 @@ export class Vehicle {
+     // stops keep the residual-pedal path.
+     if (input.throttle < 0 && this.speed > .12) this.sBrakeLatch = true;
+     if (input.throttle >= 0 || this.speed <= 0) this.sBrakeLatch = false;
++    // Drive71 lane07: S pressed at standstill is R intent
++    // (revArmed). On a canal bank gravity creeps the vehicle
++    // FORWARD past .05 m/s, which flipped S into service
++    // brake: patch-capped brake demand cannot hold a -25%
++    // silt bank, so it crept +0.3 km/h deeper for ~12 s
++    // (truck) until claw grip built, and the lorry crept
++    // until its intake stalled, then rolled to canal centre
++    // (back 3.3 m) before cranking. Reverse torque was
++    // frozen mid-engagement the whole time. Keep R engaged
++    // while creep is crawl (<.35, the revTapT R-intent
++    // bound); faster forward roll still S-brakes, and an
++    // S-stop from speed never arms revArmed, so braking
++    // feel is untouched. Heavy vehicles only: light class
++    // (scooter/bike/cycle, revA<=1.5) keeps brake-hold at
++    // the edge instead of sliding to canal centre+stall.
+     const brakingNow = depthIn !== undefined ? depthIn > .01
+       : input.brake || (input.throttle < 0
+-          && (this.speed > .05 || (this.sBrakeLatch && this.speed > 0)));
++          && (this.speed > .05 || (this.sBrakeLatch && this.speed > 0))
++          && !(this.revArmed && this.speed < .35
++            && this.id !== 'scooter' && this.id !== 'bike'
++            && this.id !== 'cycle'));
+     // Drive21 brakeService latch (S->W release cliff fix)
+     if (brakingNow && this.speed > 1) this.brakeService = true;
+     if (this.brakePedal < .02 || this.speed < -.35) this.brakeService = false;
+@@ -3751,18 +3769,19 @@ export class Vehicle {
+         // equilibrium AT the cap; reverse-up (grade<0) unchanged.
+         const vTgt = -(s.revKmh / 3.6 + (this.id === 'tractor' ? 0 : clamp(this.grade, 0, .15) * 10))
+           * Math.pow(Math.abs(input.throttle), 1.12)
+-          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6
+-          // Drive69 lane04: same feedforward, reversing UP a bank
+-          // (grade<0) for truck/lorry. PD demand alone capped at
+-          // (vTgt-vx)*1.15 = -2.55 lorry vs 49% bank face 4.8
+-          // m/s2 — equilibrated at -0.07kmh on the canal bank
+-          // forever despite claw ext 2.38. Shifting vTgt by
+-          // grade*g/gain puts equilibrium AT the rev cap;
+-          // flat/downhill reverse bit-identical.
+-          : (this.id === 'truck' || this.id === 'lorry')
+-            ? clamp(this.grade, -.5, 0) * 9.81 / 1.15 : 0);
++          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6 : 0);
++        // Drive71 lane07: Drive69 truck/lorry vTgt shift
++        // (grade*g/gain, unscaled by throttle) REMOVED: union
++        // with Drive70 throttle-graded demand feedforward
++        // double-counted gravity — equilibrium reverse speed
++        // overshot target by |grade|*g/gain (truck thr-.5
++        // -10% settled -5.75 vs -4.6 target, -18% claw -6.88;
++        // lorry -5.96 vs -3.68; full S pinned at rev cap
++        // uphill). Single Drive70 feedforward saturates
++        // demand at -revA on steep banks exactly as before
++        // (demand clamp), equilibrium back AT target.
+         const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15)
+-          + Math.min(gradeA, 0) * Math.pow(Math.abs(input.throttle), 1.12), -revA, revA); // Drive70 lane07 grade feedforward (union w/ Drive69 truck/lorry vTgt shift) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl
++          + Math.min(gradeA, 0), -revA, revA); // Drive70 lane07 grade feedforward; Drive71 sole + unscaled (equilibrium AT vTgt any thr; thr-scaled under-compensated gentle S, truck/lorry rolled fwd +5.3/+9.7kmh on -10/-18% once double FF removed) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl
+         this.revForce += (demand - this.revForce)
+           * (1 - Math.exp(-dt / (this.id === 'cycle' ? .07 : .13)));
+         // DRIVE16 PD hold, fading with authority (was full 1.17x
+@@ -3796,14 +3815,24 @@ export class Vehicle {
+         // equilibrium AT the cap; reverse-up (grade<0) unchanged.
+         const vTgt = -(s.revKmh / 3.6 + (this.id === 'tractor' ? 0 : clamp(this.grade, 0, .15) * 10))
+           * Math.pow(Math.abs(input.throttle), 1.12)
+-          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6
+-          : (this.id === 'truck' || this.id === 'lorry')
+-            ? clamp(this.grade, -.5, 0) * 9.81 / 1.15 : 0); // DRIVE16 downhill-reverse runaway (w5 cap bonus in target too); Drive69 bank reverse-up feedforward (see engage branch)
++          + (this.id === 'tractor' ? clamp(this.grade, 0, .2) * 9.81 / 1.6 : 0); // DRIVE16 downhill-reverse runaway (w5 cap bonus in target too); Drive71: no truck/lorry vTgt shift (double feedforward, see engage branch)
+         const demand = clamp((vTgt - vx) * (this.id === 'cycle' ? 2.4 : this.id === 'tractor' ? 1.6 : 1.15)
+-          + Math.min(gradeA, 0) * Math.pow(Math.abs(input.throttle), 1.12), -revA, revA); // Drive70 lane07 grade feedforward (union w/ Drive69 truck/lorry vTgt shift) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl // DRIVE16 verifier: cycle vTgt small, 1.15 gain demand < 10% grade force
++          + Math.min(gradeA, 0), -revA, revA); // Drive70 lane07 grade feedforward; Drive71 sole + unscaled (equilibrium AT vTgt any thr; thr-scaled under-compensated gentle S, truck/lorry rolled fwd +5.3/+9.7kmh on -10/-18% once double FF removed) // Drive32 v04 tractor rev gain: grade equilibrium, not crawl // DRIVE16 verifier: cycle vTgt small, 1.15 gain demand < 10% grade force
+         this.revForce += (demand - this.revForce)
+           * (1 - Math.exp(-dt / (this.id === 'cycle' ? .07 : .13)));
+         fxR = this.revForce;
++        // Drive71 lane07 hill-hold supplement: R intent but
++        // gravity still creeping the vehicle forward (canal
++        // bank, rev torque patch-capped below grade force):
++        // front service brake holds its share while rear
++        // reverse torque claws — without it the Drive71
++        // S-brake exemption rolled truck 1.8-2.5 m deeper
++        // before escaping (faster, but uglier); with brake
++        // alone it crept 12 s. Fades out as vx crosses 0
++        // (hold damps to zero, never pushes reverse).
++        if (vx > 0) fxF = clamp(-(aExt + this.vy * this.yawRate)
++          - vx * 5, -6, 0) * P.brakeBias
++          * smooth01(.6, .95, Math.abs(input.throttle)); // full-S escape only: gentle S bog contract untouched
+         if (vx > 0) clampZero = true; // DRIVE16 settle at 0 first, never roll through in one frame
+       }
+     } else {
+diff --git a/rebuild/src/ui/hud.test.ts b/rebuild/src/ui/hud.test.ts
+index d3115ba..98dae2a 100644
+--- a/rebuild/src/ui/hud.test.ts
++++ b/rebuild/src/ui/hud.test.ts
+@@ -90,10 +90,10 @@ ok(hudHtml({ ...base, deliveries: 2, tLeftS: -7 }).includes('der +7s'),
+   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
+   const seg = html.slice(html.indexOf('@media (max-height:500px){\n  /* Drive48'));
+   ok(seg.includes('70vw / var(--hud-scale,1)')
+-    && seg.includes('330px / var(--hud-scale,1)'),
++    && seg.includes('248px / var(--hud-scale,1)'), // Drive77 compact cap
+     'short-landscape hud max-width divided by hud-scale');
+   const k = 1.15, W = 480; // worst narrow landscape
+-  const scaledRight = 8 + k * Math.min(0.7 * W / k, 330 / k);
++  const scaledRight = 8 + k * Math.min(0.7 * W / k, 248 / k); // Drive77
+   ok(scaledRight <= W - 10 - 92 - 10,
+     'short-landscape 1.15x hud clears 92px minimap @480',
+     `${scaledRight} vs ${W - 112}`);
+@@ -155,7 +155,7 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
+   // wins in short narrow windows too.
+   ok(at > html.indexOf('@media (max-height:500px){\n  /* Drive48'),
+     'fine block after short-height override');
+-  ok(seg.includes('min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)))'),
++  ok(seg.includes('min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(248px / var(--hud-scale,1)))'), // Drive77
+     'fine HUD lane divided by hud-scale, desktop-capped');
+   ok(seg.includes('.hud-top{flex-wrap:wrap;gap:8px;row-gap:1px}'),
+     'fine hud-top wraps');
+@@ -170,7 +170,7 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
+   ok(html.includes('@media (max-height:500px){ #minimap{width:92px;height:92px} }'),
+     'short-window 92px minimap preserved');
+   // Desktop sizes above the breakpoint unchanged.
+-  ok(html.includes('max-width:min(84vw,330px)'), 'desktop HUD cap unchanged');
++  ok(html.includes('max-width:min(84vw,248px)'), 'desktop HUD cap compact (Drive77)');
+   ok(html.includes('width:132px;height:132px'), 'desktop minimap unchanged');
+   // Coarse non-regression (w08 wrap + lane + 104px minimap; the
+   // w08 test block itself was dropped by the w04 integration).
+@@ -195,7 +195,7 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
+   }
+   for (const W of [320, 360, 390, 430, 480, 519]) {
+     for (const k of [1, 1.15]) {
+-      const scaledRight = 8 + k * Math.min((W - 132) / k, 330 / k);
++      const scaledRight = 8 + k * Math.min((W - 132) / k, 248 / k); // Drive77
+       // Tall: 104px minimap left W-114, keep >=10px clear.
+       ok(scaledRight <= W - 124 + 1e-9,
+         `fine hud clears 104px minimap @${W} k${k}`,
+@@ -208,8 +208,8 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
+   // Just above the breakpoint desktop geometry already clears:
+   // 520px, hudScale cap (520-150)/340, 132px minimap left 378.
+   const k520 = (520 - 150) / 340;
+-  ok(8 + 330 * k520 <= 520 - 142, 'desktop clears minimap @520',
+-    `${8 + 330 * k520}`);
++  ok(8 + 248 * k520 <= 520 - 142, 'desktop clears minimap @520', // Drive77 cap
++    `${8 + 248 * k520}`);
+ }
+ // Drive51 w21 (w16 residual): fine-pointer narrow credits vs
+ // prompt. Credits bottom-right (bottom:6, summary min-height:40,
+@@ -241,12 +241,12 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
+   // min-height 40. Top from bottom = 6 + height <= 52 at every
+   // narrow width, so the 64px lift clears it by >=12px.
+   const summary = html.match(/<summary>([^<]+)<\/summary>/)?.[1] ?? '';
+-  ok(summary.length > 40, 'credits summary text found', summary);
++  ok(summary.length > 10 && summary.length <= 40, 'credits summary short (Drive77)', summary);
+   const textW = summary.length * 5;
+   for (const W of [320, 360, 390, 430, 480, 519]) {
+     const cap = Math.min(0.92 * W, 560);
+     const lines = Math.ceil(textW / (cap - 26));
+-    const height = Math.max(40, lines * 12 + 22);
++    const height = Math.max(34, lines * 12 + 16); // Drive77 slimmer pill
+     const creditsTop = 6 + height;
+     ok(64 >= creditsTop + 8, `prompt lift clears credits @${W}`,
+       `64 vs top ${creditsTop} (${lines} lines)`);
+@@ -365,9 +365,13 @@ console.log(`hud.test: PASS (${n} checks)`);
+   ok(hudHtml({ ...foot, air01: 1, crouch01: 1 }).includes('hawa mein')
+     && !hudHtml({ ...foot, air01: 1, crouch01: 1 }).includes('jhuke'),
+     'air chip outranks decaying crouch');
+-  ok(hudHtml({ ...base, camLabel: 'driver seat' })
+-    .includes('cam driver seat'), 'driving cam chip');
+-  ok(hudHtml({ ...foot, camLabel: 'paas' }).includes('cam paas')
++  // Drive77: cam chip is expanded-only (compact top row must fit
++  // vehicle + build label on one line); crouch/air stay compact.
++  ok(hudHtml({ ...base, camLabel: 'driver seat', expanded: true })
++    .includes('cam driver seat'), 'driving cam chip (expanded)');
++  ok(!hudHtml({ ...base, camLabel: 'driver seat' }).includes('cam '),
++    'compact drops cam chip');
++  ok(hudHtml({ ...foot, camLabel: 'paas', expanded: true }).includes('cam paas')
+     && hudHtml({ ...foot, crouch01: 1, camLabel: 'paas' })
+       .includes('jhuke hue'), 'foot cam chip composes with crouch');
+   ok(!hudHtml(base).includes('cam '), 'no cam chip when label absent');
+@@ -447,3 +451,46 @@ console.log(`hud.test lane12 chips: PASS`);
+     'short-landscape credits lane still wins');
+ }
+ console.log(`hud.test: ${n} PASS`);
++
++// Drive77 HUD occlusion: compact default, U expands. The permanent
++// 200-char hint in a 330px box measured 330x246 (41%W x 48%H at
++// 800x600 worst state, geometry harness). Compact must drop
++// rank/streak/rpm-number, micro-size gauges, clamp hint/msg, and
++// keep warnings + build label; expanded restores legacy in full.
++{
++  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
++  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
++  const rich: HudState = { ...base, showGear: true, rpm: 3200,
++    rank: 'Gaon ka Daakiya', streak: 4, brakeFade: .3, esc01: .8,
++    shor: 60, msg: 'Gold!' };
++  const c = hudHtml(rich), e = hudHtml({ ...rich, expanded: true });
++  ok(c.includes('hud-compact') && e.includes('hud-expanded'), 'compact/expanded wrapper');
++  ok(!c.includes('Gaon ka Daakiya') && !c.includes('streak x4')
++    && !c.includes('3200 rpm'), 'compact drops rank/streak/rpm-number');
++  ok(e.includes('Gaon ka Daakiya') && e.includes('streak x4')
++    && e.includes('3200 rpm'), 'expanded restores rank/streak/rpm-number');
++  ok(c.includes('hud-micro') && !e.includes('hud-micro'), 'micro gauges compact only');
++  ok(c.includes('Brake garam') && c.includes('ESC') && c.includes('mana karega'),
++    'compact keeps brake/ESC/shor warnings');
++  ok(c.includes(BUILD_LABEL) && c.includes('₹120'), 'compact keeps label + rupees');
++  ok(html.includes('.hud-compact .hud-hint,.hud-compact .hud-msg,.hud-compact .hud-objtext{')
++    && html.includes('-webkit-line-clamp:2'), 'compact hint/msg/objective clamp 2 lines');
++  ok(html.includes('.hud-micro .hud-bar{width:30px'), 'micro bar 30px');
++  ok(!html.includes('max-width:min(84vw,330px)'), '330px HUD cap gone');
++  // Wiring: U toggle + compact hint teaching window + prompt cap.
++  ok(main.includes("code === 'KeyU'") && main.includes('hudExpanded = !hudExpanded'),
++    'U toggles HUD expanded');
++  ok(main.includes('expanded: hudExpanded'), 'main passes expanded');
++  ok(main.includes('showHint: !dlg && (hudExpanded || DEBUG || hintAge < 11)'),
++    'compact hint hides after teaching window');
++  ok(main.includes('max-width:min(92vw,560px)'), 'prompt capped clear of credits');
++  // Credits: short summary, full TASL/MIT still in the body.
++  const summary = html.match(/<summary>([^<]+)<\/summary>/)?.[1] ?? '';
++  ok(summary.includes('Credits') && summary.length <= 40,
++    'credits summary short pill', summary);
++  ok(html.includes('ALVID GD') && html.includes('Permission is hereby granted'),
++    'credits body TASL+MIT intact');
++  // Geometry budget at panel size: cap 248 = 31% of 800 (was 41%).
++  ok(248 / 800 < .32 && 330 / 800 > .41, 'compact width budget @800');
++}
++console.log(`hud.test drive77 compact: PASS`);
+diff --git a/rebuild/src/ui/hud.ts b/rebuild/src/ui/hud.ts
+index 2fa22ed..897b37d 100644
+--- a/rebuild/src/ui/hud.ts
++++ b/rebuild/src/ui/hud.ts
+@@ -9,6 +9,10 @@
+ //  - Shor/Izzat paired brass gauges, always both shown (Izzat from
+ //    0); Shor bar carries a refusal tick at 45/100 and turns red
+ //    past it — replaces the unreadable "Shor n/45" (cap is 100)
++//  - Drive77: compact default (expanded absent/false): micro
++//    gauges, no rank/streak/rpm-number, hint/msg clamped 2 lines
++//    by CSS — the permanent 200-char hint at 330px wide was ~40%
++//    of every screenshot. expanded=true = legacy full HUD.
+ //  - driving HUD <= 3 lines: top / objective / gauges. Gear+rpm
+ //    fold into the top line; hint + msg are transient overlays the
+ //    caller appends (hint fades, msg expires) — not counted lines.
+@@ -42,6 +46,9 @@ export interface HudState {
+   crouch01?: number; // Drive68 lane12: persistent jhuke chip (was toast-only)
+   air01?: number; // Drive68 lane12: airborne chip (jump state readable)
+   camLabel?: string; // Drive68 lane12: live camera view, ''/absent = omit
++  expanded?: boolean; // Drive77 HUD occlusion: absent/false = compact
++  // default (micro gauges, no rank/streak/rpm-number, clamped
++  // hint/msg); true = legacy full HUD (U key in main.ts).
+ 
+ }
+ 
+@@ -55,17 +62,19 @@ const fin = (v: number, fb = 0) => Number.isFinite(v) ? v : fb;
+ const clamp = (v: number, lo: number, hi: number) =>
+   Math.max(lo, Math.min(hi, fin(v, lo)));
+ 
+-function gauge(label: string, raw: number, cls: string, tickAt?: number): string {
++function gauge(label: string, raw: number, cls: string, tickAt?: number,
++    micro = false): string {
+   const value = clamp(raw, 0, 100);
+   const pct = value.toFixed(0);
+   const tick = tickAt === undefined ? ''
+     : `<b class="hud-tick" style="left:${tickAt}%"></b>`;
+-  return `<span class="hud-gauge ${cls}"><small>${label}</small>` +
++  return `<span class="hud-gauge${micro ? ' hud-micro' : ''} ${cls}"><small>${label}</small>` +
+     `<span class="hud-bar"><i style="width:${pct}%"></i>${tick}</span>` +
+     `<small>${Math.round(value)}</small></span>`;
+ }
+ 
+ export function hudHtml(s: HudState): string {
++  const exp = !!s.expanded; // Drive77: compact default, U expands
+   const tLeft = Math.round(fin(s.tLeftS));
+   const goldLeft = Math.round(fin(s.goldLeftS ?? -1, -1));
+   const cb = s.colourblindSafe ? ' hud-cb' : ''; // w82
+@@ -94,7 +103,7 @@ export function hudHtml(s: HudState): string {
+   const gear = s.showGear
+     ? `<span class="hud-gear${s.shifting ? ' hud-gear-shift' : ''}${redline ? ' hud-redline' : ''}">${esc(String(s.gear))}<span class="hud-rpm">` +
+       `<i style="width:${(clamp(s.rpmFrac, 0, 1) * 100).toFixed(0)}%"></i></span>` +
+-      `<small>${Math.max(0, Math.round(fin(s.rpm)))} rpm</small></span>`
++      (exp ? `<small>${Math.max(0, Math.round(fin(s.rpm)))} rpm</small>` : '') + `</span>`
+     : '';
+   // Drive69 lane09 speed bar: the number alone was the same
+   // visual weight at 8 and 160 km/h (80 vs 800 complaint).
+@@ -113,38 +122,42 @@ export function hudHtml(s: HudState): string {
+   const speedFrac = clamp(Math.max(0, fin(s.kmh)) / speedMax, 0, 1);
+   const speedBar = s.onFoot ? ''
+     : `<span class="hud-speedbar${speedFrac >= .8 ? ' hud-speed-hot' : ''}"><i style="width:${(speedFrac * 100).toFixed(0)}%"></i></span>`;
+-  const label = s.buildLabel ? ' · ' + esc(s.buildLabel) : '';
++  const label = s.buildLabel ? `<span class="hud-build">${esc(s.buildLabel)}</span>` : ''; // Drive77 own tiny line in compact, inline in expanded
+   // Drive68 lane12: state chips in the mode line. Crouch was a
+   // one-shot toast ('Jhuk gaye') with no persistent cue and an
+   // unexplained 0.95 m/s cap minutes later (Drive67 lane13 §5);
+   // airborne had no cue at all; the live camera view was a fading
+   // toast. Air outranks crouch (a jump stands you up, amount is
+   // still decaying). Chips are short: hud-top wraps on mobile.
+-  const cam = s.camLabel ? ' · cam ' + esc(s.camLabel) : '';
++  const cam = exp && s.camLabel ? ' · cam ' + esc(s.camLabel) : ''; // Drive77 compact drops cam chip
+   const chip = (s.onFoot
+     ? clamp(s.air01 ?? 0, 0, 1) > .5 ? ' · hawa mein'
+       : clamp(s.crouch01 ?? 0, 0, 1) > .5 ? ' · jhuke hue · C khade' : ''
+     : '') + cam;
+-  return `<div class="hud-top"><span class="hud-mode">${s.onFoot ? 'On foot' : esc(s.vehicleId)}${chip}${label}</span>` +
++  // X08: warn BEFORE bite (heat .40-.55, distances still cold),
++  // then name the recovery verb once fade actually bites.
++  // Drive51 w04: ESC braking must not be invisible — the
++  // pedal is up and brakePedal reads 0 while it scrubs.
++  const warn =
++    `${clamp(s.esc01 ?? 0, 0, 1) > .05 ? ` · <span class="hud-shor${cb}">ESC${exp ? ' · gaadi sambhal raha hai' : ''}</span>` : ''}` +
++    `${brakeFade > .05 ? ` · <span class="hud-shor${cb}">Brake garam ${(brakeFade * 100).toFixed(0)}% · thanda karo${exp ? ', bina brake chalao' : ''}</span>`
++      : clamp(s.brakeWarn01 ?? 0, 0, 1) > .05 ? ` · <span class="hud-shor${cb}">Brake garam ho raha hai</span>` : ''}`;
++  const rupees = `₹${Math.max(0, Math.round(fin(s.rupees)))}`;
++  return `<div class="${exp ? 'hud-expanded' : 'hud-compact'}"><div class="hud-top"><span class="hud-mode">${s.onFoot ? 'On foot' : esc(s.vehicleId)}${chip}${label}</span>` +
+     gear +
+     `<span class="hud-speed">${Math.max(0, fin(s.kmh)).toFixed(0)}<small> km/h</small>${speedBar}</span></div>` +
+     `<div class="hud-obj"><span class="hud-arrow" style="transform:rotate(${fin(s.arrowDeg).toFixed(0)}deg)">↑</span>` +
+-    `<span>${objective} · ${Math.max(0, Math.round(fin(s.distM)))}m</span>` +
+-    `<span class="hud-meta">₹${Math.max(0, Math.round(fin(s.rupees)))}${s.rank ? ' · ' + esc(s.rank) : ''}` +
+-    `${streak ? ' · streak x' + streak : ''}` +
+-    // X08: warn BEFORE bite (heat .40-.55, distances still cold),
+-    // then name the recovery verb once fade actually bites.
+-    // Drive51 w04: ESC braking must not be invisible — the
+-    // pedal is up and brakePedal reads 0 while it scrubs.
+-    `${clamp(s.esc01 ?? 0, 0, 1) > .05 ? ` · <span class="hud-shor${cb}">ESC · gaadi sambhal raha hai</span>` : ''}` +
+-    `${brakeFade > .05 ? ` · <span class="hud-shor${cb}">Brake garam ${(brakeFade * 100).toFixed(0)}% · thanda karo, bina brake chalao</span>`
+-      : clamp(s.brakeWarn01 ?? 0, 0, 1) > .05 ? ` · <span class="hud-shor${cb}">Brake garam ho raha hai</span>` : ''}` +
+-    `</span></div>` +
+-    `<div class="hud-gauges">${gauge('Izzat', s.izzat, 'hud-izzat')}` +
+-    `${gauge('Shor', shor, (shor > 45 ? 'hud-shorbar' : 'hud-shorok') + cb, 45)}` +
+-    `${shor > 45 ? `<small class="hud-shor${cb}">mana karega — ${Math.ceil((shor - 45) / 1.5)}s shaant</small>` : ''}</div>` +
++    `<span class="hud-objtext">${objective} · ${Math.max(0, Math.round(fin(s.distM)))}m</span>` +
++    (exp ? `<span class="hud-meta">${rupees}${s.rank ? ' · ' + esc(s.rank) : ''}` +
++      `${streak ? ' · streak x' + streak : ''}${warn}</span>`
++      : warn ? `<span class="hud-meta">${warn.slice(3)}</span>` : '') +
++    `</div>` +
++    `<div class="hud-gauges">${gauge('Izzat', s.izzat, 'hud-izzat', undefined, !exp)}` +
++    `${gauge('Shor', shor, (shor > 45 ? 'hud-shorbar' : 'hud-shorok') + cb, 45, !exp)}` +
++    `${shor > 45 ? `<small class="hud-shor${cb}">mana karega — ${Math.ceil((shor - 45) / 1.5)}s shaant</small>` : ''}` +
++    (exp ? '' : `<span class="hud-meta">${rupees}</span>`) + `</div>` +
+     (s.showHint ? `<div class="hud-hint" style="opacity:${clamp(s.hintOpacity, 0, 1).toFixed(2)}">${esc(s.hint)}</div>` : '') +
+     (s.msg ? `<div class="hud-msg" style="opacity:${clamp(s.msgOpacity, 0, 1).toFixed(2)}">${esc(s.msg)}</div>` : '') +
+     (s.loadError ? `<div class="hud-msg">Load fail: ${esc(s.loadError)}</div>` : '') +
+-    (s.debugLine ? `<div class="hud-debug">${esc(s.debugLine)}</div>` : '');
++    (s.debugLine ? `<div class="hud-debug">${esc(s.debugLine)}</div>` : '') + `</div>`;
+ }

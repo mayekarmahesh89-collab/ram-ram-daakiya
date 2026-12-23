@@ -1,0 +1,597 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index 21a7895..41cde94 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/ui/drive72TyreScratch.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/ui/drive72TyreScratch.test.ts b/rebuild/src/ui/drive72TyreScratch.test.ts
+new file mode 100644
+index 0000000..28e2917
+--- /dev/null
++++ b/rebuild/src/ui/drive72TyreScratch.test.ts
+@@ -0,0 +1,216 @@
++// Drive72 lane06: tyre-scratch renderer calibration.
++// Ratin: "scratching tyre sound not great". Measured at HEAD:
++// rendered tone RMS was 2.6x scratch (drift) / 3.9x (brake-lock)
++// though the plan split says scratch-led — a triangle whistle,
++// not rubber. These tests pin the calibrated render mix
++// (scratchRenderMix) so the split cannot silently invert again.
++// Timbre itself is UNHEARD headless; Chrome ear check owed.
++declare const process: { exit(code: number): never };
++import {
++  scratchRenderMix, TyreScratchVoice, tyreScratchParams,
++  type TyreScratchInput, type TyreScratchParams,
++} from './tyreScratch.ts';
++// @ts-ignore node builtin in test
++import * as fs from 'node:fs';
++
++let fail = 0;
++const ok = (c: boolean, m: string, x = '') => {
++  if (!c) { fail++; console.log('FAIL', m, x); } };
++const near = (a: number, b: number, eps: number) =>
++  Math.abs(a - b) <= eps;
++
++const base: TyreScratchInput = { slipAngleDeg: 16, betaDeg: 12,
++  longSlip: 0, loadRatio: 1, surface: 'tarmac', speedKmh: 50,
++  gear: 3 };
++const drift = tyreScratchParams(base);
++const full = tyreScratchParams({ ...base, slipAngleDeg: 26,
++  speedKmh: 80 });
++const burn = tyreScratchParams({ ...base, slipAngleDeg: 0,
++  speedKmh: 0, longSlip: 0.9, burnout: 1, throttle: 1, gear: 1 });
++const lock = tyreScratchParams({ ...base, slipAngleDeg: 0,
++  speedKmh: 60, longSlip: 0.9, brakePedal: 0.9 });
++const dirt = tyreScratchParams({ ...base, surface: 'dirt' });
++const mud = tyreScratchParams({ ...base, surface: 'mud' });
++
++// Plan anchors untouched (renderer-only lane; lane09 composes).
++ok(near(drift.hz, 1402, 2) && near(drift.gain, 0.312, 0.002)
++  && near(drift.scratchGain, 0.194, 0.002)
++  && near(drift.toneGain, 0.119, 0.002),
++  'plan anchor drift a16/50k unchanged',
++  `${drift.hz.toFixed(0)}Hz gain ${drift.gain.toFixed(3)}`);
++ok([drift, full, burn, lock, dirt, mud]
++  .every(p => p.gain <= 0.6), 'plan cap <=0.60 all modes/surfaces');
++
++// Estimated rendered RMS from the offline calibration constants:
++// howl unit 0.19/sqrt(Q+0.5), grit unit 0.19, squelch 0.13,
++// tone 0.17 x toneGain. (Replica-measured; see REPORT.md.)
++const est = (p: TyreScratchParams) => {
++  const m = scratchRenderMix(p);
++  const howl = m.howlGain * 0.19 / Math.sqrt(m.howlQ + 0.5);
++  const grit = m.gritGain * 0.19;
++  const scr = Math.sqrt(howl * howl + grit * grit);
++  return { m, howl, grit, scr, tone: 0.17 * p.toneGain,
++    squ: m.squelchGain * 0.13 };
++};
++for (const [name, p] of [['drift', drift], ['full', full],
++    ['burnout', burn], ['lock', lock], ['dirt', dirt],
++    ['mud', mud]] as const) {
++  const e = est(p);
++  ok(near(e.howl, 0.30 * p.scratchGain, 0.02 * p.scratchGain + 1e-9),
++    `${name}: howl RMS = 0.30x scratchGain at any Q`,
++    e.howl.toFixed(4));
++}
++// The headline fix: tone is a minority resonance, never the voice.
++// Old rendered ratios: drift 2.61, lock 3.93, burnout 0.83.
++ok(est(drift).tone / est(drift).scr < 0.35,
++  'drift tone/scratch RMS <0.35 (was 2.61)',
++  (est(drift).tone / est(drift).scr).toFixed(2));
++ok(est(lock).tone / est(lock).scr < 0.45,
++  'lock tone/scratch RMS <0.45 (was 3.93)',
++  (est(lock).tone / est(lock).scr).toFixed(2));
++ok(est(burn).tone / est(burn).scr < 0.2,
++  'burnout tone/scratch RMS <0.20 (was 0.83)',
++  (est(burn).tone / est(burn).scr).toFixed(2));
++ok(est(drift).scr > 0.06 && est(full).scr > est(drift).scr,
++  'scratch RMS carries the voice and rises with slip/speed');
++// Surface rendered balance follows plan ratios (old dirt/mud
++// rendered 3-5x quieter than plan): mix RMS est tarmac>dirt>mud,
++// dirt >=0.45x tarmac, mud squelch-led and tone-free.
++const mixRms = (p: TyreScratchParams) => {
++  const e = est(p);
++  return Math.sqrt(e.scr ** 2 + e.tone ** 2 + e.squ ** 2); };
++ok(mixRms(drift) > mixRms(dirt) && mixRms(dirt) > mixRms(mud)
++  && mixRms(dirt) > 0.45 * mixRms(drift)
++  && mixRms(mud) > 0.2 * mixRms(drift),
++  'surface mix RMS tarmac>dirt>mud near plan ratios',
++  [drift, dirt, mud].map(p => mixRms(p).toFixed(3)).join('/'));
++ok(est(mud).squ > est(mud).scr && mud.toneGain === 0,
++  'mud squelch-led, no tone (never howls)');
++// Grit band: present on tarmac, gravel on dirt, ~none on mud;
++// always under the surface ceiling.
++ok(est(drift).grit > 0.4 * est(drift).howl
++  && scratchRenderMix(dirt).gritGain
++    < scratchRenderMix(drift).gritGain
++  && est(mud).grit < 0.2 * est(mud).howl,
++  'grit tarmac>dirt>>mud');
++ok([drift, dirt, mud, burn, lock].every(p =>
++  scratchRenderMix(p).gritHz <= Math.max(950, p.ceilingHz * 0.75)
++  && scratchRenderMix(p).gritHz >= 900),
++  'gritHz inside ceiling');
++// Broader howl than plan Q (rubber, not alarm), clamped.
++ok(scratchRenderMix(lock).howlQ <= 3
++  && scratchRenderMix(lock).howlQ < lock.q
++  && scratchRenderMix(mud).howlQ >= 0.9,
++  'howlQ = plan q/2 clamped 0.9..3');
++// Flutter: burnout 51.6 Hz plan compresses, mud churn untouched.
++ok(burn.flutterHz > 50 && scratchRenderMix(burn).flutterHz < 40
++  && scratchRenderMix(burn).flutterHz > 30,
++  'burnout flutter 51.6 -> ~37.6 irregular, not buzz',
++  scratchRenderMix(burn).flutterHz.toFixed(1));
++ok(scratchRenderMix(mud).flutterHz === mud.flutterHz,
++  'mud flutter unchanged');
++// Silence in = silence out; NaN plan = finite mix.
++const silent = tyreScratchParams({ ...base, slipAngleDeg: 2 });
++const sm = scratchRenderMix(silent);
++ok(sm.howlGain === 0 && sm.gritGain === 0 && sm.toneBase === 0
++  && sm.toneAmDepth === 0 && sm.jitterDepthHz === 0,
++  'silent plan renders silent, no AM/jitter leak');
++const nanMix = scratchRenderMix({ ...drift, hz: NaN, q: NaN,
++  scratchGain: NaN, toneGain: NaN, flutterHz: NaN,
++  flutterDepth: NaN, intensity: NaN, gain: NaN });
++ok(Object.values(nanMix).every(isFinite), 'NaN plan finite mix');
++// Grid: mix finite + bounded at every slip/load/surface/speed.
++let gridOk = true;
++for (const surface of ['tarmac', 'dirt', 'mud'] as const)
++  for (const slipAngleDeg of [0, 8, 14, 24, 40])
++    for (const loadRatio of [0, 0.3, 1, 1.8])
++      for (const speedKmh of [0, 20, 60, 140]) {
++        const m = scratchRenderMix(tyreScratchParams({
++          ...base, surface, slipAngleDeg, loadRatio, speedKmh,
++          longSlip: 0.9, brakePedal: 0.9, burnout: 0.5,
++          throttle: 1 }));
++        if (!Object.values(m).every(isFinite)
++          || m.howlGain < 0 || m.gritGain < 0 || m.toneBase < 0)
++          gridOk = false;
++      }
++ok(gridOk, 'grid mix finite/non-negative');
++// Drive71 lane09 composition: per-gaadi voice factors multiply
++// hz/q/gain/tone/flutter before this renderer; simulate tractor
++// (hz .56) vs cycle (hz 1.46) scaling of the same drift plan.
++const scaled = (hzF: number, qF: number, gF: number,
++    tF: number): TyreScratchParams => ({ ...drift,
++  hz: drift.hz * hzF, q: drift.q * qF, gain: drift.gain * gF,
++  scratchGain: drift.scratchGain * gF,
++  toneGain: drift.toneGain * gF * tF });
++const tractorM = scratchRenderMix(scaled(0.56, 0.58, 0.84, 0.34));
++const cycleM = scratchRenderMix(scaled(1.46, 1.3, 0.36, 0.5));
++ok(tractorM.gritHz < scratchRenderMix(drift).gritHz
++  && cycleM.gritHz > scratchRenderMix(drift).gritHz
++  && tractorM.toneBase < scratchRenderMix(drift).toneBase,
++  'lane09 voice factors compose: tractor low/tone-poor, cycle high');
++
++// Renderer wiring (mock ctx): 2 noise feeds, 4 detuned partials,
++// no sine flutter/wander oscs, update+dispose clean.
++interface Param { value: number; calls: number[];
++  setTargetAtTime(v: number): void }
++const mkParam = (): Param => ({ value: 0, calls: [],
++  setTargetAtTime(v: number) { this.value = v; this.calls.push(v); } });
++const stopped: string[] = []; const rates: number[] = [];
++const oscFreqs: number[] = [];
++interface MockNode {
++  kind: string; type: string; buffer: unknown; loop: boolean;
++  curve: unknown; gain: Param; frequency: Param; Q: Param;
++  pan: Param; playbackRate: Param;
++  connect(d: unknown): unknown; disconnect(): void;
++  start(): void; stop(): void;
++}
++const mkNode = (kind: string): MockNode => ({
++  kind, type: '', buffer: null, loop: false, curve: null,
++  gain: mkParam(), frequency: mkParam(), Q: mkParam(),
++  pan: mkParam(), playbackRate: mkParam(),
++  connect(d: unknown) { return d; },
++  disconnect() { /* mock */ },
++  start(this: MockNode) {
++    if (kind === 'src') rates.push(this.playbackRate.value);
++    if (kind === 'osc') oscFreqs.push(this.frequency.value); },
++  stop() { stopped.push(kind); },
++});
++const mockCtx = {
++  currentTime: 0, sampleRate: 48000,
++  createBuffer: (_c: number, len: number) =>
++    ({ getChannelData: () => new Float32Array(len) }),
++  createBufferSource: () => mkNode('src'),
++  createBiquadFilter: () => mkNode('filter'),
++  createGain: () => mkNode('gain'),
++  createOscillator: () => mkNode('osc'),
++  createStereoPanner: () => mkNode('pan'),
++  createWaveShaper: () => mkNode('shaper'),
++};
++const voice = new TyreScratchVoice(
++  mockCtx as unknown as BaseAudioContext,
++  mkNode('dest') as unknown as AudioNode);
++ok(rates.length === 2 && rates[0] !== rates[1],
++  'two decorrelated noise feeds', rates.join('/'));
++ok(oscFreqs.length === 4,
++  'four tone partials, no sine flutter/wander oscs',
++  oscFreqs.join('/'));
++voice.update(drift, -0.4);
++voice.update(mud, 0.2);
++voice.update(silent, 0);
++voice.dispose();
++ok(stopped.filter(k => k === 'src').length === 2
++  && stopped.filter(k => k === 'osc').length === 4,
++  'dispose stops sources+partials');
++// Wiring guards: audio/main unchanged by this lane.
++const audio = fs.readFileSync(
++  new URL('./audio.ts', import.meta.url), 'utf8');
++const main = fs.readFileSync(
++  new URL('../main.ts', import.meta.url), 'utf8');
++ok(audio.includes('new TyreScratchVoice(ctx, this.bus)'),
++  'audio constructs voice on ducked bus (unchanged)');
++ok(main.includes('aggregateTyreScratch(')
++  && main.includes('audio.setTyreScratch(agg.params, agg.pan)'),
++  'main per-tyre feed unchanged (zero lane09 main conflict)');
++
++console.log(fail ? `${fail} FAIL` : 'drive72TyreScratch ALL PASS');
++process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/ui/tyreScratch.ts b/rebuild/src/ui/tyreScratch.ts
+index f2578bf..f5d0a37 100644
+--- a/rebuild/src/ui/tyreScratch.ts
++++ b/rebuild/src/ui/tyreScratch.ts
+@@ -49,6 +49,27 @@
+ // (scratch + tone + squelch) is capped by construction <= 0.60
+ // pre-master, in line with Drive56's skid bound.
+ 
++// Drive72 lane06: Ratin "scratching tyre sound not great".
++// Measured offline (numpy replica of this renderer, steady plans):
++// the planned scratch:tone split was fictional in rendered RMS —
++// toneGain is oscillator PEAK, scratchGain multiplies bandpassed
++// pinkish noise at RMS ~0.09-0.15 of its gain, so rendered tone
++// RMS was 2.6x scratch in a tarmac drift and 3.9x in brake-lock
++// (plan says 0.62x / 0.82x). The ear got a pure triangle whistle
++// with hiss under it, regular sine flutter, one coherent pitch,
++// and no broadband tread-scratch layer at all; dirt/mud rendered
++// 3-5x quieter than their plan ratios. Fix is renderer-only
++// (scratchRenderMix below): Q-compensated howl-band gain so
++// scratch RMS actually carries its planned share, a grit band at
++// 2.6x hz (ceiling-scaled: tarmac scratch, dirt gravel, mud
++// ~none), squelch gain calibrated, tone demoted to a detuned
++// minority resonance, and sine flutter/wander replaced by
++// noise-driven irregular AM + pitch jitter (stick-slip is not a
++// tremolo). Plan math/anchors/caps untouched, so Drive71 lane09
++// per-gaadi voice factors (unintegrated at HEAD) compose through
++// unchanged. Timbre UNHEARD in Chrome — levels/spectra measured
++// offline only; ear check owed.
++
+ export type ScratchSurface = 'tarmac' | 'dirt' | 'mud';
+ export type ScratchMode = 'none' | 'drift' | 'burnout' | 'brakeLock';
+ 
+@@ -391,6 +412,80 @@ export function scratchEnvelopeStep(prev: number, target: number,
+ }
+ 
+ // --- WebAudio renderer ----------------------------------------------
++// Drive72 lane06: calibrated render mix. Pure, so the rendered
++// scratch/tone/squelch balance is unit-testable without audio.
++// Calibration (offline replica, 48 kHz, this buffer/biquads):
++//  - howl band unit RMS ~= 0.19/sqrt(Q+0.5); gain below makes
++//    howl RMS ~= 0.30 x scratchGain at any Q (was ~0.09x).
++//  - grit band (Q 0.65) unit RMS ~= 0.19; RMS ~= 0.17 x
++//    scratchGain x ceiling factor (mud ceiling 1500 -> x0.23,
++//    so mud gains no grit howl; dirt 3200 -> x0.49 gravel).
++//  - squelch lowpass unit RMS ~= 0.13; RMS ~= 0.29 x squelchGain.
++//  - tone partials RMS ~= 0.17 x toneGain (was 0.37x): tone is
++//    now ~0.27x scratch RMS in a drift, ~0.36x in brake-lock
++//    (tone-led by plan, minority in render), ~0.11x burnout.
++//  - AM noise (pinkish through lowpass at flutter cutoff) raw
++//    RMS ~= 0.0039*sqrt(cutoffHz); depth gains divide by it so
++//    flutterDepth means RMS modulation fraction, irregularly.
++// Overall mix RMS at steady plans stays within ~0.5 dB of the
++// old renderer on tarmac drift (loudness was not the complaint);
++// dirt/mud rise toward their plan ratios. Rendered peak at the
++// loudest plan (burnout) ~= 0.58 pre-master, inside the 0.60
++// plan cap the old renderer never actually reached (peak 0.34).
++export interface ScratchRenderMix {
++  howlGain: number; howlQ: number;
++  gritGain: number; gritHz: number; gritQ: number;
++  squelchGain: number;
++  /** Tone base gain (peak = toneBase x (1+flutterDepth) at AM
++   *  crest ~ toneGain x 0.62). */
++  toneBase: number;
++  /** Effective stick-slip rate: plan flutter above 30 Hz is
++   *  compressed (burnout plan 51.6 Hz sine tremolo read as a
++   *  buzz, not stick-slip; renders ~37.6 Hz irregular). */
++  flutterHz: number;
++  amCutoffHz: number;
++  toneAmDepth: number; scratchAmDepth: number;
++  gritAmDepth: number; squelchAmDepth: number;
++  /** RMS pitch jitter / slow wander, Hz at the fundamental. */
++  jitterDepthHz: number; wanderDepthHz: number;
++}
++
++export function scratchRenderMix(p: TyreScratchParams):
++    ScratchRenderMix {
++  const fin = (x: number, d: number) => isFinite(x) ? x : d;
++  const sg = Math.max(0, fin(p.scratchGain, 0));
++  const tg = Math.max(0, fin(p.toneGain, 0));
++  const sq = Math.max(0, fin(p.squelchGain, 0));
++  const hz = Math.max(80, fin(p.hz, 800));
++  const ceil = Math.max(400, fin(p.ceilingHz, 6500));
++  const fd = Math.max(0, Math.min(0.5, fin(p.flutterDepth, 0)));
++  const howlQ = Math.max(0.9, Math.min(3,
++    fin(p.q, 2) * 0.5)); // broader than plan Q: rubber, not alarm
++  const howlGain = sg * 1.58 * Math.sqrt(howlQ + 0.5);
++  const gritHz = Math.min(Math.max(hz * 2.6, 900),
++    Math.max(950, ceil * 0.75));
++  const gritGain = sg * 0.88
++    * Math.max(0.12, Math.min(1, ceil / 6500));
++  const squelchGain = sq * 2.2;
++  const toneBase = tg * 0.62 / (1 + fd);
++  const fl = Math.max(0, fin(p.flutterHz, 24));
++  const flutterHz = fl <= 30 ? fl : 30 + (fl - 30) * 0.35;
++  const amCutoffHz = Math.max(4, flutterHz * 1.6);
++  const amRms = 0.0039 * Math.sqrt(amCutoffHz);
++  const audible = Math.min(1, Math.max(0, fin(p.gain, 0)) * 4);
++  return {
++    howlGain, howlQ, gritGain, gritHz, gritQ: 0.65,
++    squelchGain, toneBase, flutterHz, amCutoffHz,
++    toneAmDepth: toneBase * fd * 0.8 / amRms,
++    scratchAmDepth: howlGain * fd * 0.2475 / amRms,
++    gritAmDepth: gritGain * fd * 0.2475 / amRms,
++    squelchAmDepth: squelchGain * fd * 0.3 / amRms,
++    jitterDepthHz: hz * 0.008
++      * (0.4 + 0.6 * Math.max(0, Math.min(1,
++        fin(p.intensity, 0)))) * audible / amRms,
++    wanderDepthHz: hz * 0.02 * audible / 0.003,
++  };
++}
+ 
+ /** Continuous procedural voice. Construct once (on the ducked
+  *  bus, beside the existing skid nodes), call update() per frame
+@@ -402,15 +497,21 @@ export class TyreScratchVoice {
+   private oscs: OscillatorNode[] = [];
+   private scratchFilter: BiquadFilterNode;
+   private scratchGain: GainNode;
++  private gritFilter: BiquadFilterNode;
++  private gritGain: GainNode;
+   private squelchFilter: BiquadFilterNode;
+   private squelchGain: GainNode;
+   private toneGain: GainNode;
+   private toneOsc: OscillatorNode[] = [];
+-  private flutter: OscillatorNode;
+-  private flutterDepth: GainNode;
++  private amFilter: BiquadFilterNode;
++  private amToneDepth: GainNode;
++  private amScratchDepth: GainNode;
++  private amGritDepth: GainNode;
++  private amSquelchDepth: GainNode;
++  private jitterDepth: GainNode;
++  private wanderDepth: GainNode;
+   private ceiling: BiquadFilterNode;
+   private panner: StereoPannerNode;
+-  private wanderDepth: GainNode;
+   private prevGain = 0;
+   private disposed = false;
+ 
+@@ -434,94 +535,110 @@ export class TyreScratchVoice {
+     this.ceiling.type = 'lowpass';
+     this.ceiling.frequency.value = 6500;
+     this.ceiling.Q.value = 0.5;
+-    // Gentle tanh glue: rounds stick-slip peaks instead of
+-    // letting them spike into the master limiter.
++    // Gentle tanh glue, near-unity at small signal (Drive72:
++    // the old tanh(1.4x)/tanh(1.4) boosted small signals x1.58,
++    // so rendered levels never matched the plan either way).
+     const shaper = ctx.createWaveShaper();
+     const curve = new Float32Array(257);
+     for (let i = 0; i < curve.length; i++) {
+       const x = i / (curve.length - 1) * 2 - 1;
+-      curve[i] = Math.tanh(1.4 * x) / Math.tanh(1.4);
++      curve[i] = Math.tanh(1.1 * x) / 1.1;
+     }
+     shaper.curve = curve;
+     this.panner = ctx.createStereoPanner();
+     this.ceiling.connect(shaper).connect(this.panner)
+       .connect(destination);
+ 
+-    this.scratchFilter = ctx.createBiquadFilter();
+-    this.scratchFilter.type = 'bandpass';
+-    this.scratchFilter.frequency.value = 900;
+-    this.scratchFilter.Q.value = 2;
+-    this.scratchGain = ctx.createGain();
+-    this.scratchGain.gain.value = 0;
+-    this.scratchFilter.connect(this.scratchGain)
+-      .connect(this.ceiling);
+-
+-    this.squelchFilter = ctx.createBiquadFilter();
+-    this.squelchFilter.type = 'lowpass';
+-    this.squelchFilter.frequency.value = 380;
+-    this.squelchFilter.Q.value = 1.4;
+-    this.squelchGain = ctx.createGain();
+-    this.squelchGain.gain.value = 0;
+-    this.squelchFilter.connect(this.squelchGain)
+-      .connect(this.ceiling);
+-
+-    // Two decorrelated noise feeds: scratch band + squelch band
+-    // get different playback rates and loop offsets.
++    const band = (type: BiquadFilterType, hz: number,
++        q: number): [BiquadFilterNode, GainNode] => {
++      const f = ctx.createBiquadFilter();
++      f.type = type; f.frequency.value = hz; f.Q.value = q;
++      const g = ctx.createGain(); g.gain.value = 0;
++      f.connect(g).connect(this.ceiling);
++      return [f, g];
++    };
++    [this.scratchFilter, this.scratchGain] =
++      band('bandpass', 900, 2);
++    // Drive72 grit band: broadband tread scratch above the howl.
++    [this.gritFilter, this.gritGain] = band('bandpass', 2400, 0.65);
++    [this.squelchFilter, this.squelchGain] =
++      band('lowpass', 380, 1.4);
++
++    // Irregular stick-slip AM + pitch jitter + slow wander, all
++    // noise-driven (Drive72: replaces sine flutter/wander LFOs,
++    // whose regularity read as tremolo/alarm). Fed from the
++    // squelch noise feed, decorrelated from the scratch feed.
++    this.amFilter = ctx.createBiquadFilter();
++    this.amFilter.type = 'lowpass';
++    this.amFilter.frequency.value = 40;
++    this.amFilter.Q.value = 0.5;
++    const depth = (from: AudioNode, to: AudioParam): GainNode => {
++      const g = ctx.createGain(); g.gain.value = 0;
++      from.connect(g).connect(to);
++      return g;
++    };
++    this.toneGain = ctx.createGain();
++    this.toneGain.gain.value = 0;
++    this.toneGain.connect(this.ceiling);
++    this.amToneDepth = depth(this.amFilter, this.toneGain.gain);
++    this.amScratchDepth =
++      depth(this.amFilter, this.scratchGain.gain);
++    this.amGritDepth = depth(this.amFilter, this.gritGain.gain);
++    this.amSquelchDepth =
++      depth(this.amFilter, this.squelchGain.gain);
++    this.jitterDepth =
++      depth(this.amFilter, this.scratchFilter.frequency);
++    const wanderFilter = ctx.createBiquadFilter();
++    wanderFilter.type = 'lowpass';
++    wanderFilter.frequency.value = 0.6;
++    wanderFilter.Q.value = 0.5;
++    this.wanderDepth =
++      depth(wanderFilter, this.scratchFilter.frequency);
++
++    // Two decorrelated noise feeds: scratch+grit share one (their
++    // bands barely overlap), squelch+AM+wander the other.
+     const rates = [0.97, 1.031];
+     for (let i = 0; i < 2; i++) {
+       const src = ctx.createBufferSource();
+       src.buffer = buf;
+       src.loop = true;
+       src.playbackRate.value = rates[i];
+-      src.connect(i === 0 ? this.scratchFilter
+-        : this.squelchFilter);
++      if (i === 0) {
++        src.connect(this.scratchFilter);
++        src.connect(this.gritFilter);
++      } else {
++        src.connect(this.squelchFilter);
++        src.connect(this.amFilter);
++        src.connect(wanderFilter);
++      }
+       src.start(0, Math.random() * 4);
+       this.sources.push(src);
+     }
+ 
+-    // Stick-slip tonal partials hz / hz*2.02 (Drive43 ratio),
+-    // flutter-AM'd; base normalised so tone peak = toneGain.
+-    this.toneGain = ctx.createGain();
+-    this.toneGain.gain.value = 0;
+-    this.toneGain.connect(this.ceiling);
+-    const partials = [1 / 1.45, 0.45 / 1.45];
+-    for (let i = 0; i < 2; i++) {
++    // Stick-slip resonance partials (Drive72): detuned
++    // fundamental pair (beating ~0.7% — two contact patches,
++    // never one pure whistle) + 2.02 + quiet 3.01, weights
++    // normalised so tone peak = toneBase x (1+flutterDepth).
++    const ratios = [1, 1.007, 2.02, 3.01];
++    const weights = [0.58, 0.34, 0.3, 0.12];
++    const wSum = weights.reduce((a, b) => a + b, 0);
++    for (let i = 0; i < ratios.length; i++) {
+       const osc = ctx.createOscillator();
+       osc.type = 'triangle';
+-      osc.frequency.value = 900 * (i === 0 ? 1 : 2.02);
++      osc.frequency.value = 900 * ratios[i];
+       const og = ctx.createGain();
+-      og.gain.value = partials[i];
++      og.gain.value = weights[i] / wSum;
+       osc.connect(og).connect(this.toneGain);
++      // Pitch jitter/wander ride the fundamental pair in Hz;
++      // upper partials keep their ratio to the plan hz.
++      if (i < 2) {
++        this.jitterDepth.connect(osc.frequency);
++        this.wanderDepth.connect(osc.frequency);
++      }
+       osc.start();
+       this.toneOsc.push(osc);
+       this.oscs.push(osc);
+     }
+-    this.flutter = ctx.createOscillator();
+-    this.flutter.type = 'sine';
+-    this.flutter.frequency.value = 24;
+-    this.flutterDepth = ctx.createGain();
+-    this.flutterDepth.gain.value = 0;
+-    this.flutter.connect(this.flutterDepth)
+-      .connect(this.toneGain.gain);
+-    this.flutter.start();
+-    this.oscs.push(this.flutter);
+-
+-    // Wander: two incommensurate slow LFOs summed onto the
+-    // scratch filter frequency — the band breathes +-4% so a
+-    // sustained drift never sits on one harsh resonant pitch.
+-    this.wanderDepth = ctx.createGain();
+-    this.wanderDepth.gain.value = 0;
+-    this.wanderDepth.connect(this.scratchFilter.frequency);
+-    for (const hz of [0.13, 0.071]) {
+-      const lfo = ctx.createOscillator();
+-      lfo.type = 'sine';
+-      lfo.frequency.value = hz;
+-      const d = ctx.createGain();
+-      d.gain.value = 0.5;
+-      lfo.connect(d).connect(this.wanderDepth);
+-      lfo.start();
+-      this.oscs.push(lfo);
+-    }
+   }
+ 
+   update(p: TyreScratchParams, pan = 0): void {
+@@ -530,30 +647,40 @@ export class TyreScratchVoice {
+     const gainTau = p.gain > this.prevGain
+       ? p.attackTau : p.releaseTau;
+     this.prevGain = p.gain;
+-    this.scratchGain.gain.setTargetAtTime(p.scratchGain, t,
++    const m = scratchRenderMix(p);
++    this.scratchGain.gain.setTargetAtTime(m.howlGain, t, gainTau);
++    this.gritGain.gain.setTargetAtTime(m.gritGain, t, gainTau);
++    this.squelchGain.gain.setTargetAtTime(m.squelchGain, t,
+       gainTau);
+-    this.squelchGain.gain.setTargetAtTime(p.squelchGain, t,
++    this.toneGain.gain.setTargetAtTime(m.toneBase, t, gainTau);
++    this.amFilter.frequency.setTargetAtTime(m.amCutoffHz, t,
++      p.pitchTau);
++    this.amToneDepth.gain.setTargetAtTime(m.toneAmDepth, t,
++      gainTau);
++    this.amScratchDepth.gain.setTargetAtTime(m.scratchAmDepth, t,
++      gainTau);
++    this.amGritDepth.gain.setTargetAtTime(m.gritAmDepth, t,
+       gainTau);
+-    // Tone peak (base + flutter) = toneGain exactly, as Drive56.
+-    const depth = Math.min(0.5, Math.max(0, p.flutterDepth));
+-    const base = p.toneGain / (1 + depth);
+-    this.toneGain.gain.setTargetAtTime(base, t, gainTau);
+-    this.flutterDepth.gain.setTargetAtTime(base * depth, t,
++    this.amSquelchDepth.gain.setTargetAtTime(m.squelchAmDepth, t,
+       gainTau);
+-    this.flutter.frequency.setTargetAtTime(p.flutterHz, t,
++    this.jitterDepth.gain.setTargetAtTime(m.jitterDepthHz, t,
++      p.pitchTau);
++    this.wanderDepth.gain.setTargetAtTime(m.wanderDepthHz, t,
+       p.pitchTau);
+     this.scratchFilter.frequency.setTargetAtTime(p.hz, t,
+       p.pitchTau);
+-    this.scratchFilter.Q.setTargetAtTime(p.q, t, p.pitchTau);
++    this.scratchFilter.Q.setTargetAtTime(m.howlQ, t, p.pitchTau);
++    this.gritFilter.frequency.setTargetAtTime(m.gritHz, t,
++      p.pitchTau);
++    this.gritFilter.Q.setTargetAtTime(m.gritQ, t, p.pitchTau);
+     this.squelchFilter.frequency.setTargetAtTime(p.squelchHz, t,
+       p.pitchTau);
+     this.ceiling.frequency.setTargetAtTime(p.ceilingHz, t,
+       p.pitchTau);
+-    this.wanderDepth.gain.setTargetAtTime(p.hz * 0.04, t,
+-      p.pitchTau);
++    const ratios = [1, 1.007, 2.02, 3.01];
+     for (let i = 0; i < this.toneOsc.length; i++)
+       this.toneOsc[i].frequency.setTargetAtTime(
+-        p.hz * (i === 0 ? 1 : 2.02), t, p.pitchTau);
++        p.hz * ratios[i], t, p.pitchTau);
+     this.panner.pan.setTargetAtTime(
+       Math.max(-0.65, Math.min(0.65, isFinite(pan) ? pan : 0)),
+       t, 0.05);

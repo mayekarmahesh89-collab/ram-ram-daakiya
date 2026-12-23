@@ -1,0 +1,502 @@
+--- a/src/world/fleet.ts
++++ b/src/world/fleet.ts
+@@ -73,13 +73,34 @@
+   { id: 'scooter', x: -27.5, z: 54.5, heading: Math.PI / 2 },  // west of Dakghar
+   { id: 'auto',    x: 9,     z: 41, heading: Math.PI / 2 },  // chaupal east, johad west edge clear
+   { id: 'tractor', x: -44,   z: -26,  heading: .6 },           // field by the grass charpai
+-  { id: 'pickup',  x: 30,    z: 18,   heading: Math.PI },      // sarson field track
++  // Drive72 lane04: pickup was (30,18) — 59 m from hero spawn, 38 m
++  // off any route, sunk in a sarson field: Ratin "Tacoma gone". The
++  // Tacoma now stands on the Dakghar track east of spawn, in the
++  // first frame's neighbourhood. Sedan (34,52) and bike (-20,50)
++  // were INSIDE building OBBs and lorry (-52,18) in mud, so
++  // findClearPose silently relocated all three at boot (seed loop
++  // ignored relocated/dist) — "can't get into sedan" started with
++  // the sedan not being where the table claimed. Every spot below
++  // is spawnGroundBlock-null as authored (lane04 test gates it),
++  // off the traffic lane, >=10 m from the next seed.
++  { id: 'pickup',  x: -3,    z: 54,   heading: Math.PI / 2 },  // Dakghar track east, 13 m from spawn
+   { id: 'truck',   x: -38,   z: -44,  heading: Math.PI / 2 },  // south-west open ground
+-  { id: 'sedan',   x: 34,    z: 52,   heading: Math.PI / 2 },  // Drive59 w07 east open ground
+-  { id: 'lorry',   x: -52,   z: 18,   heading: .6 },           // Drive59 w07 west field edge
+-  { id: 'bike',    x: -20,   z: 50,   heading: Math.PI / 2 },  // Drive59 w07 Dakghar west
++  { id: 'sedan',   x: 7,     z: 57,   heading: Math.PI / 2 },  // track east of Dakghar, clear of house-b-ne
++  { id: 'lorry',   x: -36,   z: 34,   heading: Math.PI / 2 },  // west track, dry ground
++  { id: 'bike',    x: -28,   z: 41,   heading: Math.PI / 2 },  // Dakghar south-west, clear of the building
+ ];
+ 
++/** Drive72 lane04: player-facing names. The Tacoma was labelled
++ *  only "pickup" in every prompt/HUD line, so a player looking for
++ *  the Tacoma never saw the word. Ids stay internal. */
++export const VEHICLE_LABEL: Record<FleetVehicleId, string> = {
++  pickup: 'Tacoma pickup', cycle: 'cycle', tractor: 'tractor',
++  scooter: 'scooter', auto: 'auto', truck: 'truck',
++  sedan: 'sedan taxi', lorry: 'mini lorry', bike: 'bike',
++};
++export const vehicleLabel = (id: FleetVehicleId): string =>
++  VEHICLE_LABEL[id] ?? id;
++
+ /** Traffic roster: the loop keeps TRAFFIC_MAX instances; replacements
+  *  rotate through ALL nine types (was: respawn copied the hijacked id,
+  *  and the initial four never included truck/cycle, so those types
+@@ -169,8 +190,8 @@
+     kind: 'parked' | 'traffic', coarse: boolean): string {
+   const tap = coarse ? 'Tap ' : '';
+   return kind === 'traffic'
+-    ? tap + label + ' — ' + id + ' hijack karo!'
+-    : tap + label + ' — ' + id + ' mein baitho';
++    ? tap + label + ' — ' + vehicleLabel(id) + ' hijack karo!'
++    : tap + label + ' — ' + vehicleLabel(id) + ' mein baitho';
+ }
+ export function refusalPrompt(r: NonNullable<EnterPick<unknown>['refusal']>,
+     label: string): string {
+@@ -178,9 +199,9 @@
+     case 'too-fast':
+       return 'hijack? ' + Math.round(r.kmh)
+         + ' km/h, pehle roko (raaste mein khade ho)';
+-    case 'rolling': return r.id + ' ludhak rahi hai, rukne do';
++    case 'rolling': return vehicleLabel(r.id) + ' ludhak rahi hai, rukne do';
+     case 'wall': return 'deewar beech mein hai, dusri taraf se aao';
+     case 'door': return 'gaadi ke darwaze ki taraf aao, phir ' + label + ' dabao';
+-    case 'occupied': return r.id + ' mein koi baitha hai';
++    case 'occupied': return vehicleLabel(r.id) + ' mein koi baitha hai';
+   }
+ }
+--- a/src/sim/vehicles.ts
++++ b/src/sim/vehicles.ts
+@@ -241,9 +241,9 @@
+   // wheelR .31 axles +1.25/-1.20, 4.07x2.04x1.65m). FWD manual petrol:
+   // brisk not sports, grip-capped on village curves like pickup.
+   sedan: { id: 'sedan', wheelbase: 2.45, track: 1.53, wheelR: .31,
+-    maxKmh: 132, revKmh: 10, brake: 6.0, gripG: .86, steerDeg: 38, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.25, axleR: -1.20,
++    maxKmh: 132, revKmh: 10, brake: 6.0, gripG: .86, steerDeg: 40, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.25, axleR: -1.20, // Drive72 lane04 steerDeg 38->40 (real sedan lock; Tacoma 42 on a longer wb)
+     gearTops: [28, 48, 72, 102, 140], gearAccel: [2.90, 2.35, 1.85, 1.35, .92], aero: .62,
+-    idleRpm: 750, redline: 5800, shiftS: .22, suspHz: 1.6, suspTravel: .11, wheelHz: 11, yawCapDeg: 36, radiusFull: 30, driftGain: 0.85, driveF: .85, creep: .30 },
++    idleRpm: 750, redline: 5800, shiftS: .22, suspHz: 1.6, suspTravel: .11, wheelHz: 11, yawCapDeg: 36, radiusFull: 25, driftGain: 0.85, driveF: .85, creep: .30 }, // Drive72 lane04 radiusFull 30->25: sedan turned like the Tacoma (R20.6m@40 full lock, .57g of .86g grip); now R17.9m@40, monotonic shelf kept
+   // Drive59 lorry (Digiboy mini-truck, measured: wb 2.10 track 1.22
+   // wheelR .268 axles +1.25/-.85, 3.87x1.85x1.85m). Small diesel, heavy
+   // torque low down, slow box, drum brakes: pulls, does not hurry.
+@@ -255,9 +255,9 @@
+   // wheelR .309 axles +-.618, 1.94x.73x1.21m). Geared single, lean
+   // like scooter but faster/taller-geared; no creep (clutch, not CVT).
+   bike: { id: 'bike', wheelbase: 1.236, track: 0, wheelR: .309,
+-    maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 36, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618,
++    maxKmh: 96, revKmh: 3, brake: 6.4, gripG: .80, steerDeg: 38, steerRamp: .10, steerReturn: .12, yawTau: .05, axleF: .618, axleR: -.618, // Drive72 lane04 steerDeg 36->38 commuter lock
+     gearTops: [30, 48, 68, 88, 112], gearAccel: [3.10, 2.55, 2.05, 1.55, 1.10], aero: .85,
+-    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .55, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 30, driftGain: 0.4, creep: 0 }, // Drive59 w07 radiusFull 26->30: B28 shelf (R step 67%/86% + non-monotonic on grip.82 at 26; 57%/50% monotonic at 30, R@64 unchanged 41.2m)
++    idleRpm: 1300, redline: 9000, shiftS: .18, lean: .38, leanGain: 1.0, leanTau: .07, leanMax: .55, suspHz: 2.0, suspTravel: .09, wheelHz: 13, yawCapDeg: 46, radiusFull: 21, driftGain: 0.4, creep: 0 }, // Drive72 lane04 radiusFull 30->21: bike shared the sedan's cruise radius (R20.7m@40, wheel 4.0deg, worse than the scooter on a shorter wb); now R17.2m@40, shelf monotonic every 5kmh (lane04 test). Drive59 w07 26->30 B28 shelf was on grip.82; grip is .80 now and the sweep re-proves it
+ };
+ 
+ 
+--- a/src/world/assets.ts
++++ b/src/world/assets.ts
+@@ -685,6 +685,44 @@
+   lorry:   [[1, 1, 1], [.86, .90, .78], [1.08, .86, .68]],
+   bike:    [[1, 1, 1], [1.14, .78, .70], [.90, .96, .80]],
+ };
++/** Drive72 lane04 Digiboy paint rescue (measured on the GLBs, UV-
++ *  sampled palette texel medians x baseColorFactor x COLOR_0):
++ *  - sedan shell texel is 84% (176,174,166) pale greige with a
++ *    (191,142,64) taxi-ochre stripe/sign; the driver-door prim is
++ *    the same two cells (44/56 by vertex, grey by area). The car
++ *    read as a grey slab (Ratin: "looks very shit"). Multiply
++ *    BOTH body prims by the linear texel ratio ochre/greige
++ *    (1.20,.64,.135): shell and door become taxi ochre together,
++ *    the stripe deepens to burnt orange and still reads.
++ *  - bike body_paint texel (29,24,19) near-black: tank, panels,
++ *    seat, frame and tyres were one black blob. A multiply cannot
++ *    lift near-black, so paint prims drop the palette map and take
++ *    a set rusty-maroon (hero-matched theme; variants still
++ *    multiply on top, vertex colours keep the baked shading).
++ *  Lorry body/door texels already match — untouched. */
++export function paintFix(id: string, meshName: string):
++    { mul?: [number, number, number]; set?: number } | null {
++  if (id === 'sedan' && /body_paint/.test(meshName))
++    return { mul: [1.20, .64, .135] };
++  if (id === 'bike' && /body_paint/.test(meshName))
++    return { set: 0x8a3b2a };
++  return null;
++}
++/** Drive72 lane04 lamp lens colour by material name. Digiboy lamp
++ *  materials ship grey-cream base (.702,.684,.63) with the hue only
++ *  in COLOR_0, which the lamp-merge bake drops — tail/turn lenses
++ *  rendered grey and glowed grey. Name the hue explicitly; the
++ *  pickup's already-coloured lenses land on the same hues. */
++export function lampColour(name: string):
++    { color: number; emissive: number } | null {
++  const n = name.toLowerCase();
++  if (/rear|brake/.test(n)) return { color: 0x7a1208, emissive: 0xd81a08 };
++  if (/turnsignal|indicator/.test(n))
++    return { color: 0x8a4a08, emissive: 0xe07a10 };
++  if (/reverse/.test(n)) return { color: 0xd8d4c8, emissive: 0xf0ead8 };
++  if (/head|front/.test(n)) return { color: 0xd8d0b8, emissive: 0xffe9b8 };
++  return null;
++}
+ export function paintVariantMul(id: string, variant: number): [number, number, number] {
+   const list = PAINT_VARIANTS[id] ?? [[1, 1, 1]];
+   return list[((variant % list.length) + list.length) % list.length];
+@@ -793,8 +831,9 @@
+       meshCount.set(mat.uuid, (meshCount.get(mat.uuid) ?? 0) + 1);
+   });
+   const clones = new Map<string, THREE.MeshStandardMaterial>();
+-  const treated = (src: THREE.Material, kind: Treatment) => {
+-    const key = src.uuid + ':' + kind;
++  const treated = (src: THREE.Material, kind: Treatment, meshName = '') => {
++    const fix = kind === 'paint' ? paintFix(id, meshName) : null;
++    const key = src.uuid + ':' + kind + (fix ? ':fix' : '');
+     let mat = clones.get(key);
+     if (mat) return mat;
+     const std = src as THREE.MeshStandardMaterial;
+@@ -802,6 +841,11 @@
+       const phys = physicalFrom(std);
+       phys.color.multiply(new THREE.Color(kind === 'bed' ? (spec.bedTint ?? spec.tint) : spec.tint));
+       phys.color.multiply(new THREE.Color(vmul[0], vmul[1], vmul[2])); // B33 variant tint-multiply
++      if (fix?.mul) phys.color.multiply(new THREE.Color(...fix.mul)); // Drive72 lane04 sedan shell->door ochre
++      if (fix?.set !== undefined) { // Drive72 lane04 bike near-black palette
++        phys.map = null; phys.color.setHex(fix.set);
++        phys.color.multiply(new THREE.Color(vmul[0], vmul[1], vmul[2]));
++      }
+       phys.metalness = spec.metalness;
+       phys.roughness = kind === 'bed' ? Math.min(.68, spec.roughness + .18) : spec.roughness;
+       phys.clearcoat = kind === 'bed' ? spec.clearcoat * .35 : spec.clearcoat;
+@@ -903,7 +947,9 @@
+         // via userData.lamps; colour kept as the emissive colour.
+         mat.metalness = .1;
+         mat.roughness = .22;
+-        mat.emissive.copy(mat.color);
++        const lc = lampColour(mat.name); // Drive72 lane04 grey-lens fix
++        if (lc) { mat.color.setHex(lc.color); mat.emissive.setHex(lc.emissive); }
++        else mat.emissive.copy(mat.color);
+         mat.emissiveIntensity = /rear_lights/i.test(mat.name) ? .18 : 0;
+       } else if (kind === 'lampLens') {
+         mat.metalness = .1;
+@@ -1035,11 +1081,11 @@
+     if (Array.isArray(mesh.material)) {
+       mesh.material = mesh.material.map(mat => {
+         const kind = (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial ? classify(mat) : null;
+-        return kind ? treated(mat, kind) : mat;
++        return kind ? treated(mat, kind, mesh.name) : mat;
+       });
+     } else if ((mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+       const kind = classify(mesh.material);
+-      if (kind) mesh.material = treated(mesh.material, kind);
++      if (kind) mesh.material = treated(mesh.material, kind, mesh.name);
+     }
+   });
+   // Drive30 w02: modelled lamp prims merge into ONE draw. A pickup paid
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -53,7 +53,7 @@
+   type EntryPath, type EntryPhase } from './world/entryPath'; // Drive29 W04
+ import { PARKED_MAX, PARKED_SEED, TRAFFIC_INITIAL, TRAFFIC_CRUISE,
+   trafficReplacement, pickEnterCandidate, enterPrompt, refusalPrompt,
+-  claimDriver, nextVehicleUid, npcOccupant,
++  claimDriver, nextVehicleUid, npcOccupant, vehicleLabel, // Drive72 lane04 labels
+   PLAYER_OCCUPANT, ENTER_REACH, type EnterCandidate } from './world/fleet'; // Drive59 w03 drive every car
+ import { gaitFor, gaitRate, liftFor, stanceGroundY, footstepStride,
+   skatePct, cadenceSpm, rateClampHit, turnCap, yawAccelCap, shuffleSpeed, bankFor, footAccelCap,
+@@ -970,6 +970,7 @@
+ let savedShor = 0; let savedMission: any = null;
+ let savedFootOffset = 0; // Drive62 lane12: roof save must not reload inside the building
+ let pendingFleetGone: string[] = []; // Drive36 w08: restore/opening cap despawns, noticed once HUD shows
++let pendingSeedGone: string[] = []; // Drive72 lane04: seeded gaadi that found no clear ground, noticed once HUD shows
+ if (!AUTO && !TALK && !PROOF && !params.has('fresh')) { // Drive47 w14: ?proof=1 boot touches no save (no load/purge)
+   // Drive27 W07: storage in save.ts (legacy purge, first VALID save
+   // wins: drive25 else drive23); applying it stays here.
+@@ -1883,7 +1884,7 @@
+       { const loc = toLocal(mine.x, mine.z, mine.heading, v.x, v.z);
+         if (!entryGate(id, loc.x, loc.z).ok) {
+           say('Driver wale darwaze ki taraf aao, phir ' + enterLbl() + ' dabao'); return; } }
+-      enterParked(mine); say('Back in the ' + id); return;
++      enterParked(mine); say('Back in the ' + vehicleLabel(id)); return;
+     }
+   }
+   // Drive7: the old vehicle STAYS in the world where it is (rolling if
+@@ -1929,7 +1930,7 @@
+   say(spot.relocated
+     ? spawnRelocatedMsg(id, spot.dist, spot.fromBlock)
+       + ' · ' + exitLbl() + ' bahar niklo' + fleetGoneSuffix(fleetGone)
+-    : 'Gaadi: ' + id + ' · ' + exitLbl() + ' bahar niklo' + fleetGoneSuffix(fleetGone),
++    : 'Gaadi: ' + vehicleLabel(id) + ' · ' + exitLbl() + ' bahar niklo' + fleetGoneSuffix(fleetGone),
+     spot.relocated || fleetGone.length > 0);
+   chase.alignTo(v.heading); // Drive25 merge: ease behind new gaadi (was enter/hijack only)
+   resetInterp(); saveNow(); // drive12: switch saves now, not on the 2s timer
+@@ -3627,6 +3628,24 @@
+ // traffic instance) + the shared fleet picker for tryEnter, the
+ // contextual prompt, trySeat and tryHorse — prompt=E always matches
+ // what E actually does.
++// Drive72 lane04: enter LOS runs hero -> footprint EDGE, not hero
++// -> vehicle centre. The centre segment crosses the vehicle's own
++// footprint, so any prop collider (r>.3) or building box touching
++// the far half of the gaadi refused entry from the clear side —
++// a sedan parked by a house/tree was unenterable standing at its
++// door ("can't get into sedan"). Edge point = nearest centreline
++// point pulled toward the hero to just inside the footprint skin.
++function losToVehicle(qx: number, qz: number, qh: number,
++                      qid: VehicleId): boolean {
++  const fp = FOOTPRINT[qid], fx = Math.sin(qh), fz = Math.cos(qh);
++  const dx = v.x - qx, dz = v.z - qz;
++  const along = Math.max(-fp.half, Math.min(fp.half, dx * fx + dz * fz));
++  const cx = qx + fx * along, cz = qz + fz * along;
++  const ex = v.x - cx, ez = v.z - cz, ed = Math.hypot(ex, ez);
++  if (ed <= fp.r) return false; // hero already at/inside the skin
++  const tx = cx + ex / ed * fp.r * .9, tz = cz + ez / ed * fp.r * .9;
++  return losBlocked(v.x, v.z, tx, tz);
++}
+ function buildEnterCandidates():
+     EnterCandidate<typeof parked[number] | Traffic>[] {
+   const out: EnterCandidate<typeof parked[number] | Traffic>[] = [];
+@@ -3635,7 +3654,7 @@
+     out.push({ ref: q, kind: 'parked', id: q.id, x: q.x, z: q.z,
+       heading: q.heading, surfaceDist: d,
+       speed: Math.hypot(q.vx, q.vz),
+-      losBlocked: d <= ENTER_REACH && losBlocked(v.x, v.z, q.x, q.z),
++      losBlocked: d <= ENTER_REACH && losToVehicle(q.x, q.z, q.heading, q.id),
+       occupant: q.occupant });
+   }
+   for (const t of traffic) {
+@@ -3646,7 +3665,7 @@
+     out.push({ ref: t, kind: 'traffic', id: t.id, x: q.x, z: q.z,
+       heading: q.heading, surfaceDist: d,
+       speed: Math.hypot(tv.vx, tv.vz) * 3.6,
+-      losBlocked: d <= ENTER_REACH && losBlocked(v.x, v.z, q.x, q.z),
++      losBlocked: d <= ENTER_REACH && losToVehicle(q.x, q.z, q.heading, t.id),
+       occupant: t.occupant });
+   }
+   return out;
+@@ -3698,7 +3717,7 @@
+   // tryParcel already ran first, so this only fires when the press
+   // is not yet legal. Prio: say() is suppressed mid-opening else.
+   if (opening.enterBlocked(carrying)) {
+-    say('Pehle Dakghar se parcel uthao — phir cycle pe baitho', true); return; }
++    say('Pehle Dakghar se parcel uthao — phir gaadi mein baitho', true); return; } // Drive72 lane04: was cycle-only wording at any gaadi
+   // Drive59 w03: shared picker — nearest LEGAL instance of any type,
+   // parked or traffic, either side; refusal teaches the nearest one.
+   const pick = pickEnter();
+@@ -3719,7 +3738,7 @@
+     return; }
+   if (best.kind === 'parked') {
+     const p = best.ref as typeof parked[number];
+-    enterParked(p); say('Back in the ' + p.id); // drive8: shared path, eased camera
++    enterParked(p); say('Back in the ' + vehicleLabel(p.id)); // drive8: shared path, eased camera
+     return;
+   } else {
+     const t = best.ref as Traffic;
+@@ -3756,7 +3775,7 @@
+     onFoot = false; restagePassengerProof(); startEntry('hijack'); // Drive29 W04 yank path + w33 proof
+     shor = Math.min(100, shor + 25); izzat = Math.max(0, izzat - 4); // Drive25 W26
+     rep.note(t.id + ' chheen li, driver bhaag gaya', simT, 25); // B56
+-    say('Hijacked the ' + t.id + ' — driver fled! Shor +' + 25);
++    say('Hijacked the ' + vehicleLabel(t.id) + ' — driver fled! Shor +' + 25);
+     // Drive29 W04: driver is ejected along the reverse door path
+     // (seat -> doorstep -> flee point) by the entry loop, then
+     // handed to the flee NPC state — was: teleported to the exit
+@@ -8470,6 +8489,9 @@
+     if (pendingFleetGone.length && stage >= 1 && msgT <= 0) { // w08 restore-cap notice, once HUD can show it
+       say('Fleet full — purani ' + pendingFleetGone.join(', ') + ' hat gayi', true);
+       pendingFleetGone = []; }
++    if (pendingSeedGone.length && stage >= 1 && msgT <= 0) { // Drive72 lane04 seed notice
++      say(pendingSeedGone.join(', ') + ' khadi nahi ho payi — 1-9 dabake bula lo', true);
++      pendingSeedGone = []; }
+     // w21: opacity-0 HUD/minimap/credits were still clickable and
+     // screen-reader present (invisible 132px diary button top-right,
+     // credits pill over the no-UI wake frame). Visibility + pointer
+@@ -8662,7 +8684,10 @@
+   for (const spot of PARKED_SEED) {
+     if (have.has(spot.id) || parked.length >= PARKED_MAX) continue;
+     const clear = findClearPose(spot.x, spot.z, spot.heading, spot.id);
+-    if (!clear) continue; // spot blocked by a restored save: skip, never overlap
++    if (!clear) { // Drive72 lane04: never vanish silently (Tacoma-gone class)
++      console.warn('seeded vehicle found no clear ground', spot.id, spot.x, spot.z);
++      pendingSeedGone.push(vehicleLabel(spot.id)); continue;
++    }
+     const m = spawnVehicleMesh(spot.id, paintVariantSeq++ % 3);
+     m.position.set(clear.x, .06, clear.z); m.rotation.y = spot.heading;
+     scene.add(m);
+--- a/src/sim/steering-power.test.ts
++++ b/src/sim/steering-power.test.ts
+@@ -58,8 +58,11 @@
+ // Sedan FWD power-understeer identity preserved (not flattened).
+ {
+   const c = steady('sedan', 60, 0), w = steady('sedan', 60, 1);
+-  chk('sedan@60 W still pushes wide x>=1.03, R in [33,35.5]',
+-    w.R / c.R >= 1.03 && w.R >= 33 && w.R <= 35.5,
++  // Drive72 lane04: radiusFull 30->25 (Ratin: sedan turning radius
++  // bad) moves the absolute band down; the FWD push identity is
++  // the ratio, unchanged x1.033.
++  chk('sedan@60 W still pushes wide x>=1.03, R in [30.5,33]',
++    w.R / c.R >= 1.03 && w.R >= 30.5 && w.R <= 33,
+     `coast R=${c.R.toFixed(1)} W R=${w.R.toFixed(1)} x${(w.R / c.R).toFixed(3)}`);
+   const w70 = steady('sedan', 70, 1);
+   chk('sedan W full-lock R@70 <= 45 (marginal, honest)',
+--- a/src/world/lane04Vehicles.test.ts
++++ b/src/world/lane04Vehicles.test.ts
+@@ -0,0 +1,168 @@
++// Drive72 lane04 VEHICLES (Ratin: "Tacoma gone, can't get into
++// sedan looks very shit, bike look bad, turning radius bike/sedan
++// bad"). Gates:
++//  1. Every PARKED_SEED spot is ground-clear AS AUTHORED (sedan/bike
++//     were inside building OBBs, lorry in mud — boot silently
++//     relocated them), off the traffic lane, spaced, and the Tacoma
++//     stands near hero spawn instead of 59 m away in a field.
++//  2. Player-facing labels name the Tacoma; prompt/refusal use them.
++//  3. Sedan/bike enterable from both sides at the doorstep through
++//     the shared picker (occupant null parked / npc traffic hijack).
++//  4. Digiboy paint rescue: sedan shell multiplied to its door's
++//     taxi ochre, bike paint set rusty-maroon off the near-black
++//     palette, lamp lenses coloured by name (grey-lens fix) —
++//     proven through treatVehicle on synthetic GLB-shaped prims.
++//  5. Turning: full-lock radius sweep sedan/bike monotonic, tighter
++//     than the Drive70 numbers, bike tighter than scooter at 40.
++// Run: node --experimental-strip-types src/world/lane04Vehicles.test.ts
++import * as THREE from 'three';
++import { PARKED_SEED, FLEET_IDS, vehicleLabel, enterPrompt,
++  refusalPrompt, pickEnterCandidate, npcOccupant } from './fleet.ts';
++import { spawnGroundBlock } from './spawnGuard.ts';
++import { roadDist, LOOP } from './height.ts';
++import { paintFix, lampColour, treatVehicle } from './assets.ts';
++import { Vehicle, SPECS } from '../sim/vehicles.ts';
++declare const process: any;
++let pass = 0, fail = 0;
++const ok = (c: boolean, m: string) => {
++  c ? pass++ : fail++; if (!c) console.log('FAIL', m);
++};
++
++// FOOTPRINT mirror (main.ts) — seed validity is judged on it.
++const FP: Record<string, { half: number; r: number }> = {
++  pickup: { half: 1.4, r: .95 }, cycle: { half: .45, r: .32 },
++  tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
++  auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
++  sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 },
++  bike: { half: .60, r: .36 },
++};
++ok(PARKED_SEED.length === FLEET_IDS.length
++  && FLEET_IDS.every(id => PARKED_SEED.some(s => s.id === id)),
++  'one seed per type, all nine');
++for (const s of PARKED_SEED) {
++  ok(spawnGroundBlock(s.x, s.z, s.heading, FP[s.id]) === null,
++    `seed ${s.id} ground-clear as authored (${s.x},${s.z})`);
++  ok(roadDist(s.x, s.z) > LOOP.roadHalf + 1,
++    `seed ${s.id} off traffic lane roadDist=${roadDist(s.x, s.z).toFixed(1)}`);
++}
++for (let i = 0; i < PARKED_SEED.length; i++)
++  for (let j = i + 1; j < PARKED_SEED.length; j++) {
++    const a = PARKED_SEED[i], b = PARKED_SEED[j];
++    ok(Math.hypot(a.x - b.x, a.z - b.z) >= 8,
++      `seeds ${a.id}/${b.id} spaced`);
++  }
++const tacoma = PARKED_SEED.find(s => s.id === 'pickup')!;
++ok(Math.hypot(tacoma.x + 16.2, tacoma.z - 54) < 20,
++  'Tacoma within 20m of hero spawn (was 59m)');
++ok(vehicleLabel('pickup') === 'Tacoma pickup', 'Tacoma label');
++ok(enterPrompt('E', 'pickup', 'parked', false).includes('Tacoma'),
++  'enter prompt names Tacoma');
++ok(enterPrompt('E', 'sedan', 'traffic', false).includes('sedan taxi'),
++  'hijack prompt names sedan taxi');
++ok(refusalPrompt({ reason: 'occupied', id: 'pickup', kmh: 0 }, 'E')
++  .includes('Tacoma'), 'refusal names Tacoma');
++
++// Entry: sedan + bike, both sides, parked-empty and traffic-hijack.
++for (const id of ['sedan', 'bike'] as const) {
++  for (const side of [-1, 1]) {
++    const hx = side * (FP[id].r + .9), hz = 0; // at the doorstep
++    const parked = pickEnterCandidate([{
++      ref: 'p', kind: 'parked' as const, id, x: 0, z: 0, heading: 0,
++      surfaceDist: .9, speed: 0, losBlocked: false, occupant: null,
++    }], hx, hz);
++    ok(parked.best?.id === id && parked.best.side === side,
++      `${id} parked enter side ${side}`);
++    const traffic = pickEnterCandidate([{
++      ref: 't', kind: 'traffic' as const, id, x: 0, z: 0, heading: 0,
++      surfaceDist: .9, speed: 10, losBlocked: false,
++      occupant: npcOccupant('x'),
++    }], hx, hz);
++    ok(traffic.best?.kind === 'traffic', `${id} traffic hijack side ${side}`);
++  }
++}
++
++// Paint/lamp rescue through the real treatment path.
++ok(paintFix('sedan', 'body_paint')?.mul?.[1] === .64
++  && paintFix('sedan', 'door_body_paint')?.mul?.[1] === .64
++  && paintFix('lorry', 'body_paint') === null, 'paintFix sedan only');
++ok(paintFix('bike', 'fork_body_paint')?.set === 0x8a3b2a, 'paintFix bike');
++ok(lampColour('rear_lights')?.emissive === 0xd81a08
++  && lampColour('turnsignal')?.emissive === 0xe07a10
++  && lampColour('headlights')?.emissive === 0xffe9b8, 'lamp hues');
++const prim = (matName: string, meshName: string,
++    base: [number, number, number]) => {
++  const root = new THREE.Group();
++  const mat = new THREE.MeshStandardMaterial({ name: matName });
++  mat.color.setRGB(...base);
++  const tex = new THREE.DataTexture(new Uint8Array([176, 174, 166, 255]), 1, 1);
++  tex.needsUpdate = true; mat.map = tex; mat.vertexColors = true;
++  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
++  mesh.name = meshName; root.add(mesh);
++  return { root, mesh };
++};
++{ // sedan shell gets the ochre multiplier, door prim does not
++  const body = prim('body_paint', 'body_paint', [.8, .74, .64]);
++  const lamps = treatVehicle(body.root, 'sedan', 0);
++  void lamps;
++  const m = body.mesh.material as THREE.MeshStandardMaterial;
++  ok(m.color.g / m.color.r < .75 && m.color.b / m.color.r < .25,
++    `sedan shell warmed to ochre rgb=${m.color.r.toFixed(2)},${m.color.g.toFixed(2)},${m.color.b.toFixed(2)}`);
++  const door = prim('body_paint', 'door_body_paint', [.8, .74, .64]);
++  treatVehicle(door.root, 'sedan', 0);
++  const d = door.mesh.material as THREE.MeshStandardMaterial;
++  ok(d.color.g / d.color.r < .75, 'sedan door prim warmed with shell');
++}
++{ // bike paint: map dropped, set colour, not near-black
++  const tank = prim('body_paint', 'body_paint', [.8, .74, .64]);
++  treatVehicle(tank.root, 'bike', 0);
++  const m = tank.mesh.material as THREE.MeshStandardMaterial;
++  ok(m.map === null && m.color.r > .2 && m.color.r > m.color.g * 1.5,
++    `bike tank rusty-maroon r=${m.color.r.toFixed(2)}`);
++}
++{ // Digiboy grey lamp material gains red lens + emissive
++  const tail = prim('rear_lights', 'rear_lights', [.702, .684, .63]);
++  const lamps = treatVehicle(tail.root, 'sedan', 0);
++  const m = tail.mesh.material as THREE.MeshStandardMaterial;
++  ok(m.emissive.r > .5 && m.emissive.g < .15 && lamps.tail === m,
++    'sedan tail lens red, registered as tail');
++}
++
++// Turning sweep: steady full-lock radius, speed held by feedback.
++function fullLockR(id: 'sedan' | 'bike' | 'scooter', kmh: number) {
++  const v = new Vehicle(id); v.speed = kmh / 3.6; v.steer = 1;
++  let prev = v.heading, yaw = 0, dist = 0, lat = 0, n = 0;
++  for (let i = 0; i < 60 * 8; i++) {
++    const err = kmh / 3.6 - v.speed;
++    const r = v.step(1 / 60, {
++      throttle: Math.max(-1, Math.min(1, err * .8)),
++      steer: 1, brake: false, handbrake: false });
++    if (i > 60 * 4) {
++      const dh = Math.atan2(Math.sin(v.heading - prev),
++        Math.cos(v.heading - prev));
++      yaw += Math.abs(dh); dist += Math.abs(v.speed) / 60;
++      lat += Math.abs(r.latG); n++;
++    }
++    prev = v.heading;
++  }
++  return { R: dist / yaw, latG: lat / n };
++}
++for (const id of ['sedan', 'bike'] as const) {
++  let prevR = 0;
++  for (let kmh = 10; kmh <= 60; kmh += 5) {
++    const { R } = fullLockR(id, kmh);
++    ok(R > prevR, `${id} R monotonic @${kmh} R=${R.toFixed(1)}`);
++    if (prevR) ok(R / prevR < 1.6, `${id} no radius shelf @${kmh}`);
++    prevR = R;
++  }
++}
++const sedan40 = fullLockR('sedan', 40), bike40 = fullLockR('bike', 40);
++const scooter40 = fullLockR('scooter', 40);
++ok(sedan40.R < 19, `sedan R@40 ${sedan40.R.toFixed(1)}m (was 20.6)`);
++ok(bike40.R < 18.5, `bike R@40 ${bike40.R.toFixed(1)}m (was 20.7)`);
++ok(bike40.R < scooter40.R,
++  `bike tighter than scooter @40 ${bike40.R.toFixed(1)}<${scooter40.R.toFixed(1)}`);
++ok(sedan40.latG < SPECS.sedan.gripG && bike40.latG < SPECS.bike.gripG,
++  'full-lock latG inside grip');
++console.log(`lane04Vehicles: ${pass} PASS / ${fail} FAIL`
++  + ` sedanR40=${sedan40.R.toFixed(1)} bikeR40=${bike40.R.toFixed(1)}`);
++if (fail) process.exit(1);

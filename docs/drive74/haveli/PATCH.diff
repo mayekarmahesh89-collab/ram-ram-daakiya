@@ -1,0 +1,287 @@
+diff --git a/rebuild/src/world/animals.test.ts b/rebuild/src/world/animals.test.ts
+index 9e8134e..0c0658a 100644
+--- a/rebuild/src/world/animals.test.ts
++++ b/rebuild/src/world/animals.test.ts
+@@ -11,8 +11,10 @@ import { Animals, grassBundleGeometry, GRASS_CARRIERS,
+   BOVINE_HEAD_COUNTER, SMALL_STOCK_HEAD_COUNTER, smallStockBodyRoll, bovineBodyRoll,
+   gaitBob, gaitAmpStep, gaitRateScale, herdSeparation,
+   herdShare, separationCapSpeed, gripTurnCap, hornFleeDir, TURN_GRIP,
+-  smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing }
++  smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing,
++  ANIMAL_HOMES }
+   from './animals.ts';
++import { insideHaveli, insideDakghar } from './dakghar.ts';
+ import { ColliderRegistry, circleContact } from './colliders.ts';
+ import { capsuleContact } from './horseRide.ts';
+ import { themeGradeHex } from './theme.ts';
+@@ -253,6 +255,42 @@ ok('release resumes wander', c.release('buffalo-0') &&
+   console.log('animals Drive32 tests PASS');
+ }
+ 
++// --- Drive74: no animal inside the haveli (Drive73 tester frame 01:
++// cow in the room, hero teleport (-2,37) pushed out to (-2,34.1)) ---
++{
++  // Every SPEC home incl. spares beyond n: cow [-8,39.5]/[-6,37]
++  // and goat spare [2,36] were inside the hall (inner faces
++  // x[-9.65,5.65] z[34.85,41.15]).
++  const badHomes = Object.entries(ANIMAL_HOMES).flatMap(([sp, hs]) =>
++    hs.filter(([x, z]) => insideHaveli(x, z) || insideDakghar(x, z))
++      .map(([x, z]) => `${sp}@${x},${z}`));
++  ok('Drive74 every animal home outside haveli+dakghar',
++    badHomes.length === 0, badHomes.join(' '));
++  const h = new Animals({ seed: 74001 });
++  ok('Drive74 no animal spawns inside haveli',
++    h.snapshot().every(o => !insideHaveli(o.x, o.z)),
++    h.snapshot().filter(o => insideHaveli(o.x, o.z))
++      .map(o => `${o.id}@${o.x.toFixed(1)},${o.z.toFixed(1)}`).join(' '));
++  // Hero stands at the tester teleport point inside the hall for
++  // 60s: dogs trot to the darwaza and wait, stock grazes west,
++  // nobody crosses the threshold (was: cow-0/1 already inside).
++  run(h, 60, { x: -2, z: 37, speed: 0, onFoot: true });
++  ok('Drive74 no animal enters haveli after hero (60s inside)',
++    h.snapshot().every(o => !insideHaveli(o.x, o.z)),
++    h.snapshot().filter(o => insideHaveli(o.x, o.z))
++      .map(o => `${o.id}@${o.x.toFixed(1)},${o.z.toFixed(1)}`).join(' '));
++  // Stock capsule + hero r.35 must clear the teleport point, or
++  // heroFinalResolve shoves the hero into the back wall again.
++  const stockNear = h.colliders().filter(c => c.r >= .9
++    && Math.hypot(c.x + 2, c.z - 37) < c.capHalf + c.capR + .35);
++  ok('Drive74 no stock capsule reaches hero point (-2,37)',
++    stockNear.length === 0, stockNear.map(c => c.id).join(' '));
++  ok('Drive74 animals finite after haveli threshold stops',
++    h.snapshot().every(o => isFinite(o.x) && isFinite(o.z)));
++  if (fails) process.exit(1);
++  console.log('animals Drive74 haveli tests PASS');
++}
++
+ // --- Drive32 w16: hit / dodge / scold (cow/horse/goat/dog) ---
+ {
+   const homes = { buffalo: [[-80, -80]] as [number, number][],
+diff --git a/rebuild/src/world/animals.ts b/rebuild/src/world/animals.ts
+index 9b7cec5..453c0d0 100644
+--- a/rebuild/src/world/animals.ts
++++ b/rebuild/src/world/animals.ts
+@@ -257,7 +257,7 @@ import * as THREE from 'three';
+ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+ import { PROFILES } from './entities.ts';
+ import { circleContact, type ColliderRegistry } from './colliders.ts';
+-import { insideDakghar } from './dakghar.ts'; // Drive32 interior keep-out
++import { insideDakghar, insideHaveli } from './dakghar.ts'; // Drive32 + Drive74 interior keep-outs
+ import { footfallCrossings } from '../ui/stepAudio.ts'; // Drive37 X09
+ import { AnimalLife, relativeBearing } from './animalLife.ts'; // Drive38 A05
+ import { compactInstances, cameraFrustum, shadowFrustum, sphereLive } from './faunaCull.ts'; // Drive57 w09
+@@ -337,8 +337,15 @@ const SPEC: Record<Species, Spec> = {
+     body: 0xd8cfc0, belly: 0xcabfa8, dark: 0x8a6a4a, horn: 0xb09a78, mark: 0x9a6b45,
+     profile: 'animal-immovable', graze: 1.05, grazeDrop: .48, walk: .6, flee: 0, r: .95, capHalf: .56, capR: .40,
+     mass: 450, react: .8, dodgeSpd: 1.5, lossCap: .35, shorHit: 12, izzatHit: -3,
+-    // w03 re-home: (-9,40) inside haveli plinth, (13,46) inside house-a-ne
+-    homes: [[-8, 39.5], [-6, 37], [13, 44], [-25.5, 46]] }, // Drive32: [-20,44] was INSIDE Dakghar
++    // w03 re-home: (-9,40) inside haveli plinth, (13,46) inside house-a-ne.
++    // Drive74: that re-home landed at (-8,39.5)/(-6,37) — still inside
++    // the haveli hall (inner x[-9.65,5.65] z[34.85,41.15]), so cow-0/1
++    // spawned and lived indoors (Drive73 tester frame 01: cow in the
++    // room, hero teleport (-2,37) stock-pushed out through the back
++    // wall to z34.1). New homes: west grazing strip between the
++    // flooded field (east edge x-15) and haveli west wall (x-10),
++    // south of the Dakghar, clear of the chaupal sightline.
++    homes: [[-12, 32], [-11, 27], [13, 44], [-25.5, 46]] }, // Drive32: [-20,44] was INSIDE Dakghar
+   horse: { n: 2, len: 2.35, h: 1.62, leg: .92, neck: .72, head: .60,
+     body: 0x74452a, belly: 0x9c6f42, dark: 0x2b1d14, horn: 0x2b1d14, mark: 0xe9ddc6,
+     // Drive38 A01: graze = neck-chain angle (shader hardcodes 1.38,
+@@ -358,7 +365,10 @@ const SPEC: Record<Species, Spec> = {
+     // Drive52 w04 grazeDrop .24->.292: shorter face, graze nose held
+     profile: 'animal-scatter', graze: 1.08, grazeDrop: .292, walk: .7, flee: 3.8, r: .42, capHalf: .23, capR: .22,
+     mass: 38, react: .85, dodgeSpd: 3.6, lossCap: .08, shorHit: 5, izzatHit: -1,
+-    homes: [[4, 48], [6, 50], [-4, 52], [10, 34], [-11.5, 48], [2, 36]] },
++    // Drive74: spare home [2,36] was inside the haveli hall (unused
++    // at n=5, a trap if n rises); [7,35] is east of the haveli east
++    // wall (x6), west of the johad edge (x11).
++    homes: [[4, 48], [6, 50], [-4, 52], [10, 34], [-11.5, 48], [7, 35]] },
+   // Drive35: measured .86m tall / 1.32m long on a .56m-withers dog.
+   dog: { n: 4, len: .74, h: .56, leg: .34, neck: .20, head: .27,
+     body: 0xa87c50, belly: 0xd8c0a0, dark: 0x4a3423, horn: 0x4a3423, mark: 0x5a3d26,
+@@ -370,6 +380,12 @@ const SPEC: Record<Species, Spec> = {
+     // w03 re-home: (9,49) inside house-a-ne, (-2,42) on haveli door-step
+     homes: [[-2, 43], [5, 44], [-21, 52.8], [7, 49], [-8, 55]] } }; // Drive32: [-16,47] was INSIDE Dakghar (dog on counter run, Drive31 shot)
+ const SPECIES = Object.keys(SPEC) as Species[];
++/** Drive74: every SPEC home incl. spares beyond n, for the audit
++ *  test — a spare inside a building is a trap if n ever rises
++ *  (goat [2,36] was inside the haveli hall). */
++export const ANIMAL_HOMES: Record<Species, [number, number][]> =
++  Object.fromEntries(SPECIES.map(sp => [sp, SPEC[sp].homes])) as
++    Record<Species, [number, number][]>;
+ type State = 'graze' | 'idle' | 'walk' | 'flee' | 'look' | 'eat' | 'dodge' | 'down'; // w16 dodge + Drive61 wB crush-down
+ /** Drive61 wB planted-body brace: stock anchors through its legs,
+  *  small stock is a free body. See sim/crush.ts. */
+@@ -2667,6 +2683,19 @@ export class Animals {
+     // separation pushes land here: exit south to the apron.
+     if (insideDakghar(a.x, a.z)) { a.x = Math.max(-19.5, Math.min(-16.5, a.x));
+       a.z = 48.55; a.tx = a.x; a.tz = 50.5; if (a.state === 'walk') a.state = 'idle'; }
++    // Drive74: same law for the haveli hall. It had neither half:
++    // cow homes were inside (cow-0/1 lived indoors, Drive73 frame
++    // 01) and anything following the hero through the 1.76m darwaza
++    // stayed in — wall resolve cannot eject an animal standing in
++    // open hall. Exit south through the darwaza column to the
++    // veranda (z42.55, between columns x-3.25/-0.75), target the
++    // chabutra. Pinned staged poses exempt above, as Dakghar.
++    // Ridden horse exempt: the player chose to ride through the
++    // darwaza (walls still block in the real registry); ejecting
++    // horse+rider to the veranda mid-gallop is a pop, and it broke
++    // horseRide's fence-clip route through the hall footprint.
++    if (insideHaveli(a.x, a.z) && !a.ridden) { a.x = Math.max(-2.9, Math.min(-1.1, a.x));
++      a.z = 42.55; a.tx = a.x; a.tz = 44.5; if (a.state === 'walk') a.state = 'idle'; }
+     if (!this.registry) return;
+     const s = SPEC[a.sp];
+     for (let pass = 0; pass < 2; pass++)
+@@ -3244,7 +3273,10 @@ export class Animals {
+           const nz = a.z + Math.cos(a.yaw) * speed * turnF * dt;
+           // Drive32: threshold stop — dog waits at the Dakghar door
+           // instead of following the hero in to the counter.
+-          if (insideDakghar(nx, nz) && !insideDakghar(a.x, a.z)) {
++          // Drive74: haveli darwaza likewise (dog home is the
++          // chabutra (-2,43), 1.7m from the threshold).
++          if ((insideDakghar(nx, nz) && !insideDakghar(a.x, a.z))
++              || (insideHaveli(nx, nz) && !insideHaveli(a.x, a.z))) {
+             speed = 0; a.curSpd = 0;
+             a.state = a.sp === 'dog' ? 'idle' : 'graze'; a.t = 2.5;
+             a.tx = a.x; a.tz = a.z;
+diff --git a/rebuild/src/world/houseEnter.test.ts b/rebuild/src/world/houseEnter.test.ts
+index 2dc4e44..bc29173 100644
+--- a/rebuild/src/world/houseEnter.test.ts
++++ b/rebuild/src/world/houseEnter.test.ts
+@@ -271,6 +271,15 @@ ok(entered === 6 && exited === 6,
+   ok(havOut, 'haveli walk-out hall->chabutra clear');
+   ok(havOpen(-2, 38, .4) === 0 && havOpen(-2, 35.6, .4) === 0,
+     'haveli hall centre + back aisle open');
++  // Drive74: full darwaza route chabutra (-2,44.7) -> door step
++  // (-2,42.1) -> darwaza (-2,41.3) -> tester point (-2,37) -> back
++  // aisle (-2,35.6), penetration-free at hero r.35, leaves open.
++  // The Drive73 push-out to (-2,34.1) was stock inside the hall
++  // (animals.test Drive74), not this geometry.
++  let havRoute = insideHaveli(-2, 37) && havOpen(-2, 37, .4) === 0;
++  for (let z = 44.7; z >= 35.6; z -= .05)
++    if (havOpen(-2, z, z > 41.15 ? .32 : .4) > 0) havRoute = false;
++  ok(havRoute, 'Drive74 haveli route chabutra->darwaza->(-2,37)->back aisle clear');
+   const havShut = penOf([...havCols, ...leafCols(HAVELI_DOOR, 0)]);
+   ok(havShut(-2, 41.3, .34) > 0, 'haveli shut leaves block door centre');
+   ok(havOpen(-2, 41.3, .34) === 0, 'haveli open leaves clear door centre');
+diff --git a/rebuild/src/world/stepUp.test.ts b/rebuild/src/world/stepUp.test.ts
+index bc77580..feb357c 100644
+--- a/rebuild/src/world/stepUp.test.ts
++++ b/rebuild/src/world/stepUp.test.ts
+@@ -46,8 +46,14 @@ const cands = (x: number, z: number) =>
+   const beside = supportAt(cands(-2, 47.5), -2, 47.5, Math.PI, 0.02, 0.02);
+   chk('beside steps facing away support is steps/terrain only',
+     beside.y <= 0.16, JSON.stringify(beside));
+-  const tall = supportAt(cands(10, 0), 10, 0, 0, 0, 0);
+-  chk('0.45m step with stepUp .35: no support (wall)', tall.y === 0 && !tall.id);
++  // Riser approach: centre outside the footprint (south edge z=1).
++  const tall = supportAt(cands(10, 1.3), 10, 1.3, Math.PI, 0, 0);
++  chk('0.45m step riser with stepUp .35: no support (wall)', tall.y === 0 && !tall.id);
++  // Drive74: centre deep inside = stood-in ground, top supports
++  // regardless of rise (haveli floor ejection, below).
++  const tallIn = supportAt(cands(10, 0), 10, 0, 0, 0, 0);
++  chk('Drive74 centre-inside 0.45 slab: support .45 (stood-in)',
++    tallIn.y === 0.45 && tallIn.id === 'tall-step', JSON.stringify(tallIn));
+   const tallFromStep = supportAt(cands(10, 0), 10, 0, 0, 0, 0.16);
+   chk('0.45m top from 0.16 step: reachable', tallFromStep.y === 0.45);
+   const ch = supportAt(cands(20, 0), 20, 0, 0, 0, 0);
+@@ -109,6 +115,14 @@ const cands = (x: number, z: number) =>
+   chk('float hair below top (y1-5e-17) suppressed',
+     isClimbContact(contact('c', 'steppable', 0.32, 0.35), 0.32 - 5e-17));
+   chk('bund capsule contact suppressed (terrain)', isClimbContact(contact('b', 'steppable', 0.34, 0.35), 0.05));
++  // Drive74: centre-inside slab contact (pen .35+.10) suppressed
++  // even when rise > stepUp; riser pen <= .35 still blocks above.
++  const deep = { ...contact('haveli-floor', 'steppable', 0.40, 0.35), pen: 2.5 };
++  chk('Drive74 centre-inside haveli floor contact suppressed',
++    isClimbContact(deep, 0));
++  const deepHard = { ...contact('wall', 'hard', 3, 0), pen: 2.5 };
++  chk('Drive74 centre-inside hard wall still pushes',
++    !isClimbContact(deepHard, 0));
+ }
+ 
+ // --- footY progression: walk onto chabutra, across, off ---
+@@ -167,5 +181,41 @@ const cands = (x: number, z: number) =>
+   registry.clear();
+ }
+ 
++// --- Drive74 haveli floor: centre-inside ejection regression ---
++// Shipped registrations (testLoop place('haveli')): plinth top .34,
++// floor slab y[.34,.40] hw7.65 hd3.15 centre (-2,38), back wall
++// z34.675. Hero placed at hall centre (-2,37) with ground footY ~0
++// (tester teleport): floor rise .40 > stepUp .35 made the slab a
++// wall and shallowest-exit pushed him north through the back wall
++// to z34.1. Walking in (step .17 -> plinth .34 -> floor .40) was
++// always fine. Centre-inside slab must support, never push.
++{
++  registry.clear();
++  registry.register({ id: 'haveli:plinth', shape: { kind: 'obb', hw: 8.3, hd: 3.8, rot: 0 },
++    x: -2, z: 38, y0: 0, y1: 0.34, cls: 'steppable', material: 'mud', stepUp: 0.35, visual: vis(-2, 38, 8.3) });
++  registry.register({ id: 'haveli:floor', shape: { kind: 'obb', hw: 7.65, hd: 3.15, rot: 0 },
++    x: -2, z: 38, y0: 0.34, y1: 0.40, cls: 'steppable', material: 'mud', stepUp: 0.35, visual: vis(-2, 38, 7.65) });
++  registry.register({ id: 'haveli:wall-back', shape: { kind: 'obb', hw: 8, hd: 0.175, rot: 0 },
++    x: -2, z: 34.675, y0: 0.34, y1: 6.9, cls: 'hard', material: 'brick', visual: vis(-2, 34.675, 8) });
++  const hcands = registry.query(-2, 37, 0.5,
++    { classes: ['steppable', 'climbable', 'hard', 'pushable'] });
++  const hsup = supportAt(hcands, -2, 37, Math.PI, 0, 0);
++  chk('Drive74 haveli centre (-2,37) ground footY: support floor .40',
++    hsup.y === 0.40 && hsup.id === 'haveli:floor', JSON.stringify(hsup));
++  const hcontacts = registryContacts(-2, 37, 0.35, 0);
++  const hpush = hcontacts.filter(p => !isClimbContact(p, 0));
++  chk('Drive74 haveli centre: floor contact present but climb-suppressed',
++    hcontacts.some(p => p.id === 'haveli:floor' && p.pen > 0.45)
++    && hpush.length === 0,
++    JSON.stringify(hcontacts.map(p => [p.id, +p.pen.toFixed(2)])));
++  // Riser side unchanged: outside the floor south edge at ground
++  // footY, the .40 top is still a wall (door-step route owns entry).
++  const rsup = supportAt(registry.query(-2, 41.45, 0.5,
++    { classes: ['steppable', 'climbable'] }), -2, 41.45, Math.PI, 0, 0);
++  chk('Drive74 haveli floor riser from ground: no .40 support',
++    rsup.y < 0.40, JSON.stringify(rsup));
++  registry.clear();
++}
++
+ console.log(fail ? `stepUp: ${fail} FAIL` : 'stepUp: all PASS');
+ process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/world/stepUp.ts b/rebuild/src/world/stepUp.ts
+index 8233af9..259dbcb 100644
+--- a/rebuild/src/world/stepUp.ts
++++ b/rebuild/src/world/stepUp.ts
+@@ -61,8 +61,20 @@ export function isClimbContact(c: Contact, footY: number): boolean {
+   // Drive61 wF: stood-on top of ANY class (mantled sacks/hauz are
+   // 'hard') is not a wall — same float-eps trap as above.
+   if (Math.abs(c.y1 - footY) <= 0.02) return true;
+-  return (c.cls === 'steppable' || c.cls === 'climbable')
+-    && c.y1 > footY - STEP_EPS
++  if (c.cls !== 'steppable' && c.cls !== 'climbable') return false;
++  // Drive74 centre-inside slab: pen = heroR (.35) - signedDist, so
++  // pen > .45 means the hero centre is >.10m INSIDE the footprint.
++  // That is stood-in ground, not a riser (a riser contact keeps the
++  // centre outside, pen <= .35): pushing by shallowest exit ejects
++  // the hero through the nearest wall. Haveli floor top .40 vs
++  // ground footY ~0: rise .40 > stepUp .35, so a hero placed/
++  // knocked/teleported into the hall centre (-2,37) was pushed
++  // north through the back wall to z34.1 (Drive73/74 tester frame
++  // 01, exact both runs; walking in via door step .17 -> plinth
++  // .34 -> floor .40 never triggered it). Suppress the push;
++  // supportAt's matching exemption raises the feet onto the slab.
++  if (c.pen > 0.45) return true;
++  return c.y1 > footY - STEP_EPS
+     && c.y1 - footY <= c.stepUp + STEP_EPS;
+ }
+ 
+@@ -103,7 +115,13 @@ export function supportAt(
+     if (hardTop && footY < c.y1 - 0.03) continue;
+     if (c.shape.kind === 'capsule2d' || c.shape.kind === 'heightfield') continue;
+     if (c.y1 <= best.y + STEP_EPS) continue;
+-    if (c.y1 > footY + STEP_EPS && c.y1 - footY > c.stepUp + STEP_EPS) continue;
++    // Drive74: centre deep inside the footprint (signedDist < -.10)
++    // is stood-in ground — accept the top regardless of rise, or
++    // the feet stay sunk under the slab isClimbContact now refuses
++    // to push out of (haveli floor .40 from ground footY, above).
++    // Riser approaches (centre outside) keep the stepUp gate.
++    if (c.y1 > footY + STEP_EPS && c.y1 - footY > c.stepUp + STEP_EPS
++      && signedDist2D(c, x, z) >= -0.10) continue;
+     if (signedDist2D(c, x, z) > LIP && signedDist2D(c, tx, tz) > LIP
+       && signedDist2D(c, mx, mz) > LIP) continue;
+     best = { y: c.y1, id: c.id };
