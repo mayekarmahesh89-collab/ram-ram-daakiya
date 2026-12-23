@@ -1,0 +1,274 @@
+--- a/rebuild/bundle.mjs
++++ b/rebuild/bundle.mjs
+@@ -230,7 +230,9 @@
+   + `throw new Error('zero-fetch panel bundle: blocked '+k+' '+u);}};`
+   + `if(navigator.sendBeacon)navigator.sendBeacon=()=>{`
+   + `throw new Error('zero-fetch panel bundle: blocked sendBeacon');};})();</script>`;
+-const inject = guard + `<script>window.__GLB_B64=${JSON.stringify(glbs)};</script>`;
++const inject = guard; // Drive71 lane15: GLB map moved inside the
++// deferred start() below — assigning ~4.4MB of base64 strings was
++// part of the synchronous pre-DOMContentLoaded block.
+ // Drive45 w12: Vite hoists the module tag into <head>. Replacing it in
+ // place put the inline module in <head> too; a panel host that executes
+ // inline scripts non-deferred then ran it before <body> existed and boot
+@@ -248,13 +250,39 @@
+ // Drive46 w03: classic-script emission (see header). Strict IIFE keeps
+ // module scope/strict mode and undefined top-level `this`; the marker
+ // comment lets tooling/coordinator grep the game script unambiguously.
++//
++// Drive71 lane15 init yield: the classic script used to run the whole
++// ~5.9MB bundle synchronously at parse time — GLB base64 assignment,
++// JS parse, then main.ts top-level world build — so DOMContentLoaded
++// could not fire until init finished and the panel audit (15s DCL
++// timeout) timed out on slow CPUs. Now the inline script only
++// registers a starter: GLB map + game IIFE sit inside start(), which
++// runs after DOMContentLoaded plus a paint yield (double rAF, 120ms
++// timeout race so a hidden/throttled tab still boots). DCL therefore
++// fires as soon as the HTML parses; the static loading card paints
++// before init blocks the main thread. Semantics preserved: classic
++// script, strict IIFE, undefined `this`, guard still first, GLB map
++// still assigned before game code reads it, start runs exactly once
++// (readyState branch covers hosts that inject after DCL already
++// fired — a listener added then would never run).
+ const classicJs = `(function(){'use strict';/*__GAME_CLASSIC_IIFE__*/\n${js}\n}).call(undefined);`;
+-try { new Script(classicJs); } // parse-only; never executed here
++const deferredJs = `(function(){var started=false;`
++  + `function start(){if(started)return;started=true;`
++  + `window.__GLB_B64=${JSON.stringify(glbs)};${classicJs}}`
++  + `function schedule(){var fired=false;`
++  + `function go(){if(fired)return;fired=true;setTimeout(start,0);}`
++  + `if(window.requestAnimationFrame){`
++  + `requestAnimationFrame(function(){requestAnimationFrame(go);});`
++  + `setTimeout(go,120);}else go();}`
++  + `if(document.readyState==='loading')`
++  + `addEventListener('DOMContentLoaded',schedule,{once:true});`
++  + `else schedule();})();`;
++try { new Script(deferredJs); } // parse-only; never executed here
+ catch (e) {
+   fail(`game JS does not parse as a classic script (${e.message}) — it likely gained import/export/import.meta/top-level await; the panel refuses type="module", so fix the chunk (single-file IIFE) instead of re-adding the attribute`);
+ }
+ html = html.replace(/<\/body>/, () => inject
+-  + `<script>${classicJs.replace(/<\/script>/g, '<\\/script>')}</script></body>`);
++  + `<script>${deferredJs.replace(/<\/script>/g, '<\\/script>')}</script></body>`);
+ if (/type\s*=\s*["']module["']/i.test(html))
+   fail('bundled output still contains type="module" — panel platform refuses module scripts, bundle would not install verbatim');
+ const modAt = html.indexOf('/*__GAME_CLASSIC_IIFE__*/');
+@@ -262,6 +290,11 @@
+   fail('bundle classic script not positioned after body markup / before </body> — boot would race DOM parsing');
+ if (!(html.indexOf('__PANEL_BUNDLE__') < html.indexOf('__GLB_B64') && html.indexOf('__GLB_B64') < modAt))
+   fail('injection order broken: zero-fetch guard and GLB map must precede the game script');
++// Drive71 lane15: init must stay deferred past DOMContentLoaded —
++// a regression to synchronous execution re-breaks the panel audit.
++const dclAt = html.indexOf("addEventListener('DOMContentLoaded',schedule");
++if (!(dclAt > modAt && html.includes('function start(){if(started)return;')))
++  fail('deferred init wrapper missing — game script would run synchronously and block DOMContentLoaded');
+ if (!html.includes('__GLB_B64') || !html.includes('__PANEL_BUNDLE__'))
+   fail('injection markers missing from output');
+ assertShellClean(html, 'bundled output');
+@@ -286,4 +319,4 @@
+ const tmp = `${out}.tmp`;
+ writeFileSync(tmp, html);
+ renameSync(tmp, out);
+-console.log(`bundled ${out} ${(total / 1048576).toFixed(2)}MiB, ${rows.length} GLBs inlined, zero-fetch guard on, classic IIFE script (no type=module), budget OK (${statSync(out).size.toLocaleString()} B on disk)`);
++console.log(`bundled ${out} ${(total / 1048576).toFixed(2)}MiB, ${rows.length} GLBs inlined, zero-fetch guard on, classic IIFE script deferred past DOMContentLoaded (no type=module), budget OK (${statSync(out).size.toLocaleString()} B on disk)`);
+--- a/rebuild/index.html
++++ b/rebuild/index.html
+@@ -195,7 +195,12 @@
+   .t-right{flex-direction:row-reverse;align-items:flex-end}
+   .t-gas{width:72px;height:72px}
+   .t-actions{bottom:calc(96px + env(safe-area-inset-bottom));max-width:70vw}
+-  #credits{bottom:calc(86px + env(safe-area-inset-bottom))}
++  /* Drive71 lane15: was bottom:86 — steer top is 14+76=90 and the
++     pedal row top is 14+80=94, so the credits summary's bottom
++     4-8px sat under the thumb clusters (touch paints above, same
++     z6 later in DOM) in tall coarse landscape. 96 aligns with the
++     short-landscape lane below and clears both cluster tops. */
++  #credits{bottom:calc(96px + env(safe-area-inset-bottom))}
+ }
+ /* Short/landscape screens: shrink type, never clip a line. */
+ @media (max-height:500px){
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node tools/bundle-defer.test.mjs",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+--- a/rebuild/src/world/testLoop.ts
++++ b/rebuild/src/world/testLoop.ts
+@@ -877,7 +877,17 @@
+ // (96m) and scrub tufts (85m). Hysteresis stops threshold flicker.
+ export const BUND_CULL_NEAR_M = 95, BUND_CULL_FAR_M = 103;
+ interface DistanceCullable { mesh: THREE.Mesh; centre: THREE.Vector3;
+-  radius: number; nearM?: number; farM?: number }
++  radius: number; nearM?: number; farM?: number;
++  // Drive71 lane15: tight world AABB + hysteresis state kept OFF
++  // mesh.visible (visible now also carries the AABB frustum test,
++  // so reading it back would corrupt the near/far hysteresis).
++  box: THREE.Box3; on: boolean }
++function distCullBox(mesh: THREE.Mesh): THREE.Box3 {
++  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
++  mesh.updateMatrixWorld(true);
++  return mesh.geometry.boundingBox!.clone()
++    .applyMatrix4(mesh.matrixWorld).expandByScalar(.05);
++}
+ const distanceCullables: DistanceCullable[] = [];
+ // Drive68 lane14 AABB cull for static merged meshes. three frustum-
+ // culls by bounding SPHERE in both passes; village-scale merged
+@@ -988,9 +998,20 @@
+   }
+   for (const dc of distanceCullables) {
+     const nearest = cam.position.distanceTo(dc.centre) - dc.radius;
+-    dc.mesh.visible = dc.mesh.visible
++    dc.on = dc.on
+       ? nearest <= (dc.farM ?? BUND_CULL_FAR_M)
+       : nearest <= (dc.nearM ?? BUND_CULL_NEAR_M);
++    // Drive71 lane15: distance-on is not frustum-on. These meshes
++    // (bunds/tracks/banks/interiors, none cast) were submitted
++    // whenever their bounding SPHERE touched the frustum — bund
++    // spheres are field-sized (r = hypot(w,d)/2+2), so a whole
++    // 13,864-tri field submitted with its AABB wholly off-screen
++    // (census bridge-e-h270). AABB-vs-frustum is conservative:
++    // hiding on AABB miss cannot change a pixel. Caster guard
++    // mirrors the AABB registry below if one ever gains cast.
++    dc.mesh.visible = dc.on && (_compactFrustum.intersectsBox(dc.box)
++      || (dc.mesh.castShadow && (!sun
++        || _shadowFrustum.intersectsBox(dc.box))));
+   }
+   // Drive68 lane14: AABB cull (see registry note). Pure function of
+   // the same pose, so it rides the pose-skip above. Without a sun,
+@@ -1093,7 +1114,7 @@
+       interior.visible = false;
+       distanceCullables.push({ mesh: interior,
+         centre: new THREE.Vector3(b.x, 1.5, b.z), radius: 7,
+-        nearM: 38, farM: 45 });
++        nearM: 38, farM: 45, box: distCullBox(interior), on: false });
+     }
+   } else {
+     regObb(b.id, b.x + b.cx * cos0 + b.cz * sin0,
+@@ -2308,7 +2329,8 @@
+       bunds.visible = false; // updateWorldInstances owns it (hysteresis from far)
+       distanceCullables.push({ mesh: bunds,
+         centre: chunk.boundingSphere!.center,
+-        radius: chunk.boundingSphere!.radius });
++        radius: chunk.boundingSphere!.radius,
++        box: distCullBox(bunds), on: false });
+     }
+   });
+ 
+@@ -2538,7 +2560,8 @@
+       distanceCullables.push({ mesh: tracks,
+         centre: chunk.boundingSphere!.center,
+         radius: chunk.boundingSphere!.radius,
+-        nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M });
++        nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M,
++        box: distCullBox(tracks), on: false });
+     }
+   }
+   // Paint is worn, not freshly laid: edge lines fade in long noise-driven
+@@ -5029,7 +5052,8 @@
+         distanceCullables.push({ mesh: m,
+           centre: chunk.boundingSphere!.center,
+           radius: chunk.boundingSphere!.radius,
+-          nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M });
++          nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M,
++          box: distCullBox(m), on: false });
+       }
+     }
+ 
+--- a/rebuild/src/ui/hud.test.ts
++++ b/rebuild/src/ui/hud.test.ts
+@@ -394,4 +394,27 @@
+     'single BUILD_LABEL literal in hud.ts', `${lits.length}`);
+   ok(/^Drive\d+\+walkfix$/.test(BUILD_LABEL), 'label shape', BUILD_LABEL);
+ }
++// Drive71 lane15: coarse-landscape credits vs thumb clusters.
++// Steer clamp(56,15vmin,76) at bottom:14 -> top 90; pedals
++// clamp(60,14vmin,80) at bottom:14 -> top 94. Credits summary
++// (left lane, same x as steer) was bottom:86 in tall landscape,
++// so its bottom 4px (8px vs pedals) sat under the clusters —
++// #touch is z6 like #credits but later in DOM, so it painted
++// over the summary and ate that strip of its tap target. The
++// short-landscape lane already used bottom:96 (Drive49 w11).
++{
++  const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
++  const land = html.slice(html.indexOf('orientation:landscape){'),
++    html.indexOf('/* Short/landscape'));
++  ok(land.includes('#credits{bottom:calc(96px + env(safe-area-inset-bottom))}'),
++    'coarse landscape credits bottom 96');
++  ok(!land.includes('bottom:calc(86px'), 'coarse landscape credits 86 gone');
++  const steerTop = 14 + 76, pedalTop = 14 + 80;
++  ok(96 >= pedalTop + 2 && 96 >= steerTop + 2,
++    'credits lane clears steer/pedal tops', `${steerTop}/${pedalTop}`);
++  ok(86 < steerTop, 'pre-fix overlap premise');
++  // Portrait/short lanes untouched.
++  ok(html.includes('#credits{bottom:calc(254px'), 'portrait credits unchanged');
++  ok(html.includes('max-width:calc(19vw - 16px'), 'short-landscape credits lane unchanged');
++}
+ console.log(`hud.test: ${n} PASS`);
+--- a/rebuild/src/world/perfCull.test.ts
++++ b/rebuild/src/world/perfCull.test.ts
+@@ -166,5 +166,21 @@
+     'D68 spawn frame estimate inside 150/350k law');
+   ok(C.after.worstTris.tris + C.residualD59.tris <= C.lawTris,
+     'D68 worst-tris pose estimate inside tri law'); }
++// Drive71 lane15: distance-culled meshes (bunds/tracks/banks/
++// interiors) also AABB-frustum-test in updateWorldInstances;
++// hysteresis state lives on dc.on, never read back from
++// mesh.visible (which now carries the frustum result).
++{
++  // @ts-ignore node builtin in test
++  const { readFileSync } = await import('node:fs');
++  const tl = readFileSync(new URL('./testLoop.ts', import.meta.url), 'utf8');
++  ok(tl.includes('dc.on = dc.on'), 'bund hysteresis state off mesh.visible');
++  ok(tl.includes('_compactFrustum.intersectsBox(dc.box)'),
++    'distance-culled AABB frustum test wired');
++  ok(!tl.includes('dc.mesh.visible = dc.mesh.visible'),
++    'no visible read-back hysteresis');
++  ok((tl.match(/box: distCullBox\(/g) ?? []).length === 4,
++    'all 4 distance-cull registrations carry an AABB');
++}
+ console.log(`perfCull tests: ${pass} PASS / ${fail} FAIL`);
+ if (fail) process.exit(1);
+--- a/rebuild/tools/bundle-defer.test.mjs
++++ b/rebuild/tools/bundle-defer.test.mjs
+@@ -0,0 +1,35 @@
++// Drive71 lane15: panel bundle init must yield past
++// DOMContentLoaded. The classic inline script used to assign the
++// ~4.4MB GLB base64 map and run main.ts top-level world build
++// synchronously at parse time, so DCL waited for full init and
++// the panel audit (15s DCL timeout) timed out. bundle.mjs now
++// emits a starter that registers for DCL (or schedules at once
++// when injected after it) and runs GLB-map + game IIFE inside
++// start(), exactly once, after a paint yield.
++// Run: node tools/bundle-defer.test.mjs
++import { readFileSync } from 'node:fs';
++const src = readFileSync(new URL('../bundle.mjs', import.meta.url), 'utf8');
++let n = 0;
++const ok = (c, label) => { n++; if (!c) throw new Error(`bundle-defer FAIL ${label}`); };
++
++// Starter shape: once-guard, GLB map inside start(), game IIFE
++// after it, DCL registration with readyState fallback.
++ok(src.includes('function start(){if(started)return;started=true;'),
++  'start once-guard');
++const glbAt = src.indexOf('window.__GLB_B64=${JSON.stringify(glbs)};${classicJs}');
++ok(glbAt > src.indexOf('function start()'), 'GLB map assigned inside start, before game IIFE');
++ok(src.includes("if(document.readyState==='loading')"),
++  'readyState branch (post-DCL injection still boots)');
++ok(src.includes("addEventListener('DOMContentLoaded',schedule,{once:true})"),
++  'DCL listener once');
++ok(src.includes('requestAnimationFrame(function(){requestAnimationFrame(go);})')
++  && src.includes('setTimeout(go,120)'),
++  'paint yield with throttled-tab timeout race');
++// No synchronous GLB script tag remains (the old inject).
++ok(!src.includes('<script>window.__GLB_B64='), 'no sync GLB script tag');
++// Bundler self-asserts the wrapper in its output.
++ok(src.includes('deferred init wrapper missing'), 'bundle output assertion present');
++// Guard still injected ahead of the deferred script.
++ok(src.indexOf('const inject = guard;') < src.indexOf('const deferredJs'),
++  'zero-fetch guard precedes deferred script');
++console.log(`bundle-defer tests: ${n} PASS / 0 FAIL`);

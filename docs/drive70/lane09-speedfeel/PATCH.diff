@@ -1,0 +1,326 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index 16f6732..9020b04 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/camera/chase.ts b/rebuild/src/camera/chase.ts
+index 4f13596..a07bd09 100644
+--- a/rebuild/src/camera/chase.ts
++++ b/rebuild/src/camera/chase.ts
+@@ -145,6 +145,23 @@ export const speedShakeAmp = (kmh: number): number =>
+ export const speedShakeHz = (kmh: number): number =>
+   8 + .045 * Math.max(0, Math.min(200, isFinite(kmh) ? kmh : 0));
+ 
++/** Drive70 lane09 effort shake: every speed cue keyed on absolute
++ * kmh, so a gaadi flat-out at its OWN top felt like a town cruise
++ * in a faster one — tractor governed at 34 and truck at 62 had
++ * ZERO chase shake (onset 40) / .62cm, auto at 50 .28cm, while
++ * Ratin's verdict was truck/tractor top = no thrill. Mechanical
++ * vibration is effort, not airflow: +1.2cm smoothstepped over the
++ * last 22% of THIS gaadi's top (main.ts chase.topKmh = SPECS
++ * maxKmh, 0 on foot/riding/cycle), summed under the existing
++ * .05m cap so pickup at 160 gains only .05-.0336 headroom and
++ * town cruising in any gaadi (frac<.78) is bit-identical.
++ * Wind/vignette/FOV stay absolute-kmh (airflow is airflow). */
++export const effortShakeAmp = (kmh: number, topKmh: number): number => {
++  if (!isFinite(kmh) || !isFinite(topKmh) || topKmh <= 0) return 0;
++  const k = Math.max(0, Math.min(1, (Math.abs(kmh) / topKmh - .78) / .22));
++  return .012 * k * k * (3 - 2 * k);
++};
++
+ /** Drive68 lane08 accel surge (Ratin: speed/gear feel absent).
+  *  Speed FOV alone cannot tell launching from cruising at the same
+  *  kmh, nor braking from cruising: FOV was a pure function of
+@@ -209,6 +226,7 @@ export class ChaseCamera {
+   baseDist = 8.5; pullMinDist = 3.4; // h14: per-vehicle framing/pull floor, set by main.ts
+   pullbackScale = 1; // Drive66 lane08: close view scales speed pullback too (main.ts .55), else close/chase framing converged at speed (ratio .55->.64 by 180)
+   accelIn = 0; // Drive68 lane08: longitudinal accel m/s2 (main.ts readout.accel; 0 on foot/riding)
++  topKmh = 0; // Drive70 lane09: this gaadi's SPECS.maxKmh for effort shake (0 = off: foot/riding/cycle)
+   private accelS = 0; // smoothed accel for surge FOV/dist (tau .25s)
+   private dragYaw = 0; private dragPitch = 0; private dragging = false;
+   private pitchS = .24; // Drive51 w17: smoothed pitch (vehicle switch eases, no .77m lens pop)
+@@ -884,7 +902,8 @@ export class ChaseCamera {
+     // speed-riding freq instead of sin(now*freq) phase jumps.
+     const spdKmh = frameSpd * 3.6;
+     const spdAmp = onFoot || this.reducedMotion ? 0
+-      : speedShakeAmp(spdKmh);
++      : Math.min(.05, speedShakeAmp(spdKmh)
++        + effortShakeAmp(spdKmh, this.topKmh)); // Drive70 lane09
+     if (spdAmp > 0) this.shakePhase = (this.shakePhase
+       + Math.max(0, dt) * 2 * Math.PI * speedShakeHz(spdKmh))
+       % (2 * Math.PI);
+diff --git a/rebuild/src/camera/drive70Speed.test.ts b/rebuild/src/camera/drive70Speed.test.ts
+new file mode 100644
+index 0000000..d3a7093
+--- /dev/null
++++ b/rebuild/src/camera/drive70Speed.test.ts
+@@ -0,0 +1,97 @@
++// Drive70 lane09 speed readable: peripheral streaks, effort shake
++// at each gaadi's own top, open-air wind. Measured 30/80/top.
++// Run: node --experimental-strip-types src/camera/drive70Speed.test.ts
++import { readFileSync } from 'node:fs';
++import { effortShakeAmp, speedShakeAmp, speedFovGain } from './chase.ts';
++import { speedCue, rigidShake } from './views.ts';
++import { windLevelAt, windOpenFactor, windBuffet } from '../ui/audio.ts';
++import { SPECS } from '../sim/vehicles.ts';
++
++let fails = 0;
++const ok = (n: string, c: boolean, x = '') => {
++  console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${x}`); if (!c) fails++; };
++
++// Streaks: town clean, rankable steps 80<120<160, capped, RM/NaN off.
++const st = [30, 50, 80, 120, 160, 200].map(k => speedCue(k).streak);
++ok('streak 0 in town, steps 80/120/160, cap .36, RM/NaN 0',
++  st[0] === 0 && st[1] === 0 && st[2] > .06 && st[3] - st[2] > .1
++    && st[4] - st[3] > .1 && st[5] <= .36
++    && speedCue(160, true).streak === 0 && speedCue(NaN).streak === 0,
++  st.map(v => v.toFixed(3)).join('/'));
++// Vignette law untouched by the streak addition.
++ok('vignette unchanged anchors',
++  speedCue(45).vignette === 0
++    && Math.abs(speedCue(160).vignette - .447) < .002);
++
++// Effort shake: flat-out slow gaadis buzz; town cruise bit-identical
++// (frac<.78 => 0); pickup top bounded by the .05 total cap law.
++const chaseAmp = (k: number, top: number) =>
++  Math.min(.05, speedShakeAmp(k) + effortShakeAmp(k, top));
++ok('effort: tractor@34/truck@62/auto@50 gain ~1.2cm over old law',
++  Math.abs(chaseAmp(34, SPECS.tractor.maxKmh) - .012) < 1e-9
++    && speedShakeAmp(34) === 0
++    && chaseAmp(62, SPECS.truck.maxKmh) - speedShakeAmp(62) > .011
++    && chaseAmp(50, SPECS.auto.maxKmh) > .012,
++  [34, 62, 50].map(k => chaseAmp(k, k).toFixed(4)).join('/'));
++ok('effort: cruise frac<.78 and off/NaN are exactly 0',
++  effortShakeAmp(30, 160) === 0 && effortShakeAmp(80, 160) === 0
++    && effortShakeAmp(34, 0) === 0 && effortShakeAmp(NaN, 34) === 0
++    && effortShakeAmp(34, NaN) === 0);
++ok('effort: pickup@160 total still <=.05 cap, > old .0336',
++  chaseAmp(160, 160) <= .05 && chaseAmp(160, 160) > speedShakeAmp(160),
++  chaseAmp(160, 160).toFixed(4));
++// Rigid hood/driver: tractor flat-out buzz, old law was .25cm.
++ok('rigid effort: tractor@34 >=1.4cm, cruise unchanged, RM 0',
++  rigidShake(34, false, 34).amp >= .014
++    && rigidShake(30, false, 160).amp === rigidShake(30).amp
++    && rigidShake(34, true, 34).amp === 0,
++  rigidShake(34, false, 34).amp.toFixed(4));
++
++// Open-air wind: bike/scooter/tractor/auto > enclosed; enclosed and
++// cycle bit-identical to the old law; separation 30<80<top holds.
++ok('wind open factors: enclosed 1, cycle 1.3 kept, bike highest',
++  windOpenFactor('sedan') === 1 && windOpenFactor('pickup') === 1
++    && windOpenFactor('truck') === 1 && windOpenFactor('lorry') === 1
++    && windOpenFactor('cycle') === 1.3 && windOpenFactor('bike') === 1.35
++    && windOpenFactor('scooter') === 1.25
++    && windOpenFactor('tractor') === 1.15 && windOpenFactor('auto') === 1.1
++    && windOpenFactor(null) === 1);
++const bikeWind = [30, 80, SPECS.bike.maxKmh]
++  .map(k => windLevelAt(k) * windOpenFactor('bike'));
++ok('bike wind 30<80<top(96) and > sedan at same kmh',
++  bikeWind[0] < bikeWind[1] && bikeWind[1] > windLevelAt(80)
++    && Math.abs(bikeWind[1] - .130) < .002,
++  bikeWind.map(v => v.toFixed(3)).join('/'));
++// Buffet now reaches open gaadis (depth>0 at 80), enclosed law same.
++ok('buffet open-air depth at 80, still bounded',
++  Math.abs(windBuffet(80, .31, true) - 1)
++    > Math.abs(windBuffet(80, .31, false) - 1));
++
++// Town vs top separation table anchors (FOV already shipped law):
++// 30 town vs 80 vs pickup top 160 must rank on every cue.
++ok('30/80/160 rank on FOV+vignette+streak+wind+shake',
++  speedFovGain(30) < speedFovGain(80) && speedFovGain(80) < speedFovGain(160)
++    && speedCue(30).vignette < speedCue(80).vignette
++    && speedCue(80).vignette < speedCue(160).vignette
++    && windLevelAt(30) < windLevelAt(80) && windLevelAt(80) < windLevelAt(160)
++    && chaseAmp(30, 160) < chaseAmp(80, 160)
++    && chaseAmp(80, 160) < chaseAmp(160, 160),
++  [30, 80, 160].map(k => `${(58 + speedFovGain(k)).toFixed(1)}deg`).join('/'));
++
++// Wiring greps: tested-but-unwired cannot recur silently.
++const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
++const audio = readFileSync(new URL('../ui/audio.ts', import.meta.url), 'utf8');
++ok('main wires streak overlay z5 + topKmh + rigid effort/lateral',
++  main.includes("speedStreakEl.id = 'speed-streaks'")
++    && /speed-streaks[\s\S]{0,400}z-index:5/.test(main)
++    && /speed-streaks[\s\S]{0,400}pointer-events:none/.test(main)
++    && main.includes('cue.streak')
++    && main.includes("chase.topKmh = onFoot || riding || v.id === 'cycle' ? 0 : SPECS[v.id].maxKmh")
++    && main.includes('rigidShake(iSpeed * 3.6, chase.reducedMotion, chase.topKmh)')
++    && main.includes('vibLat'));
++ok('audio wires windOpenFactor into wind level + buffet',
++  audio.includes('windLevelAt(speed) * windOpen')
++    && audio.includes('windBuffet(speed, t, windOpen > 1.05)'));
++
++console.log(fails ? `${fails} FAIL` : 'ALL PASS');
++process.exit(fails ? 1 : 0);
+diff --git a/rebuild/src/camera/views.ts b/rebuild/src/camera/views.ts
+index c921a78..43a75ce 100644
+--- a/rebuild/src/camera/views.ts
++++ b/rebuild/src/camera/views.ts
+@@ -17,7 +17,7 @@
+ // would occlude the centre; GTA first-person does the same) and
+ // restored in chase/close/top/on-foot/riding/dialogue/entry.
+ import type { VehicleId } from '../sim/vehicles.ts';
+-import { speedShakeHz } from './chase.ts'; // Drive68 lane08 rigid-view vibe freq rides the chase law
++import { speedShakeHz, effortShakeAmp } from './chase.ts'; // Drive68 lane08 rigid freq; Drive70 lane09 effort shake
+ 
+ export const CAM_VIEWS = ['chase', 'close', 'hood', 'driver', 'top'] as const;
+ export type CamView = typeof CAM_VIEWS[number];
+@@ -87,14 +87,24 @@ export function heroHiddenInView(view: CamView, onFoot: boolean,
+  *  view vibration amplitude (m), subtle, capped 12 mm. Reduced
+  *  motion kills both, matching chase FOV/trauma behaviour. */
+ export function speedCue(kmh: number, reducedMotion = false):
+-    { vignette: number } {
+-  if (reducedMotion || !isFinite(kmh)) return { vignette: 0 };
++    { vignette: number; streak: number } {
++  if (reducedMotion || !isFinite(kmh)) return { vignette: 0, streak: 0 };
+   const s = Math.abs(kmh);
+   // Drive68 lane08: /115 saturated the vignette at 160km/h, so
+   // 160 and 180 darkened identically. /135 keeps a step to 180
+   // (80:.10 120:.27 160:.45 180:.55), village onset unchanged.
+   const k = Math.max(0, Math.min(1, (s - 45) / 135));
+-  return { vignette: .55 * Math.pow(k, 1.3) };
++  // Drive70 lane09 peripheral streaks: the vignette only DARKENED
++  // the frame edge — nothing moved there, so 80 vs 160 differed by
++  // shading, not flow (the cue peripheral vision actually reads).
++  // streak = opacity of a radial conic-gradient smear overlay in
++  // main.ts (masked to the outer ring, centre/prompt untouched,
++  // honest smear not motion blur). Onset 50 so town (30) is clean:
++  // .077 @80, .20 @120, .34 @160, cap .36 — steps the eye can rank
++  // without the number. Reduced-motion kills it with the vignette.
++  const streak = Math.min(.36,
++    .36 * Math.pow(Math.max(0, (s - 50) / 115), 1.15));
++  return { vignette: .55 * Math.pow(k, 1.3), streak };
+ }
+ 
+ /** Drive68 lane08 rigid-view (hood/driver) vibration. Was a fixed
+@@ -105,12 +115,15 @@ export function speedCue(kmh: number, reducedMotion = false):
+  *  2.66 @120, 3.78 @160, capped 4.5cm; freq rides speedShakeHz
+  *  (11.6Hz @80 -> 16.1 @180) phase-accumulated by the caller so
+  *  freq changes never phase-jump. Reduced motion kills it. */
+-export function rigidShake(kmh: number, reducedMotion = false):
+-    { amp: number; hz: number } {
++export function rigidShake(kmh: number, reducedMotion = false,
++    topKmh = 0): { amp: number; hz: number } {
+   if (reducedMotion || !isFinite(kmh)) return { amp: 0, hz: 0 };
+   const s = Math.abs(kmh);
+   return {
+-    amp: Math.min(.045, .00028 * Math.max(0, s - 25)),
++    // Drive70 lane09: + effortShakeAmp (chase.ts) so hood/driver in
++    // a tractor flat-out at 34 buzzes 1.45cm, not the old .25cm.
++    amp: Math.min(.045, .00028 * Math.max(0, s - 25)
++      + effortShakeAmp(s, topKmh)),
+     hz: speedShakeHz(s),
+   };
+ }
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index f3e3112..8f78377 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -2745,6 +2745,18 @@ speedVigEl.style.cssText = 'position:fixed;inset:0;z-index:5;pointer-events:none
+   'background:radial-gradient(ellipse at center, transparent 52%, rgba(12,7,2,.85) 100%)';
+ appendToBody(speedVigEl);
+ let speedVigShown = 0;
++// Drive70 lane09 peripheral speed streaks (views.ts speedCue.streak):
++// radial smear masked to the outer ring, same z5/pointer-events law
++// as the vignette, below prompt/dialogue. Static gradient — the
++// roadside/dashes supply the motion, this supplies edge flow read.
++const speedStreakEl = document.createElement('div');
++speedStreakEl.id = 'speed-streaks'; speedStreakEl.setAttribute('aria-hidden', 'true');
++speedStreakEl.style.cssText = 'position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;' +
++  'background:repeating-conic-gradient(from -90deg at 50% 50%,transparent 0deg 5deg,rgba(255,240,214,.55) 5.4deg 6deg,transparent 6.4deg 11deg);' +
++  '-webkit-mask-image:radial-gradient(ellipse at center,transparent 54%,black 88%);' +
++  'mask-image:radial-gradient(ellipse at center,transparent 54%,black 88%)';
++appendToBody(speedStreakEl);
++let speedStreakShown = 0;
+ appendToBody(dlgEl, promptEl);
+ dlgEl.setAttribute('aria-live', 'polite'); // Drive25 W27
+ promptEl.setAttribute('aria-live', 'polite'); // w21: opening objective is prompt-only
+@@ -8047,6 +8059,7 @@ function frameBody(now: number) {
+   // close view still converged toward chase framing at speed.
+   chase.pullbackScale = camView === 1 && !onFoot ? .55 : 1;
+   chase.accelIn = onFoot || riding ? 0 : readout.accel; // Drive68 lane08 accel surge FOV/dist
++  chase.topKmh = onFoot || riding || v.id === 'cycle' ? 0 : SPECS[v.id].maxKmh; // Drive70 lane09 effort shake
+   chase.pullMinDist = rideCam ? rideCam.pullMin : onFoot ? 1.6 : { cycle: 2.2, scooter: 2.4, auto: 3, pickup: 3.4, tractor: 3.4, truck: 4.6, sedan: 3.4, lorry: 3.6, bike: 2.4 }[v.id];
+   chase.pitch = rideCam ? rideCam.pitch : onFoot ? .24 : CHASE_PITCH[v.id]; // Drive51 w17 pickup .12 + Drive52 w02 truck .18 (head through rear glass)
+   chase.baseFov = chaseFov(); // Drive34: 58 landscape / 74 portrait rest FOV; chase adds speed widening
+@@ -8086,7 +8099,10 @@ function frameBody(now: number) {
+       chase.reducedMotion);
+     if (Math.abs(cue.vignette - speedVigShown) > .01) {
+       speedVigShown = cue.vignette;
+-      speedVigEl.style.opacity = cue.vignette.toFixed(3); } }
++      speedVigEl.style.opacity = cue.vignette.toFixed(3); }
++    if (Math.abs(cue.streak - speedStreakShown) > .01) { // Drive70 lane09
++      speedStreakShown = cue.streak;
++      speedStreakEl.style.opacity = cue.streak.toFixed(3); } }
+   if (!onFoot && camView >= 2 && !dlg) { // Drive60 w09 hood/driver/top rigid views
+     const fx = Math.sin(ih), fz = Math.cos(ih), lx = fz, lz = -fx;
+     if (camView === 4) { const tf = topViewFrame(readout.kmh); // Drive67 lane08 top frame opens with speed
+@@ -8097,14 +8113,18 @@ function frameBody(now: number) {
+       // Drive68 lane08: rigid-mount vibe (views.rigidShake) at a
+       // speed-riding freq, phase-accumulated; aim slides out
+       // with speed (rigidLookAhead) instead of frozen 12m.
+-      const rs = rigidShake(iSpeed * 3.6, chase.reducedMotion);
++      const rs = rigidShake(iSpeed * 3.6, chase.reducedMotion, chase.topKmh); // Drive70 lane09 effort term
+       if (rs.amp > 0) rigidPhase = (rigidPhase
+         + Math.max(0, dt) * 2 * Math.PI * rs.hz) % (2 * Math.PI);
+       const vib = Math.sin(rigidPhase) * rs.amp;
++      // Drive70 lane09: rigid vibe was vertical+roll only (a pogo
++      // stick); add the lateral component chase shake already had
++      // (.45 ratio, incommensurate phase) along the gaadi's left.
++      const vibLat = Math.sin(rigidPhase * .83 + 1.7) * rs.amp * .45;
+       const look = rigidLookAhead(iSpeed * 3.6);
+       const re = rigidEyeY(a, mesh.position.y, mesh.rotation.x, mesh.rotation.z); // Drive68 lane12 body-riding eye
+-      cam.position.set(ix + fx * ez + lx * ex, re.eyeY + vib,
+-        iz + fz * ez + lz * ex);
++      cam.position.set(ix + fx * ez + lx * (ex + vibLat), re.eyeY + vib,
++        iz + fz * ez + lz * (ex + vibLat)); // Drive70 lane09 lateral vibe
+       cam.lookAt(ix + fx * (ez + look) + lx * ex, re.lookY,
+         iz + fz * (ez + look) + lz * ex);
+       if (rs.amp > 0) cam.rotateZ(vib * 1.2); } }
+diff --git a/rebuild/src/ui/audio.ts b/rebuild/src/ui/audio.ts
+index 76c4063..c585ace 100644
+--- a/rebuild/src/ui/audio.ts
++++ b/rebuild/src/ui/audio.ts
+@@ -106,6 +106,22 @@ export function windLevelAt(speedKmh: number, cycle = false): number {
+  *  @160+, cycle x1.3 capped 28%), two incommensurate gust rates
+  *  (1.7/4.3Hz) so it never pulses metronomically. Multiplier on
+  *  windLevelAt; mean ~1, bounded [1-depth, 1+depth]. */
++/** Drive70 lane09 open-air wind factor: only the cycle got the
++ * x1.3 open-air multiplier, so a bike/scooter rider sitting IN
++ * the airflow heard exactly the enclosed sedan's wind at the
++ * same kmh, and the open-station tractor / open-side auto too.
++ * Enclosed pickup/sedan/truck/lorry stay 1 (bit-identical);
++ * cycle keeps its 1.3. Buffet depth follows the same openness. */
++export function windOpenFactor(kind: VehicleId | null): number {
++  switch (kind) {
++    case 'cycle': return 1.3;
++    case 'bike': return 1.35;
++    case 'scooter': return 1.25;
++    case 'tractor': return 1.15;
++    case 'auto': return 1.1;
++    default: return 1;
++  }
++}
+ export function windBuffet(speedKmh: number, tS: number,
+     cycle = false): number {
+   const s = Math.max(0, isFinite(speedKmh) ? speedKmh : 0);
+@@ -1058,8 +1074,9 @@ export class GameAudio {
+     this.rumbleFilter?.frequency.setTargetAtTime(90 + this.rumbleRough * 260 + speed * 2.2, t, 0.06);
+ 
+     // --- Wind / tyre: every vehicle, grows with speed squared-ish ---
+-    const windLevel = windLevelAt(speed, vehicleKind === 'cycle')
+-      * windBuffet(speed, t, vehicleKind === 'cycle'); // Drive63 tail + Drive68 lane08 buffeting /* Million W17 absolute kmh, not top-speed fraction (w10 kept) */
++    const windOpen = windOpenFactor(vehicleKind); // Drive70 lane09
++    const windLevel = windLevelAt(speed) * windOpen
++      * windBuffet(speed, t, windOpen > 1.05); // Drive63 tail + Drive68 buffeting + Drive70 open-air /* Million W17 absolute kmh, not top-speed fraction (w10 kept) */
+     this.windGain?.gain.setTargetAtTime(windLevel, t, tc);
+     this.windFilter?.frequency.setTargetAtTime(350 + speed * 14, t, tc);
+ 

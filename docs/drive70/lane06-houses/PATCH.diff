@@ -1,0 +1,182 @@
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/main.ts work/rebuild/src/main.ts
+--- a/rebuild/src/main.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/main.ts	2026-12-23 13:19:13.263523263 +0000
+@@ -36,7 +36,7 @@
+   pickDoor, doorPrompt, type DoorState, type DoorCandidate } from './world/heroActions'; // Drive60 w08 jump/crouch/doors
+ import { clampInteriorCamera, stepInteriorLens, interiorExitTarget, DAKGHAR_ROOM, HAVELI_ROOM, DAKGHAR_DOOR, HAVELI_DOOR, landmarkDoorState, landmarkStepThrough, type InteriorRoom } from './world/dakghar'; // Drive31 w02 + Drive33 glide + Drive36 w09 haveli room + Drive37 X02 exit routing
+ import { HOUSES, houseDoorState, houseStepThrough, houseDoorLeaf, houseFrontHint, clampHouseCamera, stepHouseLens, houseExitTarget } from './world/houseInterior'; // Drive59 w01 enterable houses
+-import { FAR_HUTS, hutDoorState, hutStepThrough, hutDoorLeaf, clampHutCamera, stepHutLens, hutExitTarget, type FarHut } from './world/farHuts'; // Drive67 lane01 enterable far huts
++import { FAR_HUTS, hutDoorState, hutStepThrough, hutDoorLeaf, hutWrongSideHint, clampHutCamera, stepHutLens, hutExitTarget, type FarHut } from './world/farHuts'; // Drive67 lane01 enterable far huts
+ import { spawnGroundBlock, searchSpawnPose, spawnRelocatedMsg,
+   spawnRejectMsg, type SpawnBlock } from './world/spawnGuard'; // Drive63 lane03 P1-7 spawn placement guard
+ import type { BuildingPlacement } from './world/buildings';
+@@ -7622,6 +7622,14 @@
+   const frontHintLine = frontHint
+     ? frontHint.label + ' ka darwaza peeche hai — ghar ke peeche veranda se andar jao'
+     : '';
++  // Drive70 lane06: same wayfinding for a far hut approached from
++  // behind (door round the front, no prompt at all before).
++  const hutHint = !houseLine && !frontHint && onFoot && !dlg && !entry
++    && !riding && !sit.seat && !heightBlocked() && !opening.active
++    ? hutWrongSideHint(v.x, v.z) : null;
++  const hutHintLine = hutHint
++    ? hutHint.label + ' ka darwaza dusri taraf hai — ghoom ke saamne se andar jao'
++    : '';
+   // Drive28 B55: during the opening exactly ONE prompt may show —
+   // the director's. Parcel-press legality mirrors tryParcel gates.
+   const mpP = missionPoint();
+@@ -7778,7 +7786,7 @@
+     : [canalLine ?? lightCanalLine ?? '', brakeLine ?? '', teachLine ?? '',
+        ...orderedActions.map(a => actionLines[a]),
+        (houseSt && !houseSt.atDoor) || (lmSt && !lmSt.atDoor) || (hutSt && !hutSt.atDoor) ? houseLine : '', // Drive68 lane01 hut inside hint
+-       frontHintLine, // Drive68 lane01 decorative-front wayfinding
++       frontHintLine, hutHintLine, // Drive68/70 wrong-side wayfinding
+        vehAction === null ? vehPrompt : '', recoveryPrompt(),
+        parcelTooFast && !dlg ? 'Dheere! Parcel ke liye ruko' : ''].filter(Boolean).join('\n');
+   promptEl.style.display = nextPrompt && !dlg ? 'block' : 'none';
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/world/farHuts.test.ts work/rebuild/src/world/farHuts.test.ts
+--- a/rebuild/src/world/farHuts.test.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/farHuts.test.ts	2026-12-23 13:19:31.556685586 +0000
+@@ -6,7 +6,7 @@
+ import { BUILDING_REGISTRY } from './buildings.ts';
+ import { FAR_HUTS, HUT_DOOR, HUT_INNER, HUT_BOXES, HUT_COLLIDERS,
+   hutToWorld, hutToLocal, hutDoorWorld, hutDoorState,
+-  hutStepThrough, hutDoorLeaf, clampHutCamera } from './farHuts.ts';
++  hutStepThrough, hutDoorLeaf, hutWrongSideHint, clampHutCamera } from './farHuts.ts';
+ import { leafGeom, DOOR } from './heroActions.ts';
+ import { validateCollider, circleContact, visualBounds,
+   type Shape } from './colliders.ts';
+@@ -186,6 +186,27 @@
+ ok(entered === 6 && exited === 6,
+   `far huts enter+exit ${entered}/6 in, ${exited}/6 out`);
+ ok(hutDoorState(0, 0) === null, 'hut state null far away');
++// Drive70 lane06: wrong-side wayfinding — approached from behind
++// (field huts, any direction is a normal approach) the hero got
++// no prompt and could not see the door.
++for (const hut of FAR_HUTS) {
++  const back = hutToWorld(hut, 0, -2.6);
++  ok(hutWrongSideHint(back.x, back.z)?.hut.id === hut.id,
++    `${hut.id} wrong-side hint behind the hut`);
++  const backSide = hutToWorld(hut, 2.4, -1.8);
++  ok(hutWrongSideHint(backSide.x, backSide.z)?.hut.id === hut.id,
++    `${hut.id} wrong-side hint behind-side`);
++  const front = hutToWorld(hut, HUT_DOOR.lx, 2.6);
++  ok(hutWrongSideHint(front.x, front.z) === null,
++    `${hut.id} no wrong-side hint on the door side`);
++  const inside = hutToWorld(hut, 0, 0);
++  ok(hutWrongSideHint(inside.x, inside.z) === null,
++    `${hut.id} no wrong-side hint inside`);
++  const farBack = hutToWorld(hut, 0, -6);
++  ok(hutWrongSideHint(farBack.x, farBack.z) === null,
++    `${hut.id} no wrong-side hint far behind`);
++}
++ok(hutWrongSideHint(0, 0) === null, 'hut wrong-side hint null far away');
+ console.log(`farHuts: ${pass} PASS / ${fail} FAIL ` +
+   `(far huts ${entered}/6 enter, ${exited}/6 exit; + 8/8 registry ` +
+   `buildings = 14/14 dwellings enterable)`);
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/world/farHuts.ts work/rebuild/src/world/farHuts.ts
+--- a/rebuild/src/world/farHuts.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/farHuts.ts	2026-12-23 13:18:58.759523375 +0000
+@@ -125,6 +125,23 @@
+   }
+   return best;
+ }
++/** Drive70 lane06: wrong-side wayfinding, mirror of
++ *  houseFrontHint. A field hut is approached from any direction;
++ *  from behind (local lz<0, within 4.2m of centre) there was no
++ *  prompt at all and the door is invisible round the back, so the
++ *  hut read as another sealed box. Null at the door, inside, on
++ *  the door side (door visible, atDoor prompt takes over), or far
++ *  away. main.ts shows an info line pointing round the front. */
++export function hutWrongSideHint(x: number, z: number):
++    { hut: FarHut; label: string } | null {
++  for (const hut of FAR_HUTS) {
++    const { lx, lz } = hutToLocal(hut, x, z);
++    if (lz < 0 && Math.hypot(lx, lz) < 4.2 &&
++        !insideHutLocal(hut, lx, lz))
++      return { hut, label: hut.label };
++  }
++  return null;
++}
+ /** E step-through target: outside -> just inside (lz=.55 local,
+  *  clear of the open leaf tip and the charpai), inside -> past the
+  *  door step (lz=2.55). Heading faces through the door. Null when
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/world/houseEnter.test.ts work/rebuild/src/world/houseEnter.test.ts
+--- a/rebuild/src/world/houseEnter.test.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/houseEnter.test.ts	2026-12-23 13:19:31.551638556 +0000
+@@ -353,9 +353,23 @@
+   const inside = houseToWorld(b, 0, 0.5);
+   ok(houseFrontHint(inside.x, inside.z) === null,
+     `${b.id} no front hint inside`);
+-  const frontEast = houseToWorld(b, 4, 5.2);
+-  ok(houseFrontHint(frontEast.x, frontEast.z) === null,
+-    `${b.id} no front hint off the porch column`);
++  // Drive70 lane06: hint covers the WHOLE frontage out to
++  // doorstep distance (was porch column lz<6.4 only: 6/25 of the
++  // frontage, 0/25 at the taught doorstep lx=-2.93/lz=8.48).
++  for (const [lx, lz, what] of [[0, 5.2, 'front centre'],
++      [3.4, 5.2, 'ladder side'], [-2.93, 8.48, 'mission doorstep'],
++      [-6, 4.2, 'front west end'], [5.8, 8.8, 'front east far']] as const) {
++    const fp = houseToWorld(b, lx, lz);
++    ok(houseFrontHint(fp.x, fp.z)?.house.id === b.id,
++      `${b.id} front hint at ${what} (lx=${lx} lz=${lz})`);
++  }
++  for (const [lx, lz, what] of [[0, 9.6, 'beyond doorstep range'],
++      [7.5, 5.2, 'off the frontage east'], [-7.5, 5.2, 'off west'],
++      [0, -5, 'behind the house']] as const) {
++    const fp = houseToWorld(b, lx, lz);
++    ok(houseFrontHint(fp.x, fp.z) === null,
++      `${b.id} no front hint ${what}`);
++  }
+ }
+ ok(houseFrontHint(0, 0) === null, 'front hint null far away');
+ {
+@@ -377,6 +391,9 @@
+   ok(mainSrc.includes('houseFrontHint(v.x, v.z)') &&
+     mainSrc.includes('frontHintLine'),
+     'main wires front-porch hint into prompt stack');
++  ok(mainSrc.includes('hutWrongSideHint(v.x, v.z)') &&
++    mainSrc.includes('hutHintLine'),
++    'main wires hut wrong-side hint into prompt stack');
+ }
+ console.log(`houseEnter: ${pass} PASS / ${fail} FAIL ` +
+   `(houses ${entered}/6 enter, ${exited}/6 exit; dakghar+haveli gated above = 8/8)`);
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/world/houseInterior.ts work/rebuild/src/world/houseInterior.ts
+--- a/rebuild/src/world/houseInterior.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/houseInterior.ts	2026-12-23 13:18:49.672523445 +0000
+@@ -94,20 +94,26 @@
+   }
+   return best;
+ }
+-/** Drive68 lane01: the GLB houses' only real door is round the
+- *  back (veranda, -z local); the +z porch every mission doorstep
+- *  faces (local lz ~+8.5) is decorative and its front wall solid,
+- *  so a player at the obvious front found no prompt and no way in
+- *  ("can't enter houses"). Wayfinding state for that exact spot:
+- *  hero in the porch column (porch mass x[-3.06,-1.29], hero centre
+- *  stops at lz~5.09) in front of the solid front wall. main.ts
++/** Drive68 lane01 + Drive70 lane06: the GLB houses' only real door
++ *  is round the back (veranda, -z local); the +z porch every
++ *  mission doorstep faces (Amro's taught doorstep is local
++ *  lx=-2.93, lz=+8.48 at house-a-se) is decorative and its front
++ *  wall solid, so a player at the obvious front found no prompt
++ *  and no way in ("can't enter houses"). Drive68 hinted only the
++ *  porch column within lz<6.4 — measured Drive70 sweep: 6/25 of
++ *  the frontage at wall distance, 0/25 at doorstep distance, so
++ *  the normal front approach (centre, ladder side lx=3.4, or the
++ *  doorstep itself) still showed nothing. Hint now covers the
++ *  whole frontage (wall block lx[-6.435,6.084]) out to lz 9.2,
++ *  past the doorstep; sweep-verified no prop/fleet/seat/other
++ *  door sits in that zone for any of the six houses. main.ts
+  *  shows an info line pointing round the back; never at the real
+- *  door, inside, or elsewhere on the frontage. */
++ *  door, inside, or off the frontage. */
+ export function houseFrontHint(x: number, z: number):
+     { house: BuildingPlacement; label: string } | null {
+   for (const house of HOUSES) {
+     const { lx, lz } = houseToLocal(house, x, z);
+-    if (lx > -3.6 && lx < -0.8 && lz > 3.54 && lz < 6.4)
++    if (lx > -6.4 && lx < 6.1 && lz > 3.54 && lz < 9.2)
+       return { house, label: HOUSE_LABELS[house.id] ?? house.id };
+   }
+   return null;

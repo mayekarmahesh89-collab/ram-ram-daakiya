@@ -1,0 +1,296 @@
+diff --git a/rebuild/src/main-glue.test.ts b/rebuild/src/main-glue.test.ts
+index 75a260a..a1e194d 100644
+--- a/rebuild/src/main-glue.test.ts
++++ b/rebuild/src/main-glue.test.ts
+@@ -587,4 +587,17 @@ function bootErrSurface(bodyPresent = true) {
+   ok(mainSrc.includes('🚪 dabao') && mainSrc.includes('Baithe ho — pehle utho'),
+     'door refusal teaches 🚪 coarse / stand-first seated');
+ }
++
++// Drive70 lane15: impact material + pan wiring guards (crash was
++// material-blind, pan dead — no caller passed it).
++{
++  ok(mainSrc.includes("'masonry'); // lane15 wall")
++      && mainSrc.includes("'masonry'); // lane15 gritty"),
++    'lane15 wall crash/scrape use masonry voice');
++  ok((mainSrc.match(/'body'\)/g) ?? []).length >= 5
++      && mainSrc.includes("'wood'); // lane15 fence"),
++    'lane15 person/animal/herd/landing body, fence wood');
++  ok(mainSrc.includes('lane15 body thud + pan'),
++    'lane15 distant body crash pans by heading side');
++}
+ console.log(`main-glue.test: ${n} checks ok`);
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index f3e3112..ec84823 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -4846,11 +4846,11 @@ function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
+         ? Math.max(-.2, Math.min(.2, (rz * push.nx - rx * push.nz) * closing * .02)) : 0;
+       v.applyImpact(nvx - vel.vx, nvz - vel.vz, yawKick);
+       if (fresh && into > .05) {
+-        audio.crash(Math.min(1, closing / 9) * (.35 + .65 * into));
++        audio.crash(Math.min(1, closing / 9) * (.35 + .65 * into), 0, 0, 'masonry'); // lane15 wall, not sheet metal
+         onImpact(Math.min(1, closing / 9) * into, v.x + fx * off, v.z + fz * off); // drive10 trauma+debris
+         if (into > .6 && spd > 1 && msgT <= 0) say('Thok! Ghar ki deewar hai!');
+       } else if (!fresh && spd > 2) {
+-        audio.scrape(Math.min(1, spd / 14) * .7); // panel rub along wall
++        audio.scrape(Math.min(1, spd / 14) * .7, 0, 0, 'masonry'); // lane15 gritty wall rub
+       }
+     }
+     // Drive8 grind-pin drag: throttling against a wall decays speed
+@@ -5133,7 +5133,8 @@ function applyNpcCrush(n: Npc, imp: CrushImpact, nx: number, nz: number) {
+ function crushThud(imp: CrushImpact, x: number, z: number) {
+   const d = Math.hypot(x - v.x, z - v.z);
+   if (imp.tier === 'nudge') { if (d < 12) audio.shove(); }
+-  else audio.crash(imp.thud, d);
++  else audio.crash(imp.thud, d, // lane15 body thud + pan (pan was dead: no caller passed it)
++    ((x - v.x) * Math.cos(v.heading) - (z - v.z) * Math.sin(v.heading)) / (d || 1) * .8, 'body');
+ }
+ // Drive13: villagers resolve vs parked/traffic gaadis (was ghosting
+ // through both; stepPeople only covers the player vehicle).
+@@ -5203,7 +5204,7 @@ function stepPeople(dt: number) {
+   const ah = animals.hitTest(v.x, v.z, vel.vx, vel.vz, MASS[v.id],
+     { heading: v.heading, ...FOOTPRINT[v.id] }); // Drive63 lane04 footprint touch
+   if (ah) { v.applyImpact(ah.vehicleDvx, ah.vehicleDvz, 0);
+-    if (ah.tier !== 'nudge') audio.crash(ah.thud, 0);
++    if (ah.tier !== 'nudge') audio.crash(ah.thud, 0, 0, 'body'); // lane15 animal, no metal ring
+     if (msgT <= 0 || ah.tier === 'severe') say(ah.line);
+     animalWitness(ah.witness, v.x, v.z); // w16
+     if (ah.shor || ah.izzat) applyRep({ source: 'violence', shor: ah.shor, izzat: ah.izzat,
+@@ -5233,7 +5234,7 @@ function stepPeople(dt: number) {
+           const closing = vel.vx * nx + vel.vz * nz;
+           if (closing > 0) v.applyImpact(-closing * nx, -closing * nz, 0);
+           if (cd <= 0 && spd > .8) { (n as any).hitCd = 1.2;
+-            audio.crash(.35, Math.hypot(n.x - v.x, n.z - v.z));
++            audio.crash(.35, Math.hypot(n.x - v.x, n.z - v.z), ((n.x - v.x) * Math.cos(v.heading) - (n.z - v.z) * Math.sin(v.heading)) / (Math.hypot(n.x - v.x, n.z - v.z) || 1) * .8, 'body'); // lane15
+             shor = Math.min(100, shor + 12); izzat = Math.max(0, izzat - 4);
+             say('Dadi Phoolwati: Arey! Charpai ke paas gaadi?!'); }
+           break;
+@@ -6480,7 +6481,7 @@ function frameBody(now: number) {
+       ridePose = { speed: rp.speed, phase: rp.phase, y: rp.y, vy: rp.vy,
+         airFrac: rp.airFrac, pitch: rp.pitch, landFrac: rp.landFrac };
+       if (rp.herdHit) { // Drive66 lane02 herd collision event
+-        if (rp.herdHit.tier !== 'nudge') audio.crash(rp.herdHit.thud, 0);
++        if (rp.herdHit.tier !== 'nudge') audio.crash(rp.herdHit.thud, 0, 0, 'body'); // lane15 herd
+         say(rp.herdHit.line);
+         if (rp.herdHit.shor || rp.herdHit.izzat) applyRep({
+           source: 'violence', shor: rp.herdHit.shor,
+@@ -6504,7 +6505,7 @@ function frameBody(now: number) {
+           ? 'Kechar/paani mein ghoda nahi koodta — pakki jagah lao!'
+           : 'Pehle dulki pakdo — khade ghode se kood nahi hoti!'); }
+       if (rp.fenceClip && simT - rideMsgAt > 2.5) { rideMsgAt = simT;
+-        audio.crash(.35, 0);
++        audio.crash(.35, 0, 0, 'wood'); // lane15 fence knock
+         say('Baad takra gayi! Canter pe pehle koodo, ya neechi baad dhundo'); }
+       readout = { ...readout, kmh: Math.abs(rp.speed) * 3.6,
+         yawDeg: 0, latG: 0, lean: 0, wheelDeg: 0, accel: 0 }; }
+@@ -7232,7 +7233,8 @@ function frameBody(now: number) {
+       n.vx = crush.vx; n.vz = crush.vz;
+       if (ev === 'landed' && Math.hypot(n.x - v.x, n.z - v.z) < 30)
+         audio.crash(crush.tier === 'severe' ? .5 : .32,
+-          Math.hypot(n.x - v.x, n.z - v.z));
++          Math.hypot(n.x - v.x, n.z - v.z),
++          ((n.x - v.x) * Math.cos(v.heading) - (n.z - v.z) * Math.sin(v.heading)) / (Math.hypot(n.x - v.x, n.z - v.z) || 1) * .8, 'body'); // lane15 landing body + pan
+       if (crush.phase === 'done') {
+         (n as any).crush = undefined;
+         if (n.state === 'down') { n.state = 'scold'; n.t = 2.5; n.vx = 0; n.vz = 0; }
+diff --git a/rebuild/src/ui/audio.test.ts b/rebuild/src/ui/audio.test.ts
+index 205f3ac..53d7d00 100644
+--- a/rebuild/src/ui/audio.test.ts
++++ b/rebuild/src/ui/audio.test.ts
+@@ -9,6 +9,7 @@ import {
+   ambienceExposure, brakeLockTerm, brakeRenderGain, brakeVoiceParams,
+   engineLoad, engineRenderMix,
+   handbrakeTerm, HORN_BACK_PEAK_CAP, hornBackVol, HORN_HOLD_CAP_S,
++  impactPlan, scrapeFilterHz,
+   hornTonePlan, landingPlan,
+   launchChirp, LOCK_SLIP, parcelThudPlan, reverseWhine,
+   shiftClunkPlan, skidAudibleLevel, skidToneRenderMix,
+@@ -525,5 +526,32 @@ ok('gate: over-range/NaN safe',
+     && near(ambienceExposure('tractor', 0, 0), .75));
+ }
+ 
++// --- Drive70 lane15 impact material state->sound mapping ---
++{
++  const m = impactPlan('metal', 0.8), b = impactPlan('body', 0.8),
++    w = impactPlan('masonry', 0.8), wd = impactPlan('wood', 0.8);
++  ok('lane15 metal = legacy crash numbers exact',
++    near(m.thudHz, 150) && near(m.thudGain, 0.69)
++    && near(m.crunchHz, 2180) && near(m.crunchGain, 0.52)
++    && near(m.ringGain, 0.028) && near(m.duck, 0.83));
++  ok('lane15 body/masonry/wood never ring like sheet metal',
++    b.ringGain === 0 && w.ringGain === 0 && wd.ringGain === 0
++    && impactPlan('body', 1).ringGain === 0);
++  ok('lane15 material identity: body softest/dullest, wood hollow knock, masonry deep',
++    b.crunchGain < wd.crunchGain && wd.crunchGain < w.crunchGain
++    && b.crunchHz < w.crunchHz && wd.thudHz > m.thudHz
++    && w.thudEndHz < m.thudEndHz && b.thudHz < m.thudHz);
++  ok('lane15 impact monotonic in strength, NaN/over-range safe',
++    impactPlan('body', 0.2).thudGain < b.thudGain
++    && near(impactPlan('metal', NaN).thudGain, 0.25)
++    && near(impactPlan('metal', 5).thudGain, 0.8)
++    && impactPlan('metal', 0.3).ringGain === 0);
++  ok('lane15 scrape timbre: masonry grit below metal band, legacy metal exact',
++    scrapeFilterHz('masonry', 1) < scrapeFilterHz('metal', 1)
++    && scrapeFilterHz('metal', 0) === 1500
++    && scrapeFilterHz('metal', 1) === 2900
++    && scrapeFilterHz('wood', NaN) === 1000);
++}
++
+ console.log(fails ? `${fails} FAIL` : 'ALL PASS');
+ process.exit(fails ? 1 : 0);
+diff --git a/rebuild/src/ui/audio.ts b/rebuild/src/ui/audio.ts
+index 76c4063..3de6301 100644
+--- a/rebuild/src/ui/audio.ts
++++ b/rebuild/src/ui/audio.ts
+@@ -589,6 +589,58 @@ export function splashEntryPlan(prevWet: number, wet: number,
+   return { gain: 0.08 + 0.13 * t, hz: 1100 + 900 * t };
+ }
+ 
++/** Drive70 lane15 impact material plan. crash() was material-blind:
++ *  a villager/animal hit, a brick wall, a wooden fence and a
++ *  vehicle-vehicle hit all rendered the same panel crunch +
++ *  metallic ring partials (s>.35) — hitting a person rang like
++ *  sheet metal. Pure plan: 'metal' reproduces the legacy numbers
++ *  exactly (vehicle callers unchanged); body = soft low thud, no
++ *  ring, duller/shorter crunch; masonry = deep thud + gritty
++ *  low crunch, no ring; wood = hollow knock (higher thud, short
++ *  crunch, no ring). strength is post-distance 0..1. */
++export type ImpactMaterial = 'metal' | 'masonry' | 'body' | 'wood';
++export interface ImpactPlan {
++  thudHz: number; thudEndHz: number; thudGain: number;
++  crunchHz: number; crunchEndHz: number; crunchGain: number;
++  crunchDecayS: number; ringGain: number; duck: number;
++}
++export function impactPlan(material: ImpactMaterial,
++    strength: number): ImpactPlan {
++  const s = clamp01(isFinite(strength) ? strength : 0);
++  switch (material) {
++    case 'body': return {
++      thudHz: 82 + s * 30, thudEndHz: 34, thudGain: 0.22 + s * 0.42,
++      crunchHz: 420 + s * 500, crunchEndHz: 160,
++      crunchGain: 0.05 + s * 0.20, crunchDecayS: 0.12 + s * 0.08,
++      ringGain: 0, duck: 0.25 + s * 0.45 };
++    case 'masonry': return {
++      thudHz: 96 + s * 36, thudEndHz: 32, thudGain: 0.28 + s * 0.58,
++      crunchHz: 620 + s * 800, crunchEndHz: 180,
++      crunchGain: 0.14 + s * 0.46, crunchDecayS: 0.22 + s * 0.18,
++      ringGain: 0, duck: 0.35 + s * 0.6 };
++    case 'wood': return {
++      thudHz: 170 + s * 70, thudEndHz: 72, thudGain: 0.18 + s * 0.34,
++      crunchHz: 1100 + s * 900, crunchEndHz: 320,
++      crunchGain: 0.08 + s * 0.30, crunchDecayS: 0.10 + s * 0.08,
++      ringGain: 0, duck: 0.28 + s * 0.5 };
++    default: return { // metal = legacy crash() numbers, exact
++      thudHz: 110 + s * 50, thudEndHz: 38, thudGain: 0.25 + s * 0.55,
++      crunchHz: 900 + s * 1600, crunchEndHz: 240,
++      crunchGain: 0.12 + s * 0.5, crunchDecayS: 0.2 + s * 0.18,
++      ringGain: s > 0.35 ? 0.035 * s : 0, duck: 0.35 + s * 0.6 };
++  }
++}
++/** Drive70 lane15 scrape timbre: wall rub (masonry) is gritty and
++ *  low, panel-on-panel (metal) harsh and high. scrape() stored
++ *  only level, so both rendered the same 1500-2900 Hz band. */
++export function scrapeFilterHz(material: ImpactMaterial,
++    level: number): number {
++  const l = clamp01(isFinite(level) ? level : 0);
++  return material === 'masonry' ? 800 + l * 700
++    : material === 'wood' ? 1000 + l * 800
++    : 1500 + l * 1400; // metal/body legacy
++}
++
+ export class GameAudio {
+   private ctx: AudioContext | null = null;
+   // Drive28 B58 bus split: `master` is now the SFX bus (every existing
+@@ -657,6 +709,7 @@ export class GameAudio {
+   private scrapeFilter: BiquadFilterNode | null = null;
+   private scrapePan: StereoPannerNode | null = null; // Drive25 W10-B
+   private scrapeLevel = 0;
++  private scrapeMaterial: ImpactMaterial = 'metal'; // lane15
+   private rumbleGain: GainNode | null = null;
+   private rumbleFilter: BiquadFilterNode | null = null;
+   private rumbleLevel = 0; private rumbleRough = 0;
+@@ -1050,7 +1103,7 @@ export class GameAudio {
+     // decays here so it stops when contact ends.
+     this.scrapeLevel *= Math.exp(-step * 7);
+     this.scrapeGain?.gain.setTargetAtTime(this.scrapeLevel * 0.14, t, 0.03);
+-    this.scrapeFilter?.frequency.setTargetAtTime(1500 + this.scrapeLevel * 1400, t, 0.03);
++    this.scrapeFilter?.frequency.setTargetAtTime(scrapeFilterHz(this.scrapeMaterial, this.scrapeLevel), t, 0.03); // lane15
+ 
+     // Drive10 surface rumble: lowpassed noise, level/roughness set per
+     // frame by setRumble() from the surface model (field > dirt > grass).
+@@ -1473,9 +1526,11 @@ export class GameAudio {
+    *  own rub (dist 0) always wins over a distant NPC scrape. The
+    *  pan node sits on the ducked bus (continuous voice, W17), NOT
+    *  master. */
+-  scrape(level: number, dist = 0, pan = 0): void {
++  scrape(level: number, dist = 0, pan = 0,
++      material: ImpactMaterial = 'metal'): void {
+     const d = isFinite(dist) ? Math.max(0, dist) : Infinity;
+     const l = clamp01(isFinite(level) ? level : 0) / (1 + (d / 18) * (d / 18));
++    if (l >= this.scrapeLevel) this.scrapeMaterial = material; // lane15 loudest owns timbre
+     if (l >= this.scrapeLevel && this.scrapePan)
+       this.scrapePan.pan.value = Math.max(-.8, Math.min(.8, isFinite(pan) ? pan : 0));
+     this.scrapeLevel = Math.max(this.scrapeLevel, l);
+@@ -1495,7 +1550,8 @@ export class GameAudio {
+    *  NPC crash (post-gain ~.2) no longer silently swallows the
+    *  player's own hit 50 ms later; equal/weaker repeats stay
+    *  rate-limited. Defaults: existing callers unchanged. */
+-  crash(strength: number, dist = 0, pan = 0): void {
++  crash(strength: number, dist = 0, pan = 0,
++      material: ImpactMaterial = 'metal'): void { // lane15
+     if (!this.ctx || !this.master || this.muted) return;
+     const d = isFinite(dist) ? Math.max(0, dist) : Infinity;
+     const s = clamp01(isFinite(strength) ? strength : 0) / (1 + (d / 18) * (d / 18));
+@@ -1503,7 +1559,8 @@ export class GameAudio {
+     const t = this.ctx.currentTime;
+     if (t - this.lastCrashAt < 0.09 && s <= this.lastCrashS + .25) return;
+     this.lastCrashAt = t; this.lastCrashS = s;
+-    this.duck(0.35 + s * 0.6); // drive10: mix ducks under the hit
++    const plan = impactPlan(material, s); // lane15 material voice
++    this.duck(plan.duck); // drive10: mix ducks under the hit
+     const out = this.ctx.createStereoPanner();
+     out.pan.value = Math.max(-.8, Math.min(.8, isFinite(pan) ? pan : 0));
+     out.connect(this.master);
+@@ -1511,9 +1568,9 @@ export class GameAudio {
+     const osc = this.ctx.createOscillator();
+     const oGain = this.ctx.createGain();
+     osc.type = 'sine';
+-    osc.frequency.setValueAtTime(110 + s * 50, t);
+-    osc.frequency.exponentialRampToValueAtTime(38, t + 0.22);
+-    oGain.gain.setValueAtTime(0.25 + s * 0.55, t);
++    osc.frequency.setValueAtTime(plan.thudHz, t);
++    osc.frequency.exponentialRampToValueAtTime(plan.thudEndHz, t + 0.22);
++    oGain.gain.setValueAtTime(plan.thudGain, t);
+     oGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+     osc.connect(oGain).connect(out);
+     osc.start(t); osc.stop(t + 0.3);
+@@ -1523,22 +1580,22 @@ export class GameAudio {
+       src.buffer = this.noiseBuf;
+       const bp = this.ctx.createBiquadFilter();
+       bp.type = 'bandpass'; bp.Q.value = 0.8;
+-      bp.frequency.setValueAtTime(900 + s * 1600, t);
+-      bp.frequency.exponentialRampToValueAtTime(240, t + 0.18 + s * 0.15);
++      bp.frequency.setValueAtTime(plan.crunchHz, t);
++      bp.frequency.exponentialRampToValueAtTime(plan.crunchEndHz, t + 0.18 + s * 0.15);
+       const nGain = this.ctx.createGain();
+-      nGain.gain.setValueAtTime(0.12 + s * 0.5, t);
+-      nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.2 + s * 0.18);
++      nGain.gain.setValueAtTime(plan.crunchGain, t);
++      nGain.gain.exponentialRampToValueAtTime(0.0001, t + plan.crunchDecayS);
+       src.connect(bp).connect(nGain).connect(out);
+       src.start(t, Math.random() * 1.5);
+       src.stop(t + 0.45);
+     }
+     // Metallic ring only when it's a real hit, not a parking tap.
+-    if (s > 0.35) for (const hz of [1240, 1870, 2630]) {
++    if (plan.ringGain > 0) for (const hz of [1240, 1870, 2630]) { // lane15 metal only
+       const m = this.ctx.createOscillator();
+       const mGain = this.ctx.createGain();
+       m.type = 'square';
+       m.frequency.value = hz * (0.94 + Math.random() * 0.12);
+-      mGain.gain.setValueAtTime(0.035 * s, t);
++      mGain.gain.setValueAtTime(plan.ringGain, t);
+       mGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+       m.connect(mGain).connect(out);
+       m.start(t); m.stop(t + 0.2);

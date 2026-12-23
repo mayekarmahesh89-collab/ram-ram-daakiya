@@ -1,0 +1,1307 @@
+{
+ "label": "drive71",
+ "startedAt": "2026-12-23T13:54:01.057Z",
+ "source": "/home/hatch/workspace/goals/ram-ram-daakiya-feel-pass/hidden_files/integrate-all/ram-ram-gate0-drive69.html",
+ "sourceFile": "ram-ram-gate0-drive69.html",
+ "sourceSha256": "4e3602851d78026aadd11ba5e990c97e33fc54dd638dcf212b863507b8aed26f",
+ "hookMode": "native-proof",
+ "staticOnly": false,
+ "viewport": "512x288 pr=0.5 jpeg92->PNG (drive71)",
+ "patches": [
+  "aa-off",
+  "shadow512",
+  "shadow-frozen-pcf"
+ ],
+ "bootTimeoutS": 900,
+ "probeTimeoutMs": 180000,
+ "ranks": "all",
+ "note": "SwiftShader headless: framing/contact/presence only, NOT feel/FPS/shipped shadow quality. Gate0 unpassed. Checks gate staging, not quality. eyeball=pending means a visual pass still owes subject-size/occlusion verdicts. Staging labels: pinned=graze-in-place form shot; injected-velocity=entry speed set once, keys+physics real after; teleport=position staged; static+trace=no velocity evidence, trace numbers only.",
+ "results": [
+  {
+   "rank": 1,
+   "name": "hud-spawn-mounted",
+   "file": "drive71-01-hud-spawn-mounted.png",
+   "note": "default chase cam spawn; HUD frame",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:03:12.061Z",
+   "elapsedS": 551.7,
+   "bytes": 200581,
+   "via": "captureScreenshot-jpeg92-retry->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "loaded",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "heroLoaded",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "loadErrors",
+     "value": "[]",
+     "pass": true
+    },
+    {
+     "name": "vehicle",
+     "value": "pickup",
+     "pass": true
+    },
+    {
+     "name": "onFoot",
+     "value": false,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -32.1,
+    "z": 59.3,
+    "kmh": 0,
+    "heading": 1.33,
+    "onFoot": false,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -38.41,
+     2.53,
+     57.75
+    ],
+    "camProof": null,
+    "groundY": 0.152,
+    "footY": 0.152,
+    "surface": "pucca",
+    "animals": {
+     "draws": 5,
+     "tris": 17394,
+     "animals": 17,
+     "grazing": 8,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 51,
+    "simT": 5,
+    "draws": 190,
+    "tris": 289316,
+    "fpsSwiftShaderOnly": 0,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": 0,
+    "contactErr": 0,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": null,
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 17,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 0,
+       "speed": 0,
+       "yawErrDeg": 0
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 2,
+   "name": "horse-close",
+   "file": "drive71-02-horse-close.png",
+   "note": "pinned graze form, proof lens 4.4m at -20,60",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:04:22.454Z",
+   "elapsedS": 622.1,
+   "bytes": 198658,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "subject",
+     "value": "horse-1 horse",
+     "pass": true
+    },
+    {
+     "name": "state",
+     "value": "graze",
+     "pass": true
+    },
+    {
+     "name": "pinned",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "camDist<=5",
+     "value": 4.4,
+     "pass": true
+    },
+    {
+     "name": "fleeing",
+     "value": 0,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -32.1,
+    "z": 59.3,
+    "kmh": 0,
+    "heading": 1.33,
+    "onFoot": false,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -20,
+     1.7,
+     55.6
+    ],
+    "camProof": null,
+    "groundY": 0.152,
+    "footY": 0.152,
+    "surface": "pucca",
+    "animals": {
+     "draws": 3,
+     "tris": 9616,
+     "animals": 17,
+     "grazing": 6,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 75,
+    "simT": 7.4,
+    "draws": 72,
+    "tris": 145486,
+    "fpsSwiftShaderOnly": 1,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": 0,
+    "contactErr": 0,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": null,
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 17,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 0,
+       "speed": 0,
+       "yawErrDeg": 0
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 3,
+   "name": "buffalo-close",
+   "file": "drive71-03-buffalo-close.png",
+   "note": "pinned graze form, proof lens 4m at -16,60",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:05:08.374Z",
+   "elapsedS": 668,
+   "bytes": 197105,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "subject",
+     "value": "buffalo-0 buffalo",
+     "pass": true
+    },
+    {
+     "name": "state",
+     "value": "graze",
+     "pass": true
+    },
+    {
+     "name": "pinned",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "camDist<=4.6",
+     "value": 4,
+     "pass": true
+    },
+    {
+     "name": "fleeing",
+     "value": 0,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -32.1,
+    "z": 59.3,
+    "kmh": 0,
+    "heading": 1.33,
+    "onFoot": false,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -16,
+     1.5,
+     56
+    ],
+    "camProof": null,
+    "groundY": 0.152,
+    "footY": 0.152,
+    "surface": "pucca",
+    "animals": {
+     "draws": 3,
+     "tris": 9616,
+     "animals": 17,
+     "grazing": 9,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 94,
+    "simT": 9.3,
+    "draws": 73,
+    "tris": 145246,
+    "fpsSwiftShaderOnly": 0,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": 0,
+    "contactErr": 0,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": null,
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 17,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 0,
+       "speed": 0,
+       "yawErrDeg": 0
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 4,
+   "name": "cow-close",
+   "file": "drive71-04-cow-close.png",
+   "note": "pinned graze form, proof lens 3.8m at -12,60",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:05:59.448Z",
+   "elapsedS": 719.1,
+   "bytes": 198729,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "subject",
+     "value": "cow-0 cow",
+     "pass": true
+    },
+    {
+     "name": "state",
+     "value": "graze",
+     "pass": true
+    },
+    {
+     "name": "pinned",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "camDist<=4.3999999999999995",
+     "value": 3.8,
+     "pass": true
+    },
+    {
+     "name": "fleeing",
+     "value": 0,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -32.1,
+    "z": 59.3,
+    "kmh": 0,
+    "heading": 1.33,
+    "onFoot": false,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -12,
+     1.45,
+     56.2
+    ],
+    "camProof": null,
+    "groundY": 0.152,
+    "footY": 0.152,
+    "surface": "pucca",
+    "animals": {
+     "draws": 3,
+     "tris": 9616,
+     "animals": 17,
+     "grazing": 7,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 117,
+    "simT": 11.6,
+    "draws": 74,
+    "tris": 148044,
+    "fpsSwiftShaderOnly": 0,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": 0,
+    "contactErr": 0,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": null,
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 17,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 0,
+       "speed": 0,
+       "yawErrDeg": 0
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 5,
+   "name": "goat-close",
+   "file": "drive71-05-goat-close.png",
+   "note": "pinned graze form, proof lens 2m at -8,60",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:06:49.350Z",
+   "elapsedS": 769,
+   "bytes": 194538,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "subject",
+     "value": "goat-0 goat",
+     "pass": true
+    },
+    {
+     "name": "state",
+     "value": "graze",
+     "pass": true
+    },
+    {
+     "name": "pinned",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "camDist<=2.6",
+     "value": 2,
+     "pass": true
+    },
+    {
+     "name": "fleeing",
+     "value": 0,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -32.1,
+    "z": 59.3,
+    "kmh": 0,
+    "heading": 1.33,
+    "onFoot": false,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -8,
+     0.9,
+     58
+    ],
+    "camProof": null,
+    "groundY": 0.152,
+    "footY": 0.152,
+    "surface": "pucca",
+    "animals": {
+     "draws": 4,
+     "tris": 10554,
+     "animals": 17,
+     "grazing": 6,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 140,
+    "simT": 13.9,
+    "draws": 74,
+    "tris": 148305,
+    "fpsSwiftShaderOnly": 1,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": 0,
+    "contactErr": 0,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": null,
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 17,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 0,
+       "speed": 0,
+       "yawErrDeg": 0
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 6,
+   "name": "dog-close",
+   "file": "drive71-06-dog-close.png",
+   "note": "pinned graze form, proof lens 1.9m at -4,60",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:07:39.946Z",
+   "elapsedS": 819.6,
+   "bytes": 190112,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "subject",
+     "value": "dog-0 dog",
+     "pass": true
+    },
+    {
+     "name": "state",
+     "value": "graze",
+     "pass": true
+    },
+    {
+     "name": "pinned",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "camDist<=2.5",
+     "value": 1.9,
+     "pass": true
+    },
+    {
+     "name": "fleeing",
+     "value": 0,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -32.1,
+    "z": 59.3,
+    "kmh": 0,
+    "heading": 1.33,
+    "onFoot": false,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -4,
+     0.8,
+     58.1
+    ],
+    "camProof": null,
+    "groundY": 0.152,
+    "footY": 0.152,
+    "surface": "pucca",
+    "animals": {
+     "draws": 4,
+     "tris": 10388,
+     "animals": 17,
+     "grazing": 5,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 162,
+    "simT": 16.1,
+    "draws": 75,
+    "tris": 159049,
+    "fpsSwiftShaderOnly": 0,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": 0,
+    "contactErr": 0,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": null,
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 17,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 0,
+       "speed": 0,
+       "yawErrDeg": 0
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 7,
+   "name": "hero-idle-close",
+   "file": "drive71-07-hero-idle-close.png",
+   "note": "proof lens 2.2m side-front, teleport staging",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:09:12.541Z",
+   "elapsedS": 912.2,
+   "bytes": 215450,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "onFoot",
+     "value": true,
+     "pass": true
+    },
+    {
+     "name": "heroClip",
+     "value": "Idle_Loop",
+     "pass": true
+    },
+    {
+     "name": "kmh<1",
+     "value": 0,
+     "pass": true
+    },
+    {
+     "name": "foot-ground m",
+     "value": 0,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -16.2,
+    "z": 52,
+    "kmh": 0,
+    "heading": 0,
+    "onFoot": true,
+    "vehicle": "pickup",
+    "heroClip": "Idle_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -14.6,
+     1.55,
+     53.2
+    ],
+    "camProof": null,
+    "groundY": 0.04,
+    "footY": 0.04,
+    "surface": "kachcha",
+    "animals": {
+     "draws": 3,
+     "tris": 9616,
+     "animals": 17,
+     "grazing": 5,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 195,
+    "simT": 19.4,
+    "draws": 162,
+    "tris": 247905,
+    "fpsSwiftShaderOnly": 0,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": -1,
+    "contactErr": -1,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 0,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": {
+     "gait": "Idle_Loop",
+     "effSpeed": 0,
+     "vf": 0,
+     "vl": 0,
+     "rate": 0,
+     "slidePct": 0,
+     "cadenceSpm": 0,
+     "clampHit": false,
+     "plantW": [
+      1,
+      1
+     ],
+     "pitchDeg": 0,
+     "rollDeg": -0.1,
+     "liftMm": 0,
+     "carryW": 0,
+     "toeLJointMm": 34,
+     "toeRJointMm": 40,
+     "handParcelMm": 3226,
+     "handParcelExcessMm": 3237,
+     "carryErrMm": -1,
+     "gripAdjust": 0,
+     "tiltWarn": false
+    },
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 3,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 17.537,
+       "speed": 0,
+       "yawErrDeg": 76
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  },
+  {
+   "rank": 8,
+   "name": "hero-walk-close",
+   "file": "drive71-08-hero-walk-close.png",
+   "note": "real W, tracking lens 3.2m flank",
+   "optional": false,
+   "eyeball": "pending",
+   "capturedAt": "2026-12-23T14:11:14.568Z",
+   "elapsedS": 1034.2,
+   "bytes": 204920,
+   "via": "captureScreenshot-jpeg92->png-transcode(PIL)",
+   "bootSec": 304.1,
+   "hookMode": "native-proof",
+   "pass": true,
+   "checks": [
+    {
+     "name": "heroClip",
+     "value": "Walk_Loop",
+     "pass": true
+    },
+    {
+     "name": "gait",
+     "value": "Walk_Loop",
+     "pass": true
+    },
+    {
+     "name": "effSpeed",
+     "value": 1.6,
+     "pass": true
+    },
+    {
+     "name": "kmh",
+     "value": 5.8,
+     "pass": true
+    },
+    {
+     "name": "slidePct<=20",
+     "value": 8.4,
+     "pass": true
+    },
+    {
+     "name": "plantW",
+     "value": "[1,0]",
+     "pass": true
+    },
+    {
+     "name": "cadence",
+     "value": 112,
+     "pass": true
+    }
+   ],
+   "state": {
+    "x": -16.2,
+    "z": 55.7,
+    "kmh": 5.8,
+    "heading": 0,
+    "onFoot": true,
+    "vehicle": "pickup",
+    "heroClip": "Walk_Loop",
+    "opening": "off",
+    "dlg": null,
+    "entry": null,
+    "cam": [
+     -13,
+     1.5,
+     53.5
+    ],
+    "camProof": null,
+    "groundY": 0.04,
+    "footY": 0.04,
+    "surface": "kharanja",
+    "animals": {
+     "draws": 4,
+     "tris": 10388,
+     "animals": 17,
+     "grazing": 9,
+     "fleeing": 0,
+     "dodging": 0
+    },
+    "frames": 232,
+    "simT": 23.1,
+    "draws": 188,
+    "tris": 255861,
+    "fpsSwiftShaderOnly": 0,
+    "heroLoaded": true,
+    "loaded": true,
+    "loadErrors": [],
+    "seatedErr": -1,
+    "contactErr": -1,
+    "steer": 0,
+    "latG": 0,
+    "speedMs": 1.6,
+    "gear": 1,
+    "slip": 0,
+    "parcel": {
+     "x": -16.9,
+     "y": 0.26,
+     "z": 49.05,
+     "visible": true
+    },
+    "water": {
+     "sinkage": 0,
+     "sinkTyre": [
+      0,
+      0,
+      0,
+      0
+     ],
+     "gripScale": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "driveScale": 1,
+     "yawAccel": 0,
+     "bellyK": 0,
+     "bogged": false,
+     "intakeDepth": 0,
+     "stall": "running"
+    },
+    "b5foot": {
+     "gait": "Walk_Loop",
+     "effSpeed": 1.6,
+     "vf": 1.6,
+     "vl": 0,
+     "rate": 1.212,
+     "slidePct": 8.4,
+     "cadenceSpm": 112,
+     "clampHit": false,
+     "plantW": [
+      1,
+      0
+     ],
+     "pitchDeg": 0.6,
+     "rollDeg": -0.1,
+     "liftMm": 0,
+     "carryW": 0,
+     "toeLJointMm": 37,
+     "toeRJointMm": 224,
+     "handParcelMm": 6895,
+     "handParcelExcessMm": 6895,
+     "carryErrMm": -1,
+     "gripAdjust": 0,
+     "tiltWarn": false
+    },
+    "mission": {
+     "carrying": false,
+     "rupees": 0,
+     "dist": 6,
+     "kind": "npc",
+     "target": "Tau Ramphal",
+     "deliveries": 0,
+     "streak": 0,
+     "izzat": 0,
+     "shor": 0,
+     "urgent": false,
+     "parcelKind": "",
+     "tLeft": null,
+     "opening": "off",
+     "par": null,
+     "rank": "",
+     "openingRescue": null,
+     "shorCause": "",
+     "shorLog": [],
+     "pickup": {
+      "state": "idle",
+      "mode": null,
+      "cls": "B",
+      "handoffT": 1,
+      "t": 0,
+      "ikW": 0,
+      "stepIn": {
+       "d": 16.339,
+       "speed": 0,
+       "yawErrDeg": 76
+      },
+      "visualYawDeg": 180,
+      "restYawDeg": 180,
+      "ikReady": true,
+      "palmL": null,
+      "palmR": null
+     }
+    }
+   },
+   "consoleErrs": [],
+   "exceptions": []
+  }
+ ],
+ "status": "running"
+}

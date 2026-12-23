@@ -1,0 +1,419 @@
+diff --git a/rebuild/src/world/animals.ts b/rebuild/src/world/animals.ts
+index f29c3c9..ac97e46 100644
+--- a/rebuild/src/world/animals.ts
++++ b/rebuild/src/world/animals.ts
+@@ -609,6 +609,39 @@ export function smallStockAccel(sp: 'goat' | 'dog',
+     : (sp === 'dog' ? 2.8 : 2.2);
+ }
+ export const SMALL_STOCK_DECEL = { goat: 6, dog: 7 } as const;
++/** Drive70 lane03 individual temperament, pure + seed-derived (no
++ *  extra rng draws: shared staging sequences must not shift). Was
++ *  clone behaviour: every goat walked exactly .700 m/s, every cow
++ *  .600, same 45/30/25 graze/walk/look split and 3-11s cycle for
++ *  all 17 animals (90s probe) — a herd marching as one loop.
++ *  walkMul .86-1.14 (gait law reads actual displacement, so stride
++ *  stays matched), grazeBias shifts the graze threshold +-0.12
++ *  (some animals are grazers, some restless), cycleMul .7-1.45
++ *  desyncs state changes. Flee speed deliberately unvaried: panic
++ *  is species-typical and dodge/horn tests key on it. */
++export function temperament(seed: number): { walkMul: number;
++    grazeBias: number; cycleMul: number } {
++  const u = (k: number) => ((seed * k) % 1 + 1) % 1;
++  return { walkMul: .86 + u(7.13) * .28,
++    grazeBias: (u(3.71) - .5) * .24,
++    cycleMul: .7 + u(5.37) * .75 };
++}
++/** Drive70 lane03 herd contact velocity scrub, pure (Drive68
++ *  residual: separation was positional only, so a fleeing animal
++ *  ramming stock re-penetrated every frame at full curSpd and
++ *  shoved/slid through the herd). Given velocity and the outward
++ *  normal (away from the other body), remove `keep`-fraction of
++ *  the closing component; tangential slide is preserved so the
++ *  animal deflects around the body instead of stopping dead or
++ *  tunnelling. Returns scrubbed velocity + closing speed removed. */
++export function scrubClosing(vx: number, vz: number,
++    nx: number, nz: number, keep = .15): { vx: number; vz: number;
++    closing: number } {
++  const closing = -(vx * nx + vz * nz);
++  if (closing <= 0) return { vx, vz, closing: 0 };
++  const cut = closing * (1 - keep);
++  return { vx: vx + nx * cut, vz: vz + nz * cut, closing };
++}
+ /** Drive37 A02 ruminate cycle, pure: graze-tear ~9.5s head down,
+  *  then ~5.5s head up chewing (jaw grind in shader via aLife.z).
+  *  Continuous head-down graze with a pitch bob was the statue tell. */
+@@ -985,28 +1018,6 @@ export function horseSprintBlend(amp: number): number {
+ export function horseLegPose(u: number, amp: number) {
+   return quadrupedLegPose(u, amp, horseDuty(amp));
+ }
+-/** Drive70 lane02: saddle/barrel vertical bob (m), pure single
+- *  source for writeMatrices AND the rider (rideStep bodyBob).
+- *  Was inline in writeMatrices only, while riderBob ran its own
+- *  independent sine: at 60 km/h the rider's feet swung
+- *  -7.5..+6.5 cm against the stirrup tread and the seat gap
+- *  oscillated 4.5..18.5 cm every stride (measured over phase);
+- *  canter feet +-4.5 cm. Support-leg drop (<=18 mm) + gallop
+- *  suspension lift (<=90 mm, half-wave centred ph~1.04); idle
+- *  breath bob. Math unchanged from the inline version. */
+-export function horseBodyBob(spd: number, phase: number,
+-    breath = .5): number {
+-  if (spd <= .08) return (breath - .5) * .008;
+-  const amp = horseGait(spd).amp;
+-  let wSum = 0, drop = 0;
+-  for (const off of horsePhaseOffsets(amp)) {
+-    const pose = horseLegPose(phase / (Math.PI * 2) - off + .25, amp);
+-    if (!pose.stance) continue;
+-    wSum++; drop += 1 - Math.cos(pose.rot); }
+-  return (wSum ? -Math.min(.018, .25 * 1.02 * drop / wSum) : 0)
+-    + (spd > 4.5 ? (.03 + .06 * horseSprintBlend(amp))
+-      * Math.max(0, Math.sin(phase + .53)) : 0);
+-}
+ /** Drive44 w07 horse head nod, pure mirror of the shader. Walk
+  *  gets the counterbalance nod it lacked (was trot/gallop only, so
+  *  a walking horse carried a statue head on moving legs): head
+@@ -2587,11 +2598,6 @@ export class Animals {
+       landed: wasAir && a.rideAirT <= 0,
+       jumpRefused: next.jumpRefused ?? null, fenceClip,
+       speed: a.rideSpd, phase: a.ridePhase, y: a.rideY,
+-      // Drive70 lane02: saddle bob at the rider's phase, so main
+-      // seats the rider/feet/hands on the moving tack instead of
+-      // an independent sine (feet +-7.5 cm vs stirrup at 60).
+-      bodyBob: horseBodyBob(Math.abs(a.rideSpd), a.ridePhase,
+-        a.life.pose.breath),
+       vy: a.rideVy, airT: a.rideAirT, airFrac, herdHit,
+       groundCap: horseGroundCap(input.ground),
+       landFrac: a.rideLandT > 0
+@@ -3147,7 +3153,8 @@ export class Animals {
+       }
+       else if (a.state === 'walk' || a.state === 'flee') {
+         const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
+-        speed = a.state === 'flee' ? s.flee : s.walk;
++        speed = a.state === 'flee' ? s.flee
++          : s.walk * temperament(a.seed).walkMul; // Drive70 lane03
+         if (a.sp === 'horse') { // A01: accel-limited, no instant gallop
+           const rate = speed > a.spd ? (a.state === 'flee' ? 3.2 : 1.4) : 2.2;
+           a.spd += Math.max(-rate * dt, Math.min(rate * dt, speed - a.spd));
+@@ -3210,10 +3217,12 @@ export class Animals {
+         if (a.pinned) { a.state = a.state === 'look' ? 'graze' : 'look';
+           a.t = 3 + this.rng() * 5; }
+         else { const r = this.rng();
++        const temp = temperament(a.seed); // Drive70 lane03
+         // Drive37 A03: dogs sniff the ground (graze pose, nose down)
+         // between trots near the player — was idle statue or walk.
+         // Player-gated so distant staging/sim sequences are unchanged.
+-        if (r < .45 && a.sp !== 'dog' || a.sp === 'dog' && r < .30 && pd < 14) {
++        if (r < .45 + temp.grazeBias && a.sp !== 'dog'
++            || a.sp === 'dog' && r < .30 + temp.grazeBias * .5 && pd < 14) {
+           // Dog sniff replaces a walk draw: consume its two target
+           // rng draws so the shared sequence staging other species
+           // (buffalo scold test) does not shift.
+@@ -3235,7 +3244,7 @@ export class Animals {
+           if (doorGuarded(a.sp))
+             [a.tx, a.tz] = pushOutOfDoorPath(a.tx, a.tz, 2.6); }
+         else a.state = a.sp === 'dog' ? 'idle' : 'look';
+-        a.t = 3 + this.rng() * 8; } }
++        a.t = (3 + this.rng() * 8) * temp.cycleMul; } }
+       // A01 horse arrival glide: legs and body decelerate together
+       // (was: body stopped dead, gait amp snapped to 0 = skate/stop).
+       if (a.sp === 'horse' && a.state !== 'walk' && a.state !== 'flee'
+@@ -3309,6 +3318,29 @@ export class Animals {
+           moveB += Math.min(left - extraA, capB - moveB); }
+         A.x += hit.nx * moveA; A.z += hit.nz * moveA;
+         B.x -= hit.nx * moveB; B.z -= hit.nz * moveB;
++        // Drive70 lane03 velocity scrub (Drive68 residual): kill
++        // most of the closing velocity so a fleeing/walking animal
++        // deflects around stock instead of re-penetrating at full
++        // speed every frame. Dodge carries vx/vz (+burst dvx/dvz);
++        // walk/flee carry heading*curSpd (horse: a.spd ramp).
++        for (const [P, sgn] of [[A, 1], [B, -1]] as const) {
++          if (P.pinned || P.crush || P.ridden) continue;
++          const ox = hit.nx * sgn, oz = hit.nz * sgn; // outward
++          if (P.state === 'flee') { // dodge exempt: escaping a
++            // gaadi into a herd-mate must shove through, not stop
++            // in the footprint (w16 dodge lat .90 -> .29 scrubbed);
++            // walk exempt: purposeful
++            // trot/converge must not stall against herd-mates (dog
++            // approach test); positional separation suffices at
++            // walk closing speeds, tunnelling is a flee/dodge case.
++            const cur = P.sp === 'horse' ? P.spd : P.curSpd;
++            if (cur > 0) {
++              const vx = Math.sin(P.yaw) * cur, vz = Math.cos(P.yaw) * cur;
++              const s3 = scrubClosing(vx, vz, ox, oz);
++              const next = Math.max(0, cur - s3.closing * .85);
++              if (P.sp === 'horse') P.spd = next; else P.curSpd = next;
++            } }
++        }
+       }
+     for (const a of this.animals) this.resolveStatic(a); // Drive32 keep-out even registry-free
+     // Drive36 w07: gait phase/amp from ACTUAL displacement (separation
+@@ -3456,9 +3488,22 @@ export class Animals {
+       // was state-boolean switch, ~13mm snap at walk start/stop.
+       let bob = gaitBob(a.phase, a.spd, a.life.pose.breath,
+         bovine ? .008 : .010);
+-      if (a.sp === 'horse') // Drive70 lane02: horseBodyBob single
+-        bob = horseBodyBob(a.spd, a.phase, a.life.pose.breath);
+-        // source (support drop + suspension + breath, math same)
++      if (a.sp === 'horse') { // A01 support-leg drop, planted idle
++        if (a.spd > .08) { const amp = horseGait(a.spd).amp;
++          // Drive44 w07: stance stretch plants hooves, so the old
++          // drop (masking the sinusoid arc, up to -40mm) double-
++          // counted and buried stance hooves. Residual COM dip
++          // from support-leg geometry only, capped -18mm; gallop
++          // suspension lift kept.
++          let wSum = 0, drop = 0;
++          for (const off of horsePhaseOffsets(amp)) {
++            const pose = horseLegPose(a.phase / (Math.PI * 2) - off + .25, amp); // Drive66 shader mirror
++            if (!pose.stance) continue;
++            wSum++; drop += 1 - Math.cos(pose.rot); }
++          bob = (wSum ? -Math.min(.018, .25 * 1.02 * drop / wSum) : 0)
++            + (a.spd > 4.5 ? (.03 + .06 * horseSprintBlend(amp))
++              * Math.max(0, Math.sin(a.phase + .53)) : 0); // Drive66 suspension centre ph~1.04
++        } else bob = (a.life.pose.breath - .5) * .008; } // A05 breath
+       // w03 weight shift: slow roll while standing (feet stay planted
+       // to ~1cm at this amplitude). A02 bovine walking: hip sway roll
+       // +-2.2deg + pitch at stride frequency (origin at ground, so
+diff --git a/rebuild/src/world/animals.test.ts b/rebuild/src/world/animals.test.ts
+index 912f5cc..9e8134e 100644
+--- a/rebuild/src/world/animals.test.ts
++++ b/rebuild/src/world/animals.test.ts
+@@ -11,7 +11,8 @@ import { Animals, grassBundleGeometry, GRASS_CARRIERS,
+   BOVINE_HEAD_COUNTER, SMALL_STOCK_HEAD_COUNTER, smallStockBodyRoll, bovineBodyRoll,
+   gaitBob, gaitAmpStep, gaitRateScale, herdSeparation,
+   herdShare, separationCapSpeed, gripTurnCap, hornFleeDir, TURN_GRIP,
+-  smallStockAccel, SMALL_STOCK_DECEL } from './animals.ts';
++  smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing }
++  from './animals.ts';
+ import { ColliderRegistry, circleContact } from './colliders.ts';
+ import { capsuleContact } from './horseRide.ts';
+ import { themeGradeHex } from './theme.ts';
+@@ -2046,5 +2047,71 @@ ok('release resumes wander', c.release('buffalo-0') &&
+     hueBad === '', hueBad || 'hue 40-110deg all tones');
+ }
+ 
++// --- Drive70 lane03: temperament variety + herd velocity scrub ---
++{
++  // Pure bounds + real spread across seeds (was clone speeds).
++  let wMin = 9, wMax = 0, cMin = 9, cMax = 0, gMin = 9, gMax = -9;
++  for (let s = 0; s < 100; s += 3.7) { const t = temperament(s);
++    wMin = Math.min(wMin, t.walkMul); wMax = Math.max(wMax, t.walkMul);
++    cMin = Math.min(cMin, t.cycleMul); cMax = Math.max(cMax, t.cycleMul);
++    gMin = Math.min(gMin, t.grazeBias); gMax = Math.max(gMax, t.grazeBias); }
++  ok('Drive70 temperament bounded but spread',
++    wMin >= .86 && wMax <= 1.14 && wMax - wMin > .2
++      && cMin >= .7 && cMax <= 1.45 && cMax - cMin > .5
++      && gMin >= -.12 && gMax <= .12 && gMax - gMin > .18,
++    `walkMul ${wMin.toFixed(2)}-${wMax.toFixed(2)} cycle ${cMin.toFixed(2)}-${cMax.toFixed(2)}`);
++  // Live: same-species walk speeds differ per individual (90s probe
++  // was goat .700/cow .600 for every animal; now spread >15%).
++  const v70 = new Animals({ seed: 7 });
++  const maxWalk: Record<string, number> = {};
++  for (let i = 0; i < 60 * 60; i++) { v70.step(1 / 60,
++      { x: -60, z: 90, speed: 0, onFoot: false });
++    if (i % 10 === 0) for (const o of v70.snapshot())
++      if (o.state === 'walk')
++        maxWalk[o.id] = Math.max(maxWalk[o.id] ?? 0, o.curSpd || o.spd); }
++  const goats70 = Object.entries(maxWalk)
++    .filter(([id]) => id.startsWith('goat')).map(([, v]) => v);
++  ok('Drive70 goat walk speeds individual, not clones',
++    goats70.length >= 3
++      && Math.max(...goats70) / Math.min(...goats70) > 1.12,
++    `goats=${goats70.map(v => v.toFixed(2)).join('/')}`);
++  // Scrub pure: closing removed, tangential kept, separating free.
++  const sc70 = scrubClosing(3, 1, -1, 0); // moving +x into body, outward -x
++  const scSep = scrubClosing(-3, 1, -1, 0);
++  ok('Drive70 scrubClosing kills closing, keeps slide',
++    Math.abs(sc70.vx - .45) < 1e-9 && sc70.vz === 1 && sc70.closing === 3
++      && scSep.vx === -3 && scSep.closing === 0,
++    `vx 3->${sc70.vx} vz=${sc70.vz}`);
++  // Live ram: sprinting player drives goat east into buffalo; goat
++  // deflects/scrubs instead of tunnelling at flee speed (probe:
++  // end curSpd .10 at the buffalo, buffalo disp .41m was .87m,
++  // goat stopped short x=3.74 vs through to 9.10).
++  const r70 = new Animals({ seed: 5, homes: {
++    buffalo: [[6, 0]] as [number, number][],
++    cow: [[-70, -70]] as [number, number][],
++    horse: [[-60, -60]] as [number, number][],
++    goat: [[0, 0]] as [number, number][],
++    dog: [[40, 60]] as [number, number][] } });
++  run(r70, .5);
++  const rb0 = r70.snapshot().find(o => o.id === 'buffalo-0')!;
++  let pen70 = 0;
++  for (let i = 0; i < 60 * 4; i++) {
++    const g = r70.snapshot().find(o => o.id === 'goat-0')!;
++    r70.step(1 / 60, { x: g.x - 3, z: g.z, speed: 5, onFoot: true });
++    const cs = r70.colliders();
++    const bf = cs.find(o => o.id === 'buffalo-0')!;
++    const gt = cs.find(o => o.id === 'goat-0')!;
++    const hit = herdSeparation(
++      { x: bf.x, z: bf.z, yaw: bf.yaw, capHalf: bf.capHalf, capR: bf.capR },
++      { x: gt.x, z: gt.z, yaw: gt.yaw, capHalf: gt.capHalf, capR: gt.capR });
++    if (hit) pen70 = Math.max(pen70, hit.pen); }
++  const rb1 = r70.snapshot().find(o => o.id === 'buffalo-0')!;
++  const rg1 = r70.snapshot().find(o => o.id === 'goat-0')!;
++  ok('Drive70 flee ram scrubs at stock, no tunnel/shove',
++    pen70 <= .01 && rg1.x < rb1.x
++      && Math.hypot(rb1.x - rb0.x, rb1.z - rb0.z) < .7,
++    `pen=${pen70.toFixed(3)} goatX=${rg1.x.toFixed(2)} bufX=${rb1.x.toFixed(2)} bufDisp=${Math.hypot(rb1.x - rb0.x, rb1.z - rb0.z).toFixed(2)}`);
++}
++
+ console.log(fails ? `${fails} FAIL` : 'ALL PASS');
+ process.exit(fails ? 1 : 0);
+diff --git a/rebuild/src/world/npcGait.ts b/rebuild/src/world/npcGait.ts
+index a21f42b..60c2753 100644
+--- a/rebuild/src/world/npcGait.ts
++++ b/rebuild/src/world/npcGait.ts
+@@ -161,6 +161,24 @@ export function strollWait(dist: number, onFoot: boolean,
+     : onFoot && dist < STROLL_PAUSE_ONFOOT;
+ }
+ 
++// Drive70 lane03: per-person stroll profile. The only two ambient
++// strollers (Ramesh/Sunita) shared identical cruise .95 m/s, radius
++// 3 m and 4-10 s pause — same loop, different GLB. Ramesh the
++// senior daakiya covers ground briskly and pauses briefly; Sunita
++// ambles a smaller circuit near the school and lingers. Cruise
++// stays near authored Walk_Loop speed (0.93-0.98) so stride-match
++// slide stays in the Drive43 slow-stride band. Unknown names get
++// the old shared profile exactly.
++export interface StrollProfile { radius: number; cruise: number;
++  pauseMin: number; pauseSpan: number }
++export function strollProfile(name: string): StrollProfile {
++  if (name === 'Ramesh')
++    return { radius: 3.4, cruise: .98, pauseMin: 3, pauseSpan: 5 };
++  if (name === 'Sunita')
++    return { radius: 2.4, cruise: .78, pauseMin: 6, pauseSpan: 7 };
++  return { radius: 3, cruise: .95, pauseMin: 4, pauseSpan: 6 };
++}
++
+ // Drive42 w10: additive arm-swing boost for plain Walk_Loop only
+ // (never Walk_Carry_Loop: loaded hands stay on the load). FK of the
+ // shipped GLBs: hand fore-aft sweep .28-.34 m peak-peak, anti-phase
+diff --git a/rebuild/src/world/npcGait.test.ts b/rebuild/src/world/npcGait.test.ts
+index a62db24..e532f13 100644
+--- a/rebuild/src/world/npcGait.test.ts
++++ b/rebuild/src/world/npcGait.test.ts
+@@ -10,7 +10,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
+   vehicleThreat, shouldDodge, dodgeVelocity,
+   hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR,
+   npcVariant, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
+-  npcKneeDrive, approachCorridor, HORSE_CORRIDOR,
++  npcKneeDrive, approachCorridor, HORSE_CORRIDOR, strollProfile,
+   VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP } from './npcGait.ts';
+ import { dadiPose, CHARPAI_SURFACE } from './seats.ts'; // B45 registry
+ 
+@@ -437,5 +437,19 @@ chk('lane13 horn: fast in-path dodges, never waves at oncoming',
+   && hornReaction(6, 0, true, 10 / 3.6) === 'dodge'
+   && hornReaction(8, 0, false, 5) === 'wave');
+ 
++// Drive70 lane03: strollers are individuals, not one shared loop.
++{
++  const r = strollProfile('Ramesh'), s = strollProfile('Sunita'),
++    d = strollProfile('Nobody');
++  chk('Drive70 stroll profiles differ per person',
++    r.cruise > s.cruise + .15 && r.radius > s.radius
++      && s.pauseMin > r.pauseMin
++      && d.cruise === .95 && d.radius === 3 && d.pauseMin === 4,
++    `Ramesh ${r.cruise}/${r.radius}m Sunita ${s.cruise}/${s.radius}m`);
++  chk('Drive70 stroll cruise inside stride-match band',
++    r.cruise <= 1.0 && s.cruise >= .7,
++    `authored Walk_Loop ~0.93-0.98`);
++}
++
+ console.log(fail ? `B6 TRACE FAIL ${fail}` : 'B6 TRACE PASS');
+ process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index fd79e67..1357f90 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -63,7 +63,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
+   approachVelocity, gaitSpeed, NPC_ACCEL_STROLL, NPC_ACCEL_HOME,
+   NPC_ACCEL_CARRY, NPC_ACCEL_CARRY_EMPTY, NPC_ACCEL_FLEE, NPC_ACCEL_SIDESTEP,
+   NPC_DODGE_SPEED, NPC_LEANHOP_SPEED, NPC_STAGGER_CAP, NPC_HOME_SPEED,
+-  strollWait, vehicleThreat, shouldDodge, dodgeVelocity,
++  strollWait, strollProfile, vehicleThreat, shouldDodge, dodgeVelocity,
+   hornReaction, waveDelay, useCarryClip, npcVariant,
+   approachCorridor } from './world/npcGait'; // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
+ import { stationBeat, stationBeatYaw, attentiveLatch } from './world/stationIdle'; // Drive44 w14 station beats + Drive56 w09 turn blend
+@@ -1241,7 +1241,7 @@ function tryHouse(): boolean {
+ // hero pose, camera and E/F verbs branch on riding. v mirrors the
+ // horse pose every substep so camera/minimap/save/HUD agree.
+ let riding: string | null = null;
+-let ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1, bodyBob: 0 };
++let ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1 };
+ let jumpQueued = false; // Drive60 w03 Space edge, consumed in substep
+ let rideMsgAt = -9, rideDustAcc = 0, rideLandBurst = false; // Drive68 lane03
+ function dismountHorse() {
+@@ -1251,7 +1251,7 @@ function dismountHorse() {
+   if (!canDismount(ridePose.speed, ridePose.airFrac >= 0 ? 1 : 0)) {
+     say('Pehle ghoda roko — sarpat mein nahi utarte!'); return; }
+   const down = animals.dismountHorse(riding);
+-  riding = null; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1, bodyBob: 0 }; jumpQueued = false;
++  riding = null; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1 }; jumpQueued = false;
+   hero.setSeated(null); heroGait = 'Idle_Loop';
+   if (down) {
+     let best = dismountSpot(down.x, down.z, down.yaw, 1);
+@@ -1287,7 +1287,7 @@ function tryHorse(): boolean {
+   if (Math.abs(v.speed) > 2.2) { say('Dheere! Ruk ke ghode pe chadho'); return true; }
+   const m = animals.mountHorse(v.x, v.z);
+   if (!m) return false;
+-  riding = m.id; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1, bodyBob: 0 }; jumpQueued = false;
++  riding = m.id; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1 }; jumpQueued = false;
+   v.x = m.x; v.z = m.z; v.heading = m.yaw;
+   v.speed = 0; v.slideX = 0; v.slideZ = 0;
+   hero.group.visible = true; scene.add(hero.group);
+@@ -6478,8 +6478,7 @@ function frameBody(now: number) {
+     if (rp) { v.x = rp.x; v.z = rp.z; v.heading = rp.yaw;
+       v.speed = rp.speed; v.slideX = 0; v.slideZ = 0;
+       ridePose = { speed: rp.speed, phase: rp.phase, y: rp.y, vy: rp.vy,
+-        airFrac: rp.airFrac, pitch: rp.pitch, landFrac: rp.landFrac,
+-        bodyBob: rp.bodyBob }; // Drive70 lane02 saddle sync
++        airFrac: rp.airFrac, pitch: rp.pitch, landFrac: rp.landFrac };
+       if (rp.herdHit) { // Drive66 lane02 herd collision event
+         if (rp.herdHit.tier !== 'nudge') audio.crash(rp.herdHit.thud, 0);
+         say(rp.herdHit.line);
+@@ -6596,7 +6595,7 @@ function frameBody(now: number) {
+   const footOff = prev.footOff + (foot.offset - prev.footOff) * alpha; // w05
+   if (riding) { // Drive58 w02: seated on the barrel, bob with gait
+     const rb = riderBob(ridePose.speed, ridePose.phase,
+-      ridePose.airFrac, input.steer, ridePose.landFrac, ridePose.bodyBob);
++      ridePose.airFrac, input.steer, ridePose.landFrac);
+     heroGait = 'Idle_Loop'; hero.setAnim(heroGait); hero.setRate(1);
+     hero.group.position.set(ix,
+       gy + ridePose.y + HORSE_RIDE.riderOriginY + rb.bob + rb.seatLift, iz);
+@@ -6854,12 +6853,12 @@ function frameBody(now: number) {
+     hero.setSeated(seatPose);
+   } else if (riding) { // Drive58 w02 rein/stirrup IK targets
+     const rb = riderBob(ridePose.speed, ridePose.phase,
+-      ridePose.airFrac, input.steer, ridePose.landFrac, ridePose.bodyBob);
++      ridePose.airFrac, input.steer, ridePose.landFrac);
+     const fx3 = Math.sin(ih), fz3 = Math.cos(ih);
+     const lx3 = Math.cos(ih), lz3 = -Math.sin(ih);
+     const at = (lat: number, fwd: number, y: number,
+         out: THREE.Vector3) => out.set(
+-      ix + lx3 * lat + fx3 * fwd, gy + ridePose.y + y + ridePose.bodyBob, // Drive70: feet/hands on tack
++      ix + lx3 * lat + fx3 * fwd, gy + ridePose.y + y + rb.bob,
+       iz + lz3 * lat + fz3 * fwd);
+     const reinFwd = HORSE_RIDE.reinZ + (ridePose.airFrac >= 0
+       ? Math.sin(Math.PI * ridePose.airFrac) * .28 : 0);
+@@ -7245,10 +7244,11 @@ function frameBody(now: number) {
+     if (n.state === 'idle' && !talking && n !== helperNpc && cast.includes(n) && /Ramesh|Sunita/.test(n.name)
+         && !(n.name === 'Ramesh' && opening.suppressHud && opening.beat !== 'ride')) { // w31 hold mark
+       const waitForPlayer = strollWait(d, onFoot, carrying && missionTarget() === n); // Drive42 w10: ambient 3.4m, parcel target 7m
++      const stroll = strollProfile(n.name); // Drive70 lane03 per-person
+       n.strollT -= dt;
+       if (!waitForPlayer && n.strollT <= 0) {
+-        n.strollT = 4 + Math.random() * 6;
+-        const a = Math.random() * Math.PI * 2, r = Math.random() * 3;
++        n.strollT = stroll.pauseMin + Math.random() * stroll.pauseSpan;
++        const a = Math.random() * Math.PI * 2, r = Math.random() * stroll.radius;
+         n.tx = n.home[0] + Math.sin(a) * r; n.tz = n.home[1] + Math.cos(a) * r;
+       }
+       const sx = n.tx - n.x, sz = n.tz - n.z, sd = Math.hypot(sx, sz);
+@@ -7258,7 +7258,7 @@ function frameBody(now: number) {
+       // at 3.22 m, still walking 5.6 s). Cruise .95 vs idle damp
+       // equilibrium ~.85 m/s = 1.33 steps/s amble.
+       if (!waitForPlayer && sd > .12) {
+-        const want = seekVelocity(n.x, n.z, n.tx, n.tz, .95);
++        const want = seekVelocity(n.x, n.z, n.tx, n.tz, stroll.cruise);
+         ({ vx: n.vx, vz: n.vz } = approachVelocity(
+           n.vx, n.vz, want.vx, want.vz, NPC_ACCEL_STROLL, dt));
+       }

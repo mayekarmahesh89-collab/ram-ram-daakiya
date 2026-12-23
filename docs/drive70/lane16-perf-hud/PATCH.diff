@@ -1,0 +1,137 @@
+--- a/rebuild/src/world/testLoop.ts
++++ b/rebuild/src/world/testLoop.ts
+@@ -90,7 +90,14 @@
+     const mesh = c.kind === 'cone' ? coneMesh : propMeshes.get(c.kind);
+     if (mesh) touched.add(mesh);
+   }
+-  for (const m of touched) m.instanceMatrix.needsUpdate = true;
++  for (const m of touched) {
++    m.instanceMatrix.needsUpdate = true;
++    // Drive70 lane16: pools frustum-cull on a sphere covering the
++    // live instances (was frustumCulled=false: 6 pools x main+shadow
++    // submitted every frame, even wholly off-screen). Recomputed
++    // only when a prop actually moved; <=8 instances per pool.
++    m.computeBoundingSphere();
++  }
+ }
+ 
+ // Phase 2 world: textured PBR ground/roads (procedural canvas maps, no flat
+@@ -3822,7 +3829,8 @@
+         dynCount[kind] ?? 0);
+       mesh.name = `knockable-${kind}`;
+       mesh.castShadow = true; mesh.receiveShadow = true;
+-      mesh.frustumCulled = false; // instances span the village (cones precedent)
++      // Drive70 lane16: cull via instance-covering boundingSphere
++      // (updateRoadProps refreshes it whenever a prop moves).
+       const tint = new THREE.Color();
+       for (const st of propStates) if (st.kind === kind) {
+         const h = hash2(st.homeX * 3.1, st.homeZ * 2.7);
+@@ -4586,7 +4594,7 @@
+     coneMesh = new THREE.InstancedMesh(
+       new THREE.ConeGeometry(.32, .75, 12),
+       new THREE.MeshStandardMaterial({ color: 0xb84a12, roughness: .7 }), 8);
+-    coneMesh.castShadow = true; coneMesh.frustumCulled = false;
++    coneMesh.castShadow = true; coneMesh.name = 'knockable-cones';
+     scene.add(coneMesh); updateRoadProps(0);
+     // Integrator: w12 merged B11 backing plane DELETED — w08 enterable
+     // Dakghar removed it because it blocked the doorway.
+--- a/rebuild/src/ui/hud.ts
++++ b/rebuild/src/ui/hud.ts
+@@ -12,6 +12,12 @@
+ //  - driving HUD <= 3 lines: top / objective / gauges. Gear+rpm
+ //    fold into the top line; hint + msg are transient overlays the
+ //    caller appends (hint fades, msg expires) — not counted lines.
++// Drive70 lane16 stale-label guard: THE single source for the HUD
++// build label. Integrator bumps this one line per drive; main.ts
++// must pass BUILD_LABEL, never a literal (hud.test.ts enforces:
++// a literal buried in main.ts is how a stale drive ships).
++export const BUILD_LABEL = 'Drive68+walkfix';
++
+ export interface HudState {
+   onFoot: boolean; vehicleId: string; kmh: number;
+   gear: number | string; rpm: number; rpmFrac: number; showGear: boolean;
+--- a/rebuild/src/ui/hud.test.ts
++++ b/rebuild/src/ui/hud.test.ts
+@@ -2,7 +2,7 @@
+ // Run: node --experimental-strip-types src/ui/hud.test.ts
+ // @ts-ignore node builtin in test
+ import { readFileSync } from 'node:fs';
+-import { hudHtml, type HudState } from './hud.ts';
++import { hudHtml, BUILD_LABEL, type HudState } from './hud.ts';
+ 
+ let n = 0;
+ const ok = (c: boolean, label: string, extra = '') => {
+@@ -16,10 +16,10 @@
+   rupees: 120, izzat: 10, shor: 5, rank: '', streak: 0,
+   brakeFade: 0, hint: 'W chalao', hintOpacity: .9, showHint: true,
+   msg: '', msgOpacity: 1, loadError: '', debugLine: '',
+-  buildLabel: 'Drive68+walkfix',
++  buildLabel: BUILD_LABEL,
+ };
+ const h = hudHtml(base);
+-ok(h.includes('Drive68+walkfix'), 'caller build label');
++ok(h.includes(BUILD_LABEL), 'caller build label');
+ ok(!hudHtml({ ...base, buildLabel: undefined }).includes('Drive'),
+   'no hardcoded stale drive label');
+ ok(h.includes('Deliver: Amro se baat karo · 42m'), 'objective', h);
+@@ -380,3 +380,18 @@
+     && main.includes('camLabel: onFoot'), 'main feeds chips live state');
+ }
+ console.log(`hud.test lane12 chips: PASS`);
++
++// Drive70 lane16 stale-label guard: BUILD_LABEL in hud.ts is the
++// only DriveNN label literal in shipped src; main.ts passes the
++// const. A second literal = a label that can go stale silently.
++{
++  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
++  const hud = readFileSync(new URL('./hud.ts', import.meta.url), 'utf8');
++  ok(main.includes('buildLabel: BUILD_LABEL'), 'main passes BUILD_LABEL');
++  ok(!/['"`]Drive\d/.test(main), 'no DriveNN literal in main.ts');
++  const lits = hud.match(/['"`]Drive\d+\+walkfix['"`]/g) ?? [];
++  ok(lits.length === 1 && hud.includes(`BUILD_LABEL = ${lits[0]}`),
++    'single BUILD_LABEL literal in hud.ts', `${lits.length}`);
++  ok(/^Drive\d+\+walkfix$/.test(BUILD_LABEL), 'label shape', BUILD_LABEL);
++}
++console.log(`hud.test: ${n} PASS`);
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -97,7 +97,7 @@
+   pushExitReady, inCanalPushBand, pushDirSign, pushEndSeek,
+   lightCanalStuckLine } from './ui/canalTeach'; // Drive37 X01 canal 3-point-turn teaching; Drive43 w07 push direction; Drive45 w06 swing to taught exit; Drive46 w07 shoulder push band; Drive49 w07 beside-hero dead zone; Drive54 w04 seated light-class line wired (was tested, never called)
+ import { Minimap } from './ui/minimap'; // Drive25 W25
+-import { hudHtml } from './ui/hud'; // Drive28 B59 (L9 B5)
++import { hudHtml, BUILD_LABEL } from './ui/hud'; // Drive28 B59 (L9 B5)
+ import { topViewFrame } from './camera/views'; // Drive67 lane08 top-view speed framing
+ import { Diary } from './ui/diary'; // Drive28 B59 dak diary
+ import { loadSave, writeSave, clearSave, sanitizeBestTimes, sanitizeSettings, saveTakeoverEvent, isFutureSaveBlocked } from './save'; // Drive27 W07 split; B59 schema; w82 B5; Drive36 w08 future-save
+@@ -8451,7 +8451,7 @@
+         : `${bindingLabel(settings,'forward')} chalao · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} mod · ${bindingLabel(settings,'back')} brake/reverse · ${bindingLabel(settings,'strongBrake')} zor/emergency brake (${bindingLabel(settings,'back')} se tez) · ${bindingLabel(settings,'handbrake')} drift · ${bindingLabel(settings,'forward')}+${bindingLabel(settings,'back')} burnout/donut · ${bindingLabel(settings,'horn')} horn · R rassi (tractor) · ${bindingLabel(settings,'mute')} awaaz · V/C camera · 1-9 gaadi · ${bindingLabel(settings,'exit')} bahar · J diary`; // w10 bound-key labels
+     // B59 pure HUD render; build label kept (Ratin version proof),
+     // caller-owned since w21 so hud.ts can't ship a stale drive.
+-    hud.innerHTML = hudHtml({ buildLabel: 'Drive68+walkfix',
++    hud.innerHTML = hudHtml({ buildLabel: BUILD_LABEL,
+       onFoot, vehicleId: v.id, kmh: readout.kmh,
+       gear: v.speed < -.05 ? 'R' : readout.gear,
+       rpm: readout.rpm, rpmFrac: readout.rpmFrac,
+--- a/rebuild/tools/perf-census.mjs
++++ b/rebuild/tools/perf-census.mjs
+@@ -51,8 +51,7 @@
+       const tris = triCount(o), draws = drawCount(o);
+       let inMain = true;
+       if (o.frustumCulled !== false && o.geometry) {
+-        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+-        const sph = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
++        const sph = (o.boundingSphere ?? (o.geometry.boundingSphere ?? (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere))).clone().applyMatrix4(o.matrixWorld);
+         inMain = frustum.intersectsSphere(sph);
+       }
+       const bb = o.geometry ? (o.geometry.boundingBox || o.geometry.computeBoundingBox(), o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)) : null;
+@@ -64,8 +63,7 @@
+       if (o.castShadow) {
+         let inShadow = true;
+         if (o.frustumCulled !== false && o.geometry) {
+-          if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+-          const sph = o.geometry.boundingSphere.clone().applyMatrix4(o.matrixWorld);
++          const sph = (o.boundingSphere ?? (o.geometry.boundingSphere ?? (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere))).clone().applyMatrix4(o.matrixWorld);
+           inShadow = sFrustum.intersectsSphere(sph);
+         }
+         if (inShadow) { shadow.draws += draws; shadow.tris += tris; srows.push({name:o.name||o.type,draws,tris:Math.round(tris),inst:o.isInstancedMesh?o.count:undefined}); }

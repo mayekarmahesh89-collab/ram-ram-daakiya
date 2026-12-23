@@ -1,0 +1,240 @@
+diff -ruN '--exclude=node_modules' d70pristine/rebuild/src/main.ts /home/hatch/workspace/goals/ram-ram-daakiya-feel-pass/hidden_files/drive70/lane02-horse/rebuild/src/main.ts
+--- a/rebuild/src/main.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/main.ts	2026-12-23 13:17:58.371989259 +0000
+@@ -1241,7 +1241,7 @@
+ // hero pose, camera and E/F verbs branch on riding. v mirrors the
+ // horse pose every substep so camera/minimap/save/HUD agree.
+ let riding: string | null = null;
+-let ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1 };
++let ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1, bodyBob: 0 };
+ let jumpQueued = false; // Drive60 w03 Space edge, consumed in substep
+ let rideMsgAt = -9, rideDustAcc = 0, rideLandBurst = false; // Drive68 lane03
+ function dismountHorse() {
+@@ -1251,7 +1251,7 @@
+   if (!canDismount(ridePose.speed, ridePose.airFrac >= 0 ? 1 : 0)) {
+     say('Pehle ghoda roko — sarpat mein nahi utarte!'); return; }
+   const down = animals.dismountHorse(riding);
+-  riding = null; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1 }; jumpQueued = false;
++  riding = null; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1, bodyBob: 0 }; jumpQueued = false;
+   hero.setSeated(null); heroGait = 'Idle_Loop';
+   if (down) {
+     let best = dismountSpot(down.x, down.z, down.yaw, 1);
+@@ -1287,7 +1287,7 @@
+   if (Math.abs(v.speed) > 2.2) { say('Dheere! Ruk ke ghode pe chadho'); return true; }
+   const m = animals.mountHorse(v.x, v.z);
+   if (!m) return false;
+-  riding = m.id; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1 }; jumpQueued = false;
++  riding = m.id; ridePose = { speed: 0, phase: 0, y: 0, vy: 0, airFrac: -1, pitch: 0, landFrac: -1, bodyBob: 0 }; jumpQueued = false;
+   v.x = m.x; v.z = m.z; v.heading = m.yaw;
+   v.speed = 0; v.slideX = 0; v.slideZ = 0;
+   hero.group.visible = true; scene.add(hero.group);
+@@ -6478,7 +6478,8 @@
+     if (rp) { v.x = rp.x; v.z = rp.z; v.heading = rp.yaw;
+       v.speed = rp.speed; v.slideX = 0; v.slideZ = 0;
+       ridePose = { speed: rp.speed, phase: rp.phase, y: rp.y, vy: rp.vy,
+-        airFrac: rp.airFrac, pitch: rp.pitch, landFrac: rp.landFrac };
++        airFrac: rp.airFrac, pitch: rp.pitch, landFrac: rp.landFrac,
++        bodyBob: rp.bodyBob }; // Drive70 lane02 saddle sync
+       if (rp.herdHit) { // Drive66 lane02 herd collision event
+         if (rp.herdHit.tier !== 'nudge') audio.crash(rp.herdHit.thud, 0);
+         say(rp.herdHit.line);
+@@ -6595,7 +6596,7 @@
+   const footOff = prev.footOff + (foot.offset - prev.footOff) * alpha; // w05
+   if (riding) { // Drive58 w02: seated on the barrel, bob with gait
+     const rb = riderBob(ridePose.speed, ridePose.phase,
+-      ridePose.airFrac, input.steer, ridePose.landFrac);
++      ridePose.airFrac, input.steer, ridePose.landFrac, ridePose.bodyBob);
+     heroGait = 'Idle_Loop'; hero.setAnim(heroGait); hero.setRate(1);
+     hero.group.position.set(ix,
+       gy + ridePose.y + HORSE_RIDE.riderOriginY + rb.bob + rb.seatLift, iz);
+@@ -6853,12 +6854,12 @@
+     hero.setSeated(seatPose);
+   } else if (riding) { // Drive58 w02 rein/stirrup IK targets
+     const rb = riderBob(ridePose.speed, ridePose.phase,
+-      ridePose.airFrac, input.steer, ridePose.landFrac);
++      ridePose.airFrac, input.steer, ridePose.landFrac, ridePose.bodyBob);
+     const fx3 = Math.sin(ih), fz3 = Math.cos(ih);
+     const lx3 = Math.cos(ih), lz3 = -Math.sin(ih);
+     const at = (lat: number, fwd: number, y: number,
+         out: THREE.Vector3) => out.set(
+-      ix + lx3 * lat + fx3 * fwd, gy + ridePose.y + y + rb.bob,
++      ix + lx3 * lat + fx3 * fwd, gy + ridePose.y + y + ridePose.bodyBob, // Drive70: feet/hands on tack
+       iz + lz3 * lat + fz3 * fwd);
+     const reinFwd = HORSE_RIDE.reinZ + (ridePose.airFrac >= 0
+       ? Math.sin(Math.PI * ridePose.airFrac) * .28 : 0);
+diff -ruN '--exclude=node_modules' d70pristine/rebuild/src/world/animals.ts /home/hatch/workspace/goals/ram-ram-daakiya-feel-pass/hidden_files/drive70/lane02-horse/rebuild/src/world/animals.ts
+--- a/rebuild/src/world/animals.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/animals.ts	2026-12-23 13:17:35.172524019 +0000
+@@ -985,6 +985,28 @@
+ export function horseLegPose(u: number, amp: number) {
+   return quadrupedLegPose(u, amp, horseDuty(amp));
+ }
++/** Drive70 lane02: saddle/barrel vertical bob (m), pure single
++ *  source for writeMatrices AND the rider (rideStep bodyBob).
++ *  Was inline in writeMatrices only, while riderBob ran its own
++ *  independent sine: at 60 km/h the rider's feet swung
++ *  -7.5..+6.5 cm against the stirrup tread and the seat gap
++ *  oscillated 4.5..18.5 cm every stride (measured over phase);
++ *  canter feet +-4.5 cm. Support-leg drop (<=18 mm) + gallop
++ *  suspension lift (<=90 mm, half-wave centred ph~1.04); idle
++ *  breath bob. Math unchanged from the inline version. */
++export function horseBodyBob(spd: number, phase: number,
++    breath = .5): number {
++  if (spd <= .08) return (breath - .5) * .008;
++  const amp = horseGait(spd).amp;
++  let wSum = 0, drop = 0;
++  for (const off of horsePhaseOffsets(amp)) {
++    const pose = horseLegPose(phase / (Math.PI * 2) - off + .25, amp);
++    if (!pose.stance) continue;
++    wSum++; drop += 1 - Math.cos(pose.rot); }
++  return (wSum ? -Math.min(.018, .25 * 1.02 * drop / wSum) : 0)
++    + (spd > 4.5 ? (.03 + .06 * horseSprintBlend(amp))
++      * Math.max(0, Math.sin(phase + .53)) : 0);
++}
+ /** Drive44 w07 horse head nod, pure mirror of the shader. Walk
+  *  gets the counterbalance nod it lacked (was trot/gallop only, so
+  *  a walking horse carried a statue head on moving legs): head
+@@ -2565,6 +2587,11 @@
+       landed: wasAir && a.rideAirT <= 0,
+       jumpRefused: next.jumpRefused ?? null, fenceClip,
+       speed: a.rideSpd, phase: a.ridePhase, y: a.rideY,
++      // Drive70 lane02: saddle bob at the rider's phase, so main
++      // seats the rider/feet/hands on the moving tack instead of
++      // an independent sine (feet +-7.5 cm vs stirrup at 60).
++      bodyBob: horseBodyBob(Math.abs(a.rideSpd), a.ridePhase,
++        a.life.pose.breath),
+       vy: a.rideVy, airT: a.rideAirT, airFrac, herdHit,
+       groundCap: horseGroundCap(input.ground),
+       landFrac: a.rideLandT > 0
+@@ -3429,22 +3456,9 @@
+       // was state-boolean switch, ~13mm snap at walk start/stop.
+       let bob = gaitBob(a.phase, a.spd, a.life.pose.breath,
+         bovine ? .008 : .010);
+-      if (a.sp === 'horse') { // A01 support-leg drop, planted idle
+-        if (a.spd > .08) { const amp = horseGait(a.spd).amp;
+-          // Drive44 w07: stance stretch plants hooves, so the old
+-          // drop (masking the sinusoid arc, up to -40mm) double-
+-          // counted and buried stance hooves. Residual COM dip
+-          // from support-leg geometry only, capped -18mm; gallop
+-          // suspension lift kept.
+-          let wSum = 0, drop = 0;
+-          for (const off of horsePhaseOffsets(amp)) {
+-            const pose = horseLegPose(a.phase / (Math.PI * 2) - off + .25, amp); // Drive66 shader mirror
+-            if (!pose.stance) continue;
+-            wSum++; drop += 1 - Math.cos(pose.rot); }
+-          bob = (wSum ? -Math.min(.018, .25 * 1.02 * drop / wSum) : 0)
+-            + (a.spd > 4.5 ? (.03 + .06 * horseSprintBlend(amp))
+-              * Math.max(0, Math.sin(a.phase + .53)) : 0); // Drive66 suspension centre ph~1.04
+-        } else bob = (a.life.pose.breath - .5) * .008; } // A05 breath
++      if (a.sp === 'horse') // Drive70 lane02: horseBodyBob single
++        bob = horseBodyBob(a.spd, a.phase, a.life.pose.breath);
++        // source (support drop + suspension + breath, math same)
+       // w03 weight shift: slow roll while standing (feet stay planted
+       // to ~1cm at this amplitude). A02 bovine walking: hip sway roll
+       // +-2.2deg + pitch at stride frequency (origin at ground, so
+diff -ruN '--exclude=node_modules' d70pristine/rebuild/src/world/horseRide.test.ts /home/hatch/workspace/goals/ram-ram-daakiya-feel-pass/hidden_files/drive70/lane02-horse/rebuild/src/world/horseRide.test.ts
+--- a/rebuild/src/world/horseRide.test.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/horseRide.test.ts	2026-12-23 13:18:21.675124082 +0000
+@@ -8,7 +8,7 @@
+   jumpAirFrac, LAND_RECOVER, rideYawRate, horseGroundCap,
+   jumpGroundFactor, canDismount,
+   type RideState, type RideGround } from './horseRide.ts';
+-import { initAnimals, horseGait } from './animals.ts';
++import { initAnimals, horseGait, horseBodyBob } from './animals.ts';
+ import { ColliderRegistry } from './colliders.ts';
+ 
+ let fail = 0;
+@@ -741,5 +741,38 @@
+     clips === 1 && pose.z < 62, `clips=${clips} z=${pose.z.toFixed(1)}`);
+ }
+ 
++// Drive70 lane02 saddle sync: rider bob = horseBodyBob (the
++// barrel's actual motion) + small relative rock; feet/hands
++// follow bodyBob exactly. Was independent sines: feet
++// -7.5..+6.5 cm vs stirrup, seat gap 4.5..18.5 cm at 60.
++{ for (const spd of [1, 3.2, 6.5, 10, 16.67]) {
++    let seatMin = 9, seatMax = -9;
++    for (let i = 0; i < 720; i++) { const ph = i / 720 * Math.PI * 2;
++      const hb = horseBodyBob(spd, ph);
++      const rb = riderBob(spd, ph, -1, 0, -1, hb);
++      const seat = rb.bob + rb.seatLift - hb; // gap over saddle
++      seatMin = Math.min(seatMin, seat);
++      seatMax = Math.max(seatMax, seat); }
++    console.log(`  saddle-sync ${spd} seatGap ` +
++      `[${(seatMin * 100).toFixed(1)},${(seatMax * 100).toFixed(1)}]cm`);
++    chk(`Drive70 seat gap bounded at ${spd} m/s`,
++      seatMin >= -.011 && seatMax - seatMin <= .055,
++      `range=${((seatMax - seatMin) * 100).toFixed(1)}cm`); }
++  chk('Drive70 gallop two-point gap steady ~12cm (was 4.5..18.5)',
++    (() => { let lo = 9, hi = -9;
++      for (let i = 0; i < 720; i++) { const ph = i / 720 * Math.PI * 2;
++        const hb = horseBodyBob(16.67, ph);
++        const g = riderBob(16.67, ph, -1, 0, -1, hb).bob
++          + riderBob(16.67, ph).seatLift - hb;
++        lo = Math.min(lo, g); hi = Math.max(hi, g); }
++      return lo > .09 && hi < .15; })());
++  chk('Drive70 saddle bob itself: suspension lift at gallop, ' +
++      'drop-only at trot, breath at idle',
++    Math.max(...Array.from({ length: 72 }, (_, i) =>
++      horseBodyBob(16.67, i / 72 * 6.283))) > .07
++    && Math.max(...Array.from({ length: 72 }, (_, i) =>
++      horseBodyBob(3.2, i / 72 * 6.283))) <= 0
++    && Math.abs(horseBodyBob(0, 0, 1)) <= .004); }
++
+ console.log(fail ? `horseRide.test: ${fail} FAIL` : 'horseRide.test: all ok');
+ if (fail) process.exit(1);
+diff -ruN '--exclude=node_modules' d70pristine/rebuild/src/world/horseRide.ts /home/hatch/workspace/goals/ram-ram-daakiya-feel-pass/hidden_files/drive70/lane02-horse/rebuild/src/world/horseRide.ts
+--- a/rebuild/src/world/horseRide.ts	2026-12-23 07:32:33.000000000 +0000
++++ b/rebuild/src/world/horseRide.ts	2026-12-23 13:17:47.037523928 +0000
+@@ -424,21 +424,29 @@
+  *  Phase must be the LEG phase (animals syncs ridePhase to it);
+  *  gallop bob shares the spine-pitch sin(ph+1.2) term. */
+ export function riderBob(speed: number, phase: number,
+-    jumpFrac = -1, steer = 0, landFrac = -1):
++    jumpFrac = -1, steer = 0, landFrac = -1, saddleBob = 0):
+     { bob: number; lean: number; seatLift: number; roll: number } {
++  // Drive70 lane02: bob = saddleBob (animals horseBodyBob, the
++  // barrel's actual vertical motion) + RELATIVE seat motion.
++  // Was an independent +-7.5 cm gallop sine against a saddle
++  // moving -1.8..+9.0 cm on a different phase/shape: feet swung
++  // -7.5..+6.5 cm vs the stirrup tread, seat gap oscillated
++  // 4.5..18.5 cm per stride at 60. Canter/gallop relative rock
++  // is now +-1.8/+-2.2 cm (two-point rider follows the saddle);
++  // trot posting stays full (posting IS relative motion).
+   const v = Math.abs(speed), frac = rideSpeedFrac(speed);
+   const latG = v * Math.abs(rideYawRate(speed, 1)) / 9.81;
+   const roll = -steer * Math.min(.38,
+     Math.atan(latG) * .55 + .04 * Math.min(1, v / 6.5));
+   const pose = (g: RideGait) => g === 'idle'
+       ? { bob: 0, lean: .04, seatLift: 0 }
+-    : g === 'walk' ? { bob: Math.sin(phase * 2) * .012, lean: .06,
++    : g === 'walk' ? { bob: Math.sin(phase * 2) * .006, lean: .06,
+         seatLift: 0 }
+     : g === 'trot' ? { bob: -Math.abs(Math.sin(phase)) * .035 + .018,
+         lean: .14, seatLift: .01 }
+-    : g === 'canter' ? { bob: Math.sin(phase + 1.2) * .045, lean: .26,
++    : g === 'canter' ? { bob: Math.sin(phase + 1.2) * .018, lean: .26,
+         seatLift: .035 }
+-    : { bob: Math.sin(phase + 1.2) * (.045 + .03 * frac),
++    : { bob: Math.sin(phase + 1.2) * (.014 + .008 * frac),
+         lean: .30 + .24 * frac, seatLift: .05 + .07 * frac };
+   const ss = (a: number, b: number) => { const t = Math.max(0,
+     Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+@@ -450,7 +458,7 @@
+       ss(.10, .50)), pose('trot'), ss(1.7, 2.3)),
+       pose('canter'), ss(4.3, 5.3)),
+       pose('gallop'), ss(8.8, 10.2)), roll };
+-  if (jumpFrac >= 0) {
++  if (jumpFrac >= 0) { // relative rock damps, saddle term kept
+     const env = Math.sin(Math.PI * Math.max(0, Math.min(1, jumpFrac)));
+     out = { ...out, bob: out.bob * .4 + env * .05,
+       lean: out.lean + env * .38, seatLift: out.seatLift + env * .09 };
+@@ -460,7 +468,7 @@
+     out = { ...out, bob: out.bob - env * .05,
+       lean: out.lean + env * .12, seatLift: out.seatLift * (1 - env * .5) };
+   }
+-  return out;
++  return { ...out, bob: out.bob + saddleBob };
+ }
+ /** Camera: opens to 10.8 m at 60, gait-freq shake amp (m) for the
+  *  caller to apply. FOV widening is chase.ts speed law (~+9 deg

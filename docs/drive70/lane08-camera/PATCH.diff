@@ -1,0 +1,560 @@
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/camera/chase.ts work/rebuild/src/camera/chase.ts
+--- pristine/rebuild/src/camera/chase.ts	2026-12-23 13:30:37.470273966 +0000
++++ work/rebuild/src/camera/chase.ts	2026-12-23 13:30:37.650128577 +0000
+@@ -205,7 +205,7 @@
+ export class ChaseCamera {
+   yaw = 0; pitch = .24; dist = 8;
+   /** Final view yaw incl. drag offset (HUD bearing arrow, Drive25 W25). */
+-  get viewYaw(): number { return this.yaw + this.dragYaw; }
++  get viewYaw(): number { return this.yaw + this.dragYaw + this.deflect; } // Drive69 lane08: incl. slide-around offset, arrow stays camera-relative
+   baseDist = 8.5; pullMinDist = 3.4; // h14: per-vehicle framing/pull floor, set by main.ts
+   pullbackScale = 1; // Drive66 lane08: close view scales speed pullback too (main.ts .55), else close/chase framing converged at speed (ratio .55->.64 by 180)
+   accelIn = 0; // Drive68 lane08: longitudinal accel m/s2 (main.ts readout.accel; 0 on foot/riding)
+@@ -223,6 +223,8 @@
+   // A fraction, not an absolute distance, so when clear the speed pullback
+   // in `dist` passes through with zero added lag.
+   private pullFrac = 1;
++  private deflect = 0; // Drive69 lane08: slide-around yaw offset (rad), see pull-in below
++  private posYawS: number | null = null; // Drive69 lane08: continuous lens yaw (arcs around bodywork, never flips through it)
+   private alignTarget: number | null = null; // drive8: eased re-enter alignment; drive12: pending until completed/satisfied, never expires
+   private alignExplicit = false; // drive15: alignTo() (E re-enter) always ends behind the nose; recovery aligns re-pick their side
+   private intentDir = 0; // drive15: last throttle sign, for stranded-yaw side choice
+@@ -272,7 +274,7 @@
+     this.reversing = false; this.revIntentT = 0; this.revCommit = false;
+     this.revK = 0; this.anticip = 0; this.rollS = 0; this.ffRateS = 0;
+     this.lookS = 0;
+-    this.yawRate = 0; this.pullFrac = 1; this.trauma = 0; this.shakePhase = 0; this.accelS = 0;
++    this.yawRate = 0; this.pullFrac = 1; this.deflect = 0; this.posYawS = null; this.trauma = 0; this.shakePhase = 0; this.accelS = 0;
+     this.smoothY = null; this.prevHeading = heading;
+     this.prevVelAngle = null; this.thumpT = Infinity; this.thumpAmp = 0;
+     this.prevY = null; this.prevVy = 0; this.fallPeak = null;
+@@ -710,7 +712,26 @@
+           }
+           continue;
+         }
+-        if (enter < allowedHoriz) allowedHoriz = enter;
++        // Drive70 lane08: inflated entry alone must not collapse
++        // the lens when the ray misses REAL geometry and the lens
++        // endpoint itself clears the pad (walking past a gaadi:
++        // entry jumps full->~0 at the inflated boundary, lens
++        // teleported 4.98 m overhead; hero was visible and the
++        // endpoint 0.7 m clear the whole time). Pull for a real
++        // crossing (to realEnter-pad) or an endpoint hugging the
++        // geometry (inflated entry, as before); a mid-segment
++        // graze with a clear endpoint is GTA-normal.
++        if (perp2 < o.r * o.r) {
++          const half = Math.sqrt(o.r * o.r - perp2);
++          if (tc + half > 0)
++            allowedHoriz = Math.min(allowedHoriz,
++              Math.max(0, tc - half - CAM.pullPad));
++        } else {
++          const exx = target.x + ux * horizDist - o.x;
++          const ezz = target.z + uz * horizDist - o.z;
++          if (Math.hypot(exx, ezz) - o.r < CAM.pullPad
++              && enter < allowedHoriz) allowedHoriz = enter;
++        }
+       }
+     }
+     // Drive8: buildings are OBBs — circle colliders alone let the camera
+@@ -753,19 +774,242 @@
+               Math.max(0, real[0] - CAM.pullPad));
+           continue;
+         }
+-        if (tMin < allowedHoriz) allowedHoriz = tMin;
++        // Drive70 lane08: same endpoint-clear graze rule as the
++        // circle branch above (see there). Real crossing pulls to
++        // realEnter-pad; endpoint inside the pad pulls to the
++        // inflated entry; otherwise the graze does not collapse
++        // the lens at the inflated boundary.
++        const real = slab(0);
++        if (real && real[1] > 0 && real[0] < horizDist) {
++          allowedHoriz = Math.min(allowedHoriz,
++            Math.max(0, real[0] - CAM.pullPad));
++        } else {
++          const exx = ox + lx * horizDist, ezz = oz + lz * horizDist;
++          const qx = Math.max(Math.abs(exx) - b.hw, 0);
++          const qz = Math.max(Math.abs(ezz) - b.hd, 0);
++          if (Math.hypot(qx, qz) < CAM.pullPad
++              && tMin < allowedHoriz) allowedHoriz = tMin;
++        }
+       }
+     }
+     return allowedHoriz;
+     };
+-    const allowedNow = allowedAt(yaw); // drive16: hard cap uses this, not the lead sample
++    // Drive70 lane08: clearance of the target->lens segment to REAL
++    // geometry (0 = crosses). allowedAt alone is discontinuous at
++    // the inflated-box boundary: walking past a truck at x1.3
++    // (0.2 m off the bodywork) the pad-graze rule kept full
++    // distance inside the inflated footprint, then one frame past
++    // its front edge the inflated entry collapsed to ~0 and the
++    // hard cap teleported the lens 4.98 m overhead in one frame,
++    // staying collapsed for seconds while walking away. Clearance
++    // is continuous through that boundary, so the slide-around
++    // below triggers on a graze (clearance < pad) BEFORE the snap
++    // and arcs the lens a degree or two around the corner instead.
++    const clearAt = (sampleYaw: number, cap = Infinity) => { // cap: early-out once below it (callers only compare vs pad fractions)
++      let clear = Infinity;
++      // Measure from 1.6 m out: the hero's own doorstep proximity
++      // (0.2 m off the bodywork) caps segment clearance no matter
++      // the arc, so including the first stretch makes every
++      // clearing arc look like a graze and the slide never engages.
++      const skip = Math.min(horizDist, 1.6);
++      const sx = target.x - Math.sin(sampleYaw) * skip;
++      const sz = target.z - Math.cos(sampleYaw) * skip;
++      const ex = target.x - Math.sin(sampleYaw) * horizDist;
++      const ez = target.z - Math.cos(sampleYaw) * horizDist;
++      const segPt = (px: number, pz: number) => {
++        const vx = ex - sx, vz = ez - sz;
++        const L2 = vx * vx + vz * vz;
++        const t = L2 > 1e-9 ? Math.max(0, Math.min(1,
++          ((px - sx) * vx + (pz - sz) * vz) / L2)) : 0;
++        return Math.hypot(px - sx - vx * t, pz - sz - vz * t);
++      };
++      if (obstacles) for (const o of obstacles) {
++        if (!(o.r >= 0)) continue;
++        clear = Math.min(clear, segPt(o.x, o.z) - o.r);
++        if (clear < cap) return clear;
++      }
++      if (boxes) for (const b of boxes) {
++        const dx = target.x - b.x, dz = target.z - b.z;
++        if (dx * dx + dz * dz
++            > (horizDist + Math.hypot(b.hw, b.hd) + CAM.pullPad) ** 2)
++          continue;
++        // Local frame (same convention as allowedAt): segment vs
++        // AABB distance = 0 on intersect, else min over the four
++        // edges of segment-segment distance (endpoint sampling of
++        // both segments covers the convex case's closest pair
++        // only at endpoints, so do the proper 2D seg-seg).
++        const cos = Math.cos(b.rot), sin = Math.sin(b.rot);
++        const ax = (sx - b.x) * cos - (sz - b.z) * sin;
++        const az = (sx - b.x) * sin + (sz - b.z) * cos;
++        const bx = (ex - b.x) * cos - (ez - b.z) * sin;
++        const bz = (ex - b.x) * sin + (ez - b.z) * cos;
++        const segSeg = (cx: number, cz: number,
++            ddx: number, ddz: number) => {
++          const rx = bx - ax, rz = bz - az, sx = ddx - cx, sz = ddz - cz;
++          const den = rx * sz - rz * sx;
++          if (Math.abs(den) > 1e-12) {
++            const t = ((cx - ax) * sz - (cz - az) * sx) / den;
++            const u = ((cx - ax) * rz - (cz - az) * rx) / den;
++            if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return 0;
++          }
++          const ptSeg = (px: number, pz: number, qx: number,
++              qz: number, wx: number, wz: number) => {
++            const vx = wx - qx, vz = wz - qz, L2 = vx * vx + vz * vz;
++            const t = L2 > 1e-9 ? Math.max(0, Math.min(1,
++              ((px - qx) * vx + (pz - qz) * vz) / L2)) : 0;
++            return Math.hypot(px - qx - vx * t, pz - qz - vz * t);
++          };
++          return Math.min(ptSeg(ax, az, cx, cz, ddx, ddz),
++            ptSeg(bx, bz, cx, cz, ddx, ddz),
++            ptSeg(cx, cz, ax, az, bx, bz),
++            ptSeg(ddx, ddz, ax, az, bx, bz));
++        };
++        const hw = b.hw, hd = b.hd;
++        // Segment endpoint inside the box = crossing.
++        if ((Math.abs(ax) < hw && Math.abs(az) < hd)
++            || (Math.abs(bx) < hw && Math.abs(bz) < hd)) return 0;
++        clear = Math.min(clear,
++          segSeg(-hw, -hd, hw, -hd), segSeg(hw, -hd, hw, hd),
++          segSeg(hw, hd, -hw, hd), segSeg(-hw, hd, -hw, -hd));
++        if (clear < cap) return clear;
++      }
++      return clear;
++    };
++    // Drive69 lane08 slide-around (Ratin: camera changes at certain
++    // angles near vehicles). Pull-in alone is discontinuous at a
++    // parked gaadi's silhouette: hero beside a truck (doorstep,
++    // x1.3) turning at .5 rad/s spent 57% of frames collapsed to
++    // 0.21 m horiz / y4.90 top-down, because the ray entry jumps
++    // from full distance (miss) to ~0.2 m (corner hit) in one
++    // degree and the hard cap teleports the lens up. GTA slides
++    // the lens AROUND the bodywork instead: when the straight ray
++    // would collapse below 62% of horizDist (on foot / slow
++    // manoeuvre only — at driving speed pull-in+lift is brief and
++    // a sideways swing would fight steering), search yaw offsets
++    // for the smallest arc that restores >=92% reach, preferring
++    // the side already chosen (hysteresis, no flip-flop centred
++    // behind a truck). Offset eases (tau .12 s, cap 3 rad/s);
++    // pull-in below still runs along the deflected ray, so the
++    // lens can never clip while the arc catches up. Clear ray =
++    // want 0, so open-ground framing is bit-identical.
++    let wantDeflect = 0;
++    const allowedBase = allowedAt(yaw);
++    // Drive70 lane08: graze trigger (see clearAt) — slide before
++    // the inflated-boundary snap, not after it. Only computed in
++    // the slide-eligible regime; open ground clearance is large
++    // and framing stays bit-identical.
++    const slideEligible = (onFoot || Math.abs(speed) < 2.5)
++      && horizDist > 1e-6;
++    const clearBase = slideEligible ? clearAt(yaw, CAM.pullPad * .9) : Infinity;
++    // Trigger hysteresis: once committed to an arc, keep sliding
++    // until the straight ray is near-full — dropping to want=0 at
++    // 62% unwound the lens back through the truck (h155 probe).
++    if (slideEligible
++        && (clearBase < CAM.pullPad * .9
++          || allowedBase < Math.min(horizDist,
++            Math.max(this.pullMinDist * cosPitch * 1.15,
++              horizDist * (Math.abs(this.deflect) > .4 ? .92 : .62))))) {
++      let fullCost = Infinity, fullOff = 0;
++      let partCost = Infinity, partOff = 0, partAllow = -1;
++      // Search to 150deg: beside a long truck the same-side clearing
++      // arc grows past 90deg as the hero turns; capping at 86deg
++      // forced a side flip through the bodywork (~1 s collapsed).
++      // Drive70: .03 start for graze arcs, .06 step (search cost)
++      for (let m = .03; m <= 2.621; m += .06) for (const sgn of [1, -1]) {
++        const off = sgn * m, allow = allowedAt(yaw + off);
++        // Opposite-side arcs cost extra, heavily once committed:
++        // flipping sides crosses the bodywork (collapsed ~1 s).
++        const cost = m + (this.deflect !== 0
++          && Math.sign(off) !== Math.sign(this.deflect)
++          ? .18 + (Math.abs(this.deflect) > .4 ? 2.0 : 0) : 0);
++        // Drive70 lane08: a clearing arc must also clear the
++        // graze (clearance >= .8 pad), else the lens parks on the
++        // silhouette and the boundary snap returns on exit.
++        if (allow >= horizDist * .92
++            && clearAt(yaw + off, CAM.pullPad * .8) >= CAM.pullPad * .8) {
++          if (cost < fullCost) { fullCost = cost; fullOff = off; }
++        } else if (allow > partAllow + .05
++            || (allow > partAllow - .05 && cost < partCost)) {
++          partCost = cost; partOff = off; partAllow = Math.max(partAllow, allow);
++        }
++      }
++      // +.05 rad past the clearing arc: deflect lag (tau below)
++      // otherwise parks the ray exactly on the silhouette corner.
++      if (fullCost < Infinity)
++        wantDeflect = fullOff + Math.sign(fullOff) * .05;
++      else if (partAllow > allowedBase + .1) wantDeflect = partOff;
++    }
++    // Smooth the LENS yaw in continuous space, not the offset:
++    // hero turning beside a truck pins the lens south, then the
++    // clearing arc moves to the north side — offset smoothing
++    // flipped deflect -1.5 -> +1.5 straight through the truck
++    // (~1 s collapsed). Choosing the 2pi representation of the
++    // desired lens yaw nearest the current lens yaw arcs it
++    // around the east side instead. Clear ray: desired = yaw,
++    // same continuity, so unwind never crosses bodywork either.
++    let deflectRate = 0;
++    const desiredPosYaw = yaw + wantDeflect;
++    if (this.posYawS === null) this.posYawS = desiredPosYaw;
++    // Representation bias: continue arcing the way deflect is
++    // already going (desired opposite the lens is a coin flip
++    // otherwise, and the losing flip crosses the truck).
++    // Drive70 lane08: centre the candidate representations on the
++    // current lens yaw first — yaw accumulates unbounded over
++    // sustained turns, and with raw k in [-1,1] the long-way-round
++    // representation fell out of the candidate set on the second
++    // rotation at a house corner (unwind crossed the house again,
++    // 3.20 m jump, after the first rotation was fixed).
++    const centred = desiredPosYaw + 2 * Math.PI
++      * Math.round((this.posYawS - desiredPosYaw) / (2 * Math.PI));
++    let wrapped = centred, bestScore = Infinity;
++    for (const k of [-1, 0, 1]) {
++      const cand = centred + k * 2 * Math.PI;
++      let score = Math.abs(cand - this.posYawS)
++        - (this.deflect !== 0
++          && Math.sign(cand - this.posYawS) === -Math.sign(this.deflect)
++          ? .5 : 0);
++      // Committed arc: sample the unwind path itself. The short
++      // way home can cross the truck even when both endpoints are
++      // clear (h155 probe); a clear path beats a shorter blocked
++      // one by a wide margin.
++      if (Math.abs(this.deflect) > .4 && horizDist > 1e-6) {
++        // Drive70 lane08: sample CLEARANCE, not allowed reach —
++        // endpoint-clear grazes now report full reach even when
++        // the unwind path crosses bodywork, which chose the
++        // through-truck flip behind a gaadi (3.69 m one-frame
++        // jump). A crossing path is penalised, a clear path
++        // bonused, so the lens arcs the long way around.
++        let minClear = Infinity;
++        for (let i = 1; i < 8; i++)
++          minClear = Math.min(minClear, clearAt(
++            this.posYawS + (cand - this.posYawS) * i / 8,
++            CAM.pullPad * .8));
++        if (minClear >= CAM.pullPad * .8) score -= 1.2;
++        else if (minClear <= 0) score += 4; // > short-way + bias advantage, else unwind crosses the house corner (3.20 m jump)
++      }
++      if (score < bestScore) { bestScore = score; wrapped = cand; }
++    }
++    if (dt > 0) {
++      const step = (wrapped - this.posYawS)
++        * (1 - Math.exp(-dt / .08));
++      const applied = Math.max(-3 * dt, Math.min(3 * dt, step));
++      this.posYawS += applied; deflectRate = applied / dt - this.yawRate;
++    } else this.posYawS = wrapped;
++    const posYaw = this.posYawS;
++    this.deflect = wrapPi(posYaw - yaw);
++    const allowedNow = allowedAt(posYaw); // drive16: hard cap uses this, not the lead sample
+     let allowedHoriz = allowedNow;
+     // Drive13 swing lead: also cast where the camera yaw is heading
+     // (yawRate is the clamped total rate, drag springback included) so
+     // pull-in starts before a fast swing carries the lens into a wall.
+-    const swingLead = this.yawRate * CAM.pullLead;
++    // Drive69 lane08: lead must ride the DEFLECTED ray's rate.
++    // yawRate alone sampled where the undeflected yaw was heading
++    // (into the truck) while deflect cancelled it, so allowedHoriz
++    // stayed collapsed and pull-out never recovered while turning
++    // beside a gaadi (lens pinned 1.17 m for seconds).
++    const swingLead = (this.yawRate + deflectRate) * CAM.pullLead;
+     if (Math.abs(swingLead) > .02)
+-      allowedHoriz = Math.min(allowedHoriz, allowedAt(yaw + swingLead));
++      allowedHoriz = Math.min(allowedHoriz, allowedAt(posYaw + swingLead));
+     // Convert the horizontal cap back to a `dist` fraction (same pitch),
+     // never closer than pullMin to the target even if the obstacle is.
+     const minFrac = Math.min(1, this.pullMinDist / this.dist); // h14: floor from vehicle centre must clear its half-length
+@@ -847,12 +1091,20 @@
+ 
+     // Camera Y rides the filtered body height, not raw centre ground:
+     // a breaker at 50 bobbed the camera 8.5cm in 0.12s (drive4).
++    // Drive69 lane08 jump/crouch: on foot the lens followed 83% of
++    // a .42 m jump apex (rise .347 m) — hero barely left the frame
++    // centre, the world bobbed instead. Rising on foot eases at
++    // tau .45 (partial follow, hero rises in frame, landing dip
++    // unchanged); falling/crouch/terrain/driving keep tau .15, so
++    // crouch drop (.32 m) and canal-bank framing are untouched.
+     if (this.smoothY === null || Math.abs(ty - this.smoothY) > 1) this.smoothY = ty;
+-    else this.smoothY += (ty - this.smoothY) * (1 - Math.exp(-Math.max(0, dt) / .15));
++    else this.smoothY += (ty - this.smoothY)
++      * (1 - Math.exp(-Math.max(0, dt)
++        / (onFoot && ty > this.smoothY ? .45 : .15)));
+     const p: Vec3Like = {
+-      x: target.x - Math.sin(yaw) * cosPitch * effDist,
++      x: target.x - Math.sin(posYaw) * cosPitch * effDist,
+       y: Math.max(1.2, this.smoothY + Math.sin(pitch) * effDist + 1.6 + lift - thumpDip),
+-      z: target.z - Math.cos(yaw) * cosPitch * effDist,
++      z: target.z - Math.cos(posYaw) * cosPitch * effDist,
+     };
+     // Drive10 trauma shake: layered-sine jitter (no per-frame random =
+     // no white-noise buzz), applied to position + roll after lookAt.
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/camera/drive70Camera.test.ts work/rebuild/src/camera/drive70Camera.test.ts
+--- pristine/rebuild/src/camera/drive70Camera.test.ts	1970-01-01 00:00:00.000000000 +0000
++++ work/rebuild/src/camera/drive70Camera.test.ts	2026-12-23 13:30:37.653590440 +0000
+@@ -0,0 +1,164 @@
++// Drive70 lane08 camera: approach-angle sweep around vehicles/
++// houses (Ratin: camera flips/snaps near vehicles at certain
++// angles; GTA auto chase, view change only on player ask).
++// Finishes Drive69 lane08 slide-around + entry/drag/cycle gates,
++// adds graze-trigger + endpoint-clear pull-in + centred unwind
++// representations. Pre-fix sweep (base efeb533): turning beside
++// a truck 57% of frames collapsed <1 m horiz, lens y4.90
++// top-down; walking past a truck snapped 4.98 m in one frame at
++// the inflated-footprint boundary; house-corner turn jumped
++// 1.14 m. Run: node --experimental-strip-types
++// src/camera/drive70Camera.test.ts
++// @ts-ignore node builtin in test
++import { readFileSync } from 'node:fs';
++import { ChaseCamera } from './chase.ts';
++import { rigidViewActive } from './views.ts';
++
++let fails = 0;
++const ok = (n: string, c: boolean, x = '') => {
++  console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${x}`); if (!c) fails++; };
++const mkCam = (): any => ({
++  position: { x: 0, y: 0, z: 0,
++    copy(v: any) { this.x = v.x; this.y = v.y; this.z = v.z; } },
++  lookAt() {}, rotateZ() {}, fov: 58, updateProjectionMatrix() {},
++});
++type Box = { x: number; z: number; hw: number; hd: number; rot: number };
++function sweep(hero: (t: number) => { x: number; z: number },
++    heading: (t: number) => number, boxes: Box[],
++    o: { onFoot?: boolean; speed?: number | ((t: number) => number); dist?: number;
++      pullMin?: number; secs?: number } = {}) {
++  const cam = mkCam(), ch = new ChaseCamera(cam);
++  const dist = o.dist ?? 5.5;
++  ch.baseDist = dist; ch.pullMinDist = o.pullMin ?? 1.6;
++  ch.pitch = o.onFoot === false ? .18 : .24;
++  ch.snapTo(heading(0), dist);
++  let minD = 1e9, maxY = 0, maxJump = 0, coll = 0, frames = 0;
++  let prev: any = null;
++  const secs = o.secs ?? 20;
++  for (let i = 0; i < 60 * secs; i++) {
++    const t = i / 60, h = hero(t);
++    ch.update(1 / 60, t, { x: h.x, y: 0, z: h.z }, heading(t),
++      typeof o.speed === 'function' ? o.speed(t) : o.speed ?? 0, 0, o.onFoot !== false, [], boxes, 0, 0, null);
++    if (t >= 3) {
++      const d = Math.hypot(cam.position.x - h.x,
++        cam.position.z - h.z);
++      minD = Math.min(minD, d); maxY = Math.max(maxY, cam.position.y);
++      frames++; if (d < 1) coll++;
++      if (prev) maxJump = Math.max(maxJump, Math.hypot(
++        cam.position.x - prev.x, cam.position.y - prev.y,
++        cam.position.z - prev.z));
++    }
++    prev = { ...cam.position };
++  }
++  return { minD, maxY, maxJump, collPct: 100 * coll / frames, ch, cam };
++}
++const truck: Box = { x: 0, z: 0, hw: 1.1, hd: 3.2, rot: 0 };
++const house: Box = { x: 0, z: 0, hw: 3, hd: 2.5, rot: 0 };
++// Turn-in-place sweep: beside/behind gaadi, beside/corner house,
++// both directions, slow + fast. No collapse, no snap, no
++// top-down. House corner runs two full rotations (unwind
++// representation bug only showed on the second).
++for (const dir of [1, -1]) for (const rate of [.5, 1.5])
++  for (const [name, hero, box] of [
++    ['beside truck', { x: 1.3, z: .8 }, truck],
++    ['behind truck', { x: 0, z: -3.6 }, truck],
++    ['beside house', { x: 3.4, z: 0 }, house],
++    ['house corner', { x: 3.4, z: 2.9 }, house],
++  ] as const) {
++    const r = sweep(() => hero,
++      t => t < 3 ? 0 : dir * (t - 3) * rate, [box]);
++    ok(`Drive70 turn ${name} dir${dir} ${rate}rad/s no collapse/snap`,
++      r.collPct === 0 && r.minD > 1.1 && r.maxY < 3.6
++        && r.maxJump < .5,
++      `minD=${r.minD.toFixed(2)} maxY=${r.maxY.toFixed(2)} `
++        + `jump=${r.maxJump.toFixed(3)} coll=${r.collPct.toFixed(0)}%`);
++  }
++// Walk past a parked gaadi (doorstep squeeze): was a 4.98 m
++// one-frame overhead snap at the inflated boundary.
++{
++  const r = sweep(t => ({ x: 1.3,
++      z: -7 + Math.min(14, Math.max(0, t - 3) * 1.6) }),
++    () => 0, [truck], { secs: 14 });
++  ok('Drive70 walk past truck: no boundary snap',
++    r.maxJump < .15 && r.collPct === 0 && r.maxY < 3,
++    `jump=${r.maxJump.toFixed(3)} minD=${r.minD.toFixed(2)}`);
++}
++// Slow driving manoeuvres: turn beside a gaadi + reverse beside
++// a house (slide eligible <2.5 m/s; was jump 1.63 / 2.11 m).
++{
++  const r = sweep(() => ({ x: 2.6, z: 0 }),
++    t => t < 3 ? 0 : (t - 3) * .4, [truck],
++    { onFoot: false, speed: 2, dist: 9.4, pullMin: 4.6 });
++  ok('Drive70 slow drive turn beside truck no snap',
++    r.maxJump < .55 && r.collPct === 0,
++    `jump=${r.maxJump.toFixed(3)} minD=${r.minD.toFixed(2)}`);
++  const rv = sweep(() => ({ x: 4.2, z: 0 }), () => 0, [house],
++    { onFoot: false, speed: t => t < 3 ? 0 : -1.5, dist: 7.4, pullMin: 3.4, secs: 12 });
++  ok('Drive70 reverse beside house no snap',
++    rv.maxJump < .55 && rv.collPct === 0,
++    `jump=${rv.maxJump.toFixed(3)} minD=${rv.minD.toFixed(2)}`);
++}
++// Open ground: slide never engages, lens dead behind hero.
++{
++  const r = sweep(() => ({ x: 0, z: 0 }), () => .7, [], { secs: 6 });
++  const lensYaw = Math.atan2(-r.cam.position.x, -r.cam.position.z);
++  ok('Drive70 open ground lens dead behind (no deflect)',
++    Math.abs(lensYaw - .7) < 1e-6
++      && Math.abs(r.ch.viewYaw - .7) < 1e-6,
++    `lensYaw=${lensYaw.toFixed(4)}`);
++}
++// Driving at speed: slide gated off, lens yaw stays chase yaw.
++{
++  const r = sweep(() => ({ x: 1.3, z: .8 }), () => 0, [truck],
++    { onFoot: false, speed: 5, dist: 7.4, pullMin: 3.4, secs: 6 });
++  ok('Drive70 driving-speed slide gated off',
++    Math.abs(r.ch.viewYaw) < .02, `viewYaw=${r.ch.viewYaw.toFixed(3)}`);
++}
++// Jump/crouch lens (Drive69): partial jump follow, crouch intact.
++function targetTrace(ty: (t: number) => number) {
++  const cam = mkCam(), ch = new ChaseCamera(cam);
++  ch.baseDist = 5.5; ch.pullMinDist = 1.6; ch.snapTo(0, 5.5);
++  let base = 0, peak = 0, lo = 1e9;
++  for (let i = 0; i < 600; i++) {
++    const t = i / 60;
++    ch.update(1 / 60, t, { x: 0, y: ty(t), z: 0 }, 0, 0, 0,
++      true, [], [], 0, 0, null);
++    if (i === 179) { base = cam.position.y; peak = base; lo = base; }
++    if (t >= 3) { peak = Math.max(peak, cam.position.y);
++      lo = Math.min(lo, cam.position.y); }
++  }
++  return { rise: peak - base, drop: base - lo };
++}
++{
++  const v0 = Math.sqrt(2 * 9.81 * .42), T = 2 * v0 / 9.81;
++  const j = targetTrace(t => { const u = t - 3;
++    return u > 0 && u < T ? v0 * u - 4.905 * u * u : 0; });
++  ok('Drive70 jump lens partial follow (was .347 of .42 apex)',
++    j.rise > .1 && j.rise < .26 && j.drop < .09,
++    `rise=${j.rise.toFixed(3)} dip=${j.drop.toFixed(3)}`);
++  const c = targetTrace(t => t < 3 ? 0
++    : t < 4.5 ? -Math.min(.32, .44 * (t - 3))
++    : -.32 + Math.min(.32, .44 * (t - 4.5)));
++  ok('Drive70 crouch lens drop intact .32',
++    Math.abs(c.drop - .32) < .02, `drop=${c.drop.toFixed(3)}`);
++}
++// View change only on player ask: rigid views never own the lens
++// during entry/exit/dialogue/on foot; main gates cycle + drag.
++ok('Drive70 rigid views gated by entry/onFoot/dlg',
++  rigidViewActive('hood', false, false, false)
++  && rigidViewActive('top', false, false, false)
++  && !rigidViewActive('hood', false, false, true)
++  && !rigidViewActive('driver', true, false, false)
++  && !rigidViewActive('top', false, true, false)
++  && !rigidViewActive('chase', false, false, false)
++  && !rigidViewActive('close', false, false, false));
++{
++  const main = readFileSync(new URL('../main.ts', import.meta.url),
++    'utf8');
++  ok('Drive70 main wires rigid gate + entry cycle/drag gates',
++    main.includes('rigidViewActive(CAM_VIEWS[camView], onFoot, !!dlg, !!entry)')
++    && main.includes('if (entry) return; // Drive70 lane08')
++    && main.includes('&& !entry && (onFoot || camView < 2)'));
++}
++if (fails) throw new Error(`drive70Camera.test: ${fails} FAIL`);
++console.log('drive70Camera.test: PASS');
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/camera/views.ts work/rebuild/src/camera/views.ts
+--- pristine/rebuild/src/camera/views.ts	2026-12-23 13:30:37.470557982 +0000
++++ work/rebuild/src/camera/views.ts	2026-12-23 13:30:37.653082548 +0000
+@@ -212,3 +212,16 @@
+   const gazeP = Math.max(-.06, Math.min(.06, p));
+   return { eyeY, lookY: eyeY - a.lookDrop - Math.sin(gazeP) * 6 };
+ }
++
++/** Drive69 lane08: rigid hood/driver/top actually owns the lens.
++ *  Was main.ts `!onFoot && camView>=2 && !dlg` — entry/exit keeps
++ *  onFoot=false for the whole door animation, so re-entering in
++ *  hood view cut to the bonnet eye mid-swing with the hero (kept
++ *  visible by heroHiddenInView's entry gate) filling the lens,
++ *  and exiting in top view watched the step-down from 26 m.
++ *  Chase owns entry/exit; rigid resumes once seated. */
++export function rigidViewActive(view: CamView, onFoot: boolean,
++    dlg: boolean, entry: boolean): boolean {
++  return (view === 'hood' || view === 'driver' || view === 'top')
++    && !onFoot && !dlg && !entry;
++}
+diff -ruN '--exclude=node_modules' '--exclude=dist' pristine/rebuild/src/main.ts work/rebuild/src/main.ts
+--- pristine/rebuild/src/main.ts	2026-12-23 13:30:37.470680646 +0000
++++ work/rebuild/src/main.ts	2026-12-23 13:30:37.656171551 +0000
+@@ -13,7 +13,7 @@
+   paintGate, scrubHalfW, segmentCount, MARK_GAP_BREAK_M,
+   burnoutStampDue } from './world/skidMarks'; // Drive37 X07 skid/drift marks
+ import { ChaseCamera, parseProofCam, CHASE_PITCH } from './camera/chase'; // w33 + Drive51 w17 pitch
+-import { CAM_VIEWS, nextCamView, viewAnchor, heroHiddenInView, speedCue, rigidShake, rigidLookAhead, shiftKick, camViewLabel, FOOT_CAM_DISTS, FOOT_CAM_LABELS, nextFootCam, rigidEyeY } from './camera/views'; // Drive65 laneF anchors/cue; Drive68 lane08 rigid shake/look + shift kick
++import { CAM_VIEWS, nextCamView, viewAnchor, heroHiddenInView, speedCue, rigidShake, rigidLookAhead, shiftKick, camViewLabel, FOOT_CAM_DISTS, FOOT_CAM_LABELS, nextFootCam, rigidEyeY, rigidViewActive } from './camera/views'; // Drive70 lane08 entry gate (from Drive69 lane08) // Drive65 laneF anchors/cue; Drive68 lane08 rigid shake/look + shift kick
+ import { chooseDialoguePose, scoreDialoguePose, panelFraming,
+   nameplateModel, escapeHtml, talkableState, dlgStagePlan, dlgAuthoredDist,
+   DLG_TALK_RANGE, DLG_STAGE_MARK, DLG_STAGE_SPEED, DLG_STAGE_ARRIVE,
+@@ -1666,7 +1666,12 @@
+ addEventListener('blur', () => { drag = false; dragId = -1; chase.releaseDrag(); });
+ let dragX = 0, dragY = 0;
+ addEventListener('pointerdown', e => { dragX = e.clientX; dragY = e.clientY; });
+-addEventListener('pointermove', e => { if (drag && e.pointerId === dragId && !dlg) {
++// Drive70 lane08 (from Drive69): drag only while chase owns the
++// lens. In hood/driver/top the rigid eye ignores dragYaw, so
++// orbiting there silently wound up an offset that sprang back on
++// return to chase; entry/dialogue likewise own the lens.
++addEventListener('pointermove', e => { if (drag && e.pointerId === dragId && !dlg
++    && !entry && (onFoot || camView < 2)) {
+   const dx = e.movementX || e.clientX - dragX, dy = e.movementY || e.clientY - dragY;
+   dragX = e.clientX; dragY = e.clientY;
+   if (isFinite(dx) && isFinite(dy)) chase.drag(dx, dy, performance.now() / 1000); } });
+@@ -3454,6 +3459,7 @@
+ // V/C and the touch camera pair. Driving only (foot V/C never
+ // cycled: C is crouch there, V is dead — Drive63 lane01 teaching).
+ function cycleCam(dir: 1 | -1) {
++  if (entry) return; // Drive70 lane08: view change only on player ask, never mid door-swing (cut the lens); seated/on-foot only
+   // Drive68 lane12: V on foot cycles chase distance (was dead:
+   // C is crouch there, so 5.5m was the only foot framing).
+   // Riding keeps its rideCam; dialogue never reaches here.
+@@ -8087,7 +8093,7 @@
+     if (Math.abs(cue.vignette - speedVigShown) > .01) {
+       speedVigShown = cue.vignette;
+       speedVigEl.style.opacity = cue.vignette.toFixed(3); } }
+-  if (!onFoot && camView >= 2 && !dlg) { // Drive60 w09 hood/driver/top rigid views
++  if (rigidViewActive(CAM_VIEWS[camView], onFoot, !!dlg, !!entry)) { // Drive60 w09 rigid views; Drive70 lane08 entry gate (chase owns entry/exit)
+     const fx = Math.sin(ih), fz = Math.cos(ih), lx = fz, lz = -fx;
+     if (camView === 4) { const tf = topViewFrame(readout.kmh); // Drive67 lane08 top frame opens with speed
+       cam.position.set(ix - fx * tf.back, gy + tf.height, iz - fz * tf.back);

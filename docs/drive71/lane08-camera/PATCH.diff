@@ -1,0 +1,419 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index 21a7895..a20857c 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive71Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/camera/chase.ts b/rebuild/src/camera/chase.ts
+index 332d3e2..ee3f50c 100644
+--- a/rebuild/src/camera/chase.ts
++++ b/rebuild/src/camera/chase.ts
+@@ -229,6 +229,8 @@ export class ChaseCamera {
+   topKmh = 0; // Drive70 lane09: this gaadi's SPECS.maxKmh for effort shake (0 = off: foot/riding/cycle)
+   private accelS = 0; // smoothed accel for surge FOV/dist (tau .25s)
+   private dragYaw = 0; private dragPitch = 0; private dragging = false;
++  private dragPitchS = 0; // Drive71 lane08: applied drag pitch, rate-capped (below)
++  private prevEndpointClear = Infinity; // Drive71 lane08: last frame lens-endpoint clearance, slows the arc into geometry
+   private pitchS = .24; // Drive51 w17: smoothed pitch (vehicle switch eases, no .77m lens pop)
+   private prevHeading: number | null = null;
+   private prevVelAngle: number | null = null; // drive13: drift feedforward
+@@ -286,7 +288,7 @@ export class ChaseCamera {
+   snapTo(heading: number, dist: number) {
+     this.yaw = heading; this.baseDist = dist;
+     this.dist = dist * .88; // lowK rest framing: no ease-in slide
+-    this.dragYaw = 0; this.dragPitch = 0; this.dragging = false;
++    this.dragYaw = 0; this.dragPitch = 0; this.dragPitchS = 0; this.dragging = false; this.prevEndpointClear = Infinity;
+     this.pitchS = this.pitch; // w17: spawn frame already at pitch
+     this.alignTarget = null; this.alignExplicit = false;
+     this.reversing = false; this.revIntentT = 0; this.revCommit = false;
+@@ -665,7 +667,16 @@ export class ChaseCamera {
+     // pitch unchanged (.24 on foot/cycle/scooter/auto/tractor) = bit-identical.
+     this.pitchS += (this.pitch - this.pitchS)
+       * (1 - Math.exp(-Math.max(0, dt) / .3));
+-    const pitch = Math.max(.05, Math.min(.75, this.pitchS + this.dragPitch));
++    // Drive71 lane08: drag pitch was applied raw — a fast mouse
++    // flick (dy 60px/frame) teleported the lens 0.87 m/frame
++    // vertically, while drag YAW is already rate-capped via
++    // posYawS (3 rad/s). Ease + cap applied pitch at 2.5 rad/s;
++    // steady drag framing identical, springback unchanged.
++    { const step = (this.dragPitch - this.dragPitchS)
++        * (1 - Math.exp(-Math.max(0, dt) / .07));
++      const cap = 2.5 * Math.max(0, dt);
++      this.dragPitchS += Math.max(-cap, Math.min(cap, step)); }
++    const pitch = Math.max(.05, Math.min(.75, this.pitchS + this.dragPitchS));
+     // Drive13 low-speed framing: full baseDist at a standstill (7.4m
+     // pickup) put the camera outside a 5.5m-radius parking turn and
+     // into the houses on village lanes, vehicle small in frame. Sit
+@@ -825,25 +836,38 @@ export class ChaseCamera {
+     // and arcs the lens a degree or two around the corner instead.
+     const clearAt = (sampleYaw: number, cap = Infinity) => { // cap: early-out once below it (callers only compare vs pad fractions)
+       let clear = Infinity;
+-      // Measure from 1.6 m out: the hero's own doorstep proximity
+-      // (0.2 m off the bodywork) caps segment clearance no matter
+-      // the arc, so including the first stretch makes every
+-      // clearing arc look like a graze and the slide never engages.
++      // Measure from 1.6 m out ONLY for doorstep geometry (hero
++      // within pullPad of its surface: 0.2 m off the bodywork
++      // caps segment clearance no matter the arc, so including
++      // the first stretch makes every clearing arc look like a
++      // graze and the slide never engages). Drive71 lane08: the
++      // blanket 1.6 m skip blinded clearance to everything near
++      // the hero — beside a tree/pole circle (r.35, surface
++      // 0.4 m away) the unwind path straight through the trunk
++      // sampled as clear, then allowedNow collapsed at the real
++      // silhouette and the lens teleported 4.37 m overhead.
++      // Non-doorstep geometry is measured from the hero: its
++      // surface is >= pullPad away, so it cannot cap clearance
++      // below the .8*pad clearing threshold by proximity alone.
+       const skip = Math.min(horizDist, 1.6);
+       const sx = target.x - Math.sin(sampleYaw) * skip;
+       const sz = target.z - Math.cos(sampleYaw) * skip;
+       const ex = target.x - Math.sin(sampleYaw) * horizDist;
+       const ez = target.z - Math.cos(sampleYaw) * horizDist;
+-      const segPt = (px: number, pz: number) => {
+-        const vx = ex - sx, vz = ez - sz;
++      const segPt = (px: number, pz: number,
++          ax0: number, az0: number) => {
++        const vx = ex - ax0, vz = ez - az0;
+         const L2 = vx * vx + vz * vz;
+         const t = L2 > 1e-9 ? Math.max(0, Math.min(1,
+-          ((px - sx) * vx + (pz - sz) * vz) / L2)) : 0;
+-        return Math.hypot(px - sx - vx * t, pz - sz - vz * t);
++          ((px - ax0) * vx + (pz - az0) * vz) / L2)) : 0;
++        return Math.hypot(px - ax0 - vx * t, pz - az0 - vz * t);
+       };
+       if (obstacles) for (const o of obstacles) {
+         if (!(o.r >= 0)) continue;
+-        clear = Math.min(clear, segPt(o.x, o.z) - o.r);
++        const doorstep = Math.hypot(o.x - target.x, o.z - target.z)
++          - o.r < CAM.pullPad;
++        clear = Math.min(clear, segPt(o.x, o.z,
++          doorstep ? sx : target.x, doorstep ? sz : target.z) - o.r);
+         if (clear < cap) return clear;
+       }
+       if (boxes) for (const b of boxes) {
+@@ -857,8 +881,19 @@ export class ChaseCamera {
+         // both segments covers the convex case's closest pair
+         // only at endpoints, so do the proper 2D seg-seg).
+         const cos = Math.cos(b.rot), sin = Math.sin(b.rot);
+-        const ax = (sx - b.x) * cos - (sz - b.z) * sin;
+-        const az = (sx - b.x) * sin + (sz - b.z) * cos;
++        // Drive71 lane08: doorstep test as for circles above.
++        const hx = Math.abs(dx * cos - dz * sin) - b.hw;
++        const hz = Math.abs(dx * sin + dz * cos) - b.hd;
++        // Boxes keep a wider doorstep (.6): walking past a gaadi
++        // corner at .4 m surface distance, full-segment clearance
++        // triggered a 3 rad/s arc (0.218 m/frame, Drive70 walk-
++        // past regression); the skip segment is the tuned path.
++        const doorstep = Math.hypot(Math.max(hx, 0), Math.max(hz, 0))
++          + Math.min(Math.max(hx, hz), 0) < .6;
++        const wx = doorstep ? sx : target.x;
++        const wz = doorstep ? sz : target.z;
++        const ax = (wx - b.x) * cos - (wz - b.z) * sin;
++        const az = (wx - b.x) * sin + (wz - b.z) * cos;
+         const bx = (ex - b.x) * cos - (ez - b.z) * sin;
+         const bz = (ex - b.x) * sin + (ez - b.z) * cos;
+         const segSeg = (cx: number, cz: number,
+@@ -916,14 +951,26 @@ export class ChaseCamera {
+     // the inflated-boundary snap, not after it. Only computed in
+     // the slide-eligible regime; open ground clearance is large
+     // and framing stays bit-identical.
+-    const slideEligible = (onFoot || Math.abs(speed) < 2.5)
+-      && horizDist > 1e-6;
++    // Drive71 lane08: slide was gated off above 2.5 m/s, so a
++    // village-speed turn beside a house (5 m/s, .5 rad/s) had no
++    // arc to take: pull-in collapsed to 1.07 m / y5.48 top-down
++    // with a 1.70 m one-frame snap. Severe collapse (<40% reach)
++    // now slides at up to 8 m/s too — GTA arcs around the house;
++    // graze trigger stays slow-only (below) and highway speed
++    // keeps pull-in only, so steering is not fought at pace.
++    const slowSlide = onFoot || Math.abs(speed) < 2.5;
++    // Turning only: straight-line collapse at speed is brief
++    // (pull-in handles it, Drive42 wall/tree cases); a sustained
++    // turn beside a house is where the arc must take over.
++    const slideEligible = horizDist > 1e-6 && (slowSlide
++      || (Math.abs(speed) < 8 && Math.abs(headingRate) > .12
++        && allowedBase < horizDist * .4));
+     const clearBase = slideEligible ? clearAt(yaw, CAM.pullPad * .9) : Infinity;
+     // Trigger hysteresis: once committed to an arc, keep sliding
+     // until the straight ray is near-full — dropping to want=0 at
+     // 62% unwound the lens back through the truck (h155 probe).
+     if (slideEligible
+-        && (clearBase < CAM.pullPad * .9
++        && ((slowSlide && clearBase < CAM.pullPad * .9)
+           || allowedBase < Math.min(horizDist,
+             Math.max(this.pullMinDist * cosPitch * 1.15,
+               horizDist * (Math.abs(this.deflect) > .4 ? .92 : .62))))) {
+@@ -956,6 +1003,7 @@ export class ChaseCamera {
+       if (fullCost < Infinity)
+         wantDeflect = fullOff + Math.sign(fullOff) * .05;
+       else if (partAllow > allowedBase + .1) wantDeflect = partOff;
++
+     }
+     // Smooth the LENS yaw in continuous space, not the offset:
+     // hero turning beside a truck pins the lens south, then the
+@@ -1010,7 +1058,17 @@ export class ChaseCamera {
+     if (dt > 0) {
+       const step = (wrapped - this.posYawS)
+         * (1 - Math.exp(-dt / .08));
+-      const applied = Math.max(-3 * dt, Math.min(3 * dt, step));
++      // Drive71 lane08: ease the arc as the lens endpoint nears
++      // geometry (last frame's clearance): at full 3 rad/s the
++      // endpoint's tangential speed carries it deep into a truck
++      // side between frames while radial pull-in retreats along
++      // the wrong axis, exiting via cap snap / corner clip.
++      // Floor .3 keeps the lens following a turning hero.
++      const arcK = isFinite(this.prevEndpointClear)
++        ? Math.max(.3, Math.min(1,
++            (this.prevEndpointClear + .02) / .2)) : 1;
++      const cap = 3 * dt * arcK;
++      const applied = Math.max(-cap, Math.min(cap, step));
+       this.posYawS += applied; deflectRate = applied / dt - this.yawRate;
+     } else this.posYawS = wrapped;
+     const posYaw = this.posYawS;
+@@ -1059,9 +1117,18 @@ export class ChaseCamera {
+     // The hard cap only bites when allowed shrinks faster than the
+     // capped smoothing can follow (fast swing, teleport/spawn); in
+     // normal driving allowed moves continuously and it never engages.
++    const pullFrac0 = this.pullFrac; // Drive71 lane08: frame-start, caps total pull travel below
+     let pullDelta = (wantFrac - this.pullFrac)
+       * (1 - Math.exp(-Math.max(0, dt) * rate));
+-    const maxPullDelta = (pullDelta < 0 ? CAM.pullInSpeed : CAM.pullOutSpeed)
++    // Drive71 lane08: endpoint near/inside geometry (arcing into
++    // a truck corner between house and gaadi): radial retreat at
++    // pullInSpeed loses to the endpoint's tangential speed and
++    // the lens ends deep inside, exiting via cap snap. Retreat
++    // 2.5x faster while the endpoint is inside/at geometry — still
++    // velocity-capped (no teleport), clip exits in 1-2 frames.
++    const pullInNow = CAM.pullInSpeed
++      * (this.prevEndpointClear < .02 ? 2.5 : 1);
++    const maxPullDelta = (pullDelta < 0 ? pullInNow : CAM.pullOutSpeed)
+       * Math.max(0, dt) / Math.max(this.dist, 1e-6);
+     pullDelta = Math.max(-maxPullDelta, Math.min(maxPullDelta, pullDelta));
+     this.pullFrac += pullDelta;
+@@ -1088,10 +1155,78 @@ export class ChaseCamera {
+     // still >= floorFrac by construction, so steady framing is
+     // unchanged; transient clearance is now the steady bound
+     // pullPad - pullSlack*cos(pitch) = 0.136 m. Trace-gated.
+-    if (fracNow < 1)
+-      this.pullFrac = Math.min(this.pullFrac,
+-        Math.min(1, allowedNow / horizDist)
+-          + CAM.pullSlack / Math.max(this.dist, 1e-6));
++    // Drive71 lane08: allowedNow is discontinuous at a REAL
++    // silhouette whose entry sits near the target (hero beside a
++    // tree/pole circle r.35, between truck and house, traffic
++    // gaadi crossing the ray): one frame the endpoint-clear graze
++    // keeps full reach, next frame the ray clips real geometry
++    // and allowedNow ~= 0, so this hard cap teleported the lens
++    // 4.37 m (circle) / 4.14 m (traffic) / 1.46 m (sandwich)
++    // overhead in one frame. The cap exists to keep the lens out
++    // of geometry — when the lens ENDPOINT itself clears real
++    // geometry by > shakeMargin, only the view segment is briefly
++    // occluded, and the velocity-capped pull smoothing above
++    // (16 m/s) brings the lens in over ~0.3 s with no snap and
++    // no clip. Endpoint inside/near geometry (spawn in a wall,
++    // obstacle reaching the lens): cap engages exactly as before.
++    let endpointClear = Infinity;
++    { // Drive71 lane08: always, feeds next frame's arc slowdown
++      // Judge clearance at the frame-start radius: the smoothed
++      // endpoint can already be inside a corner it swung into
++      // this frame (sandwich probe: clear .25 -> inside in one
++      // frame at 3 rad/s), which read as spawn-in-wall and
++      // uncapped the snap. At frame-start radius it is merely
++      // near, so the rate-limited retreat applies.
++      const r0 = this.dist * Math.max(this.pullFrac, pullFrac0);
++      const ex = target.x - Math.sin(posYaw) * cosPitch * r0;
++      const ez = target.z - Math.cos(posYaw) * cosPitch * r0;
++      if (obstacles) for (const o of obstacles) {
++        if (!(o.r >= 0)) continue;
++        endpointClear = Math.min(endpointClear,
++          Math.hypot(ex - o.x, ez - o.z) - o.r);
++      }
++      if (boxes) for (const b of boxes) {
++        const dx = ex - b.x, dz = ez - b.z;
++        if (dx * dx + dz * dz
++            > (Math.hypot(b.hw, b.hd) + CAM.shakeMargin) ** 2) continue;
++        const cos = Math.cos(b.rot), sin = Math.sin(b.rot);
++        const lx = Math.abs(dx * cos - dz * sin) - b.hw;
++        const lz = Math.abs(dx * sin + dz * cos) - b.hd;
++        endpointClear = Math.min(endpointClear,
++          Math.hypot(Math.max(lx, 0), Math.max(lz, 0))
++            + Math.min(Math.max(lx, lz), 0));
++      }
++    }
++    // Engage at pullPad, not shakeMargin: a lens arcing at
++      // 3 rad/s covers the last 0.12 m to a wall inside one
++      // frame and arrives already inside (uncapped snap);
++      // starting the rate-limited retreat at pullPad keeps the
++      // endpoint out (probe sandwich/traffic clip=0).
++      if (fracNow < 1 && endpointClear <= CAM.pullPad) {
++      // Drive71 lane08: endpoint near but not inside geometry
++      // (lens arcing through the blocked side between truck and
++      // house, where no clearing arc exists): the cap engaging
++      // at shakeMargin still snapped 1.38 m in one frame.
++      // Rate-limit the cap so TOTAL pull travel this frame stays
++      // within pullInSpeed — the lens retreats at 16 m/s, faster
++      // than traffic/obstacle approach. A shallow corner clip
++      // (clear > -.2, arcing into a truck corner) stays
++      // rate-limited too: uncapping there was the 1.38 m snap,
++      // and the retreat exits the corner in 2-3 frames. Only a
++      // DEEP endpoint arrived at in one frame (spawn/teleport
++      // inside a wall: last frame clear, now <-.2) teleports out
++      // via the uncapped cap; arcing in gradually (last frame
++      // already near/inside) stays rate-limited.
++      const capFrac = Math.min(1, allowedNow / horizDist)
++        + CAM.pullSlack / Math.max(this.dist, 1e-6);
++      this.pullFrac = Math.min(this.pullFrac, endpointClear < -.2
++          && this.prevEndpointClear > 0
++        ? capFrac
++        : Math.max(capFrac, pullFrac0
++            - pullInNow * Math.max(0, dt)
++              / Math.max(this.dist, 1e-6)));
++    }
++    this.prevEndpointClear = endpointClear;
+     // DRIVE17: same floor fix for the final distance — when blocked
+     // before the floor, effDist may go below CAM.pullMin down to the
+     // actual-ray allowed reach (hard cap above bounds pullFrac to
+diff --git a/rebuild/src/camera/drive71Camera.test.ts b/rebuild/src/camera/drive71Camera.test.ts
+new file mode 100644
+index 0000000..2345441
+--- /dev/null
++++ b/rebuild/src/camera/drive71Camera.test.ts
+@@ -0,0 +1,130 @@
++// Drive71 lane08 camera: worst remaining flips/clips near
++// vehicles/houses after Drive70. Expanded angle sweep found:
++// turning beside a small circle (tree/pole r.35) snapped the
++// lens 4.37 m overhead (clearAt's blanket 1.6 m skip blinded
++// clearance to near-hero geometry, unwind crossed the trunk,
++// hard cap teleported); traffic gaadi crossing the ray while
++// hero turns 4.14 m; hero between truck and house 1.46 m;
++// village-speed driving turn beside a house (slide gated off
++// >2.5 m/s) collapsed 1.07 m/y5.48 with 1.70 m snap; fast
++// mouse pitch flick teleported lens 0.87 m/frame (drag pitch
++// raw, drag yaw already rate-capped). Run:
++// node --experimental-strip-types src/camera/drive71Camera.test.ts
++import { ChaseCamera } from './chase.ts';
++
++let fails = 0;
++const ok = (n: string, c: boolean, x = '') => {
++  console.log(`${c ? 'PASS' : 'FAIL'} ${n} ${x}`); if (!c) fails++; };
++const mkCam = (): any => ({
++  position: { x: 0, y: 0, z: 0,
++    copy(v: any) { this.x = v.x; this.y = v.y; this.z = v.z; } },
++  lookAt() {}, rotateZ() {}, fov: 58, updateProjectionMatrix() {},
++});
++type Box = { x: number; z: number; hw: number; hd: number; rot: number };
++type Circ = { x: number; z: number; r: number };
++function sweep(hero: (t: number) => { x: number; z: number },
++    heading: (t: number) => number, boxes: Box[], circs: Circ[] = [],
++    o: { onFoot?: boolean; speed?: number; dist?: number;
++      pullMin?: number; secs?: number;
++      drag?: (t: number, ch: any) => void;
++      dyn?: (t: number) => Box[] } = {}) {
++  const cam = mkCam(), ch = new ChaseCamera(cam);
++  const dist = o.dist ?? 5.5;
++  ch.baseDist = dist; ch.pullMinDist = o.pullMin ?? 1.6;
++  ch.pitch = o.onFoot === false ? .18 : .24;
++  ch.snapTo(heading(0), dist);
++  let minD = 1e9, maxY = 0, maxJump = 0, coll = 0, frames = 0, clip = 0;
++  let prev: any = null;
++  const secs = o.secs ?? 16;
++  for (let i = 0; i < 60 * secs; i++) {
++    const t = i / 60, h = hero(t);
++    const bx = o.dyn ? o.dyn(t) : boxes;
++    if (o.drag && t >= 3) o.drag(t, ch);
++    ch.update(1 / 60, t, { x: h.x, y: 0, z: h.z }, heading(t),
++      o.speed ?? 0, 0, o.onFoot !== false, circs, bx, 0, 0, null);
++    if (t >= 3) {
++      const d = Math.hypot(cam.position.x - h.x,
++        cam.position.z - h.z);
++      minD = Math.min(minD, d); maxY = Math.max(maxY, cam.position.y);
++      frames++; if (d < 1) coll++;
++      for (const b of bx) {
++        const dx = cam.position.x - b.x, dz = cam.position.z - b.z;
++        const c = Math.cos(b.rot), s = Math.sin(b.rot);
++        if (Math.abs(dx * c - dz * s) < b.hw
++          && Math.abs(dx * s + dz * c) < b.hd) clip++;
++      }
++      for (const q of circs)
++        if (Math.hypot(cam.position.x - q.x,
++          cam.position.z - q.z) < q.r) clip++;
++      if (prev) maxJump = Math.max(maxJump, Math.hypot(
++        cam.position.x - prev.x, cam.position.y - prev.y,
++        cam.position.z - prev.z));
++    }
++    prev = { ...cam.position };
++  }
++  return { minD, maxY, maxJump, collPct: 100 * coll / frames, clip };
++}
++const truck: Box = { x: 0, z: 0, hw: 1.1, hd: 3.2, rot: 0 };
++const house: Box = { x: 0, z: 0, hw: 3, hd: 2.5, rot: 0 };
++const turn = (rate: number) => (t: number) =>
++  t < 3 ? 0 : (t - 3) * rate;
++// Small circles (trees/poles/wells): was 4.37 m snap, 5% collapsed.
++for (const r of [.35, .9]) {
++  const q = sweep(() => ({ x: r + .4, z: 0 }), turn(1), [],
++    [{ x: 0, z: 0, r }]);
++  ok(`Drive71 turn beside circle r${r} no snap/collapse/clip`,
++    q.maxJump < .35 && q.collPct === 0 && q.clip === 0 && q.minD > 3,
++    `jump=${q.maxJump.toFixed(3)} minD=${q.minD.toFixed(2)} clip=${q.clip}`);
++}
++// Traffic gaadi crosses the ray while hero turns: was 4.14 m.
++{
++  const q = sweep(() => ({ x: 2, z: 0 }), turn(.6), [], [],
++    { secs: 12, dyn: t => [{ x: 0,
++      z: -16 + Math.min(32, Math.max(0, t - 3) * 6),
++      hw: 1.1, hd: 3.2, rot: 0 }] });
++  ok('Drive71 traffic crossing ray: no teleport',
++    q.maxJump < .95 && q.collPct < 2,
++    `jump=${q.maxJump.toFixed(3)} minD=${q.minD.toFixed(2)} clip=${q.clip}`);
++}
++// Hero between truck and house, turning: no clearing arc exists,
++// passage must be a bounded retreat, not a 1.46 m snap. Clip
++// frames are the honest remainder (corner through lens edge).
++{
++  const q = sweep(() => ({ x: 2.1, z: 0 }), turn(.8),
++    [truck, { x: 6.1, z: 0, hw: 3, hd: 2.5, rot: 0 }]);
++  ok('Drive71 sandwich truck|hero|house bounded retreat',
++    q.maxJump < .75 && q.clip <= 12,
++    `jump=${q.maxJump.toFixed(3)} minD=${q.minD.toFixed(2)} `
++    + `coll=${q.collPct.toFixed(0)}% clip=${q.clip}`);
++}
++// Village-speed driving turn beside house: severe-collapse slide
++// (turning only, <8 m/s). Was minD 1.07, y5.48, jump 1.70.
++{
++  const q = sweep(() => ({ x: 4.2, z: 0 }), turn(.5), [house], [],
++    { onFoot: false, speed: 5, dist: 7.4, pullMin: 3.4 });
++  ok('Drive71 driving turn beside house arcs, no collapse',
++    q.minD > 3 && q.maxY < 3.4 && q.maxJump < .5,
++    `jump=${q.maxJump.toFixed(3)} minD=${q.minD.toFixed(2)} `
++    + `maxY=${q.maxY.toFixed(2)}`);
++}
++// Fast mouse pitch flick: applied pitch rate-capped like yaw.
++for (const dy of [-60, 60]) {
++  const q = sweep(() => ({ x: 1.3, z: .8 }), () => 0, [truck], [],
++    { secs: 10, drag: (t, ch) => { if (t < 3.2) ch.drag(0, dy, t); } });
++  ok(`Drive71 drag pitch flick dy${dy} no lens teleport`,
++    q.maxJump < .3, `jump=${q.maxJump.toFixed(3)}`);
++}
++// Narrow alley turn: bounded jump, no clip (collapse in a 2.2 m
++// alley is honest pull-in, snap is not).
++{
++  const g = 2.2;
++  const q = sweep(() => ({ x: 0, z: 0 }), turn(.8),
++    [{ x: -(g / 2 + 3), z: 0, hw: 3, hd: 6, rot: 0 },
++     { x: g / 2 + 3, z: 0, hw: 3, hd: 6, rot: 0 }]);
++  ok('Drive71 alley 2.2m turn bounded, no clip',
++    q.maxJump < .65 && q.clip === 0,
++    `jump=${q.maxJump.toFixed(3)} minD=${q.minD.toFixed(2)} `
++    + `coll=${q.collPct.toFixed(0)}%`);
++}
++if (fails) throw new Error(`drive71Camera.test: ${fails} FAIL`);
++console.log('drive71Camera.test: PASS');

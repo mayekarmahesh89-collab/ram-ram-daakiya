@@ -1,0 +1,290 @@
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index f3e3112..65e832a 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -6949,12 +6949,18 @@ function frameBody(now: number) {
+         || surfaceAt(x, z + o).kind === 'crop'
+         || surfaceAt(x, z - o).kind === 'crop';
+     };
++    // Drive70: grass stamps too — scrub tufts share the sway
++    // shader now, so a vehicle/horse/foot trail through grass
++    // parts and recovers instead of snapping upright (live actor
++    // already parted them; only the wake was crop-gated).
+     if (spdA > .4 && !(riding && ridePose.airFrac >= 0)
+-        && (surfKind === 'crop' || nearCrop(ix, iz, cropR)))
++        && (surfKind === 'crop' || surfKind === 'grass'
++          || nearCrop(ix, iz, cropR)))
+       disturbCrops(ix, iz, cropR, cropStr, cropNow, spdA);
+     // Drive68: touchdown trample burst (full strength, one stamp).
+     if (rideLandBurst) { rideLandBurst = false;
+-      if (surfKind === 'crop' || nearCrop(ix, iz, cropR))
++      if (surfKind === 'crop' || surfKind === 'grass'
++          || nearCrop(ix, iz, cropR))
+         disturbCrops(ix, iz, cropR, 1, cropNow, Math.max(spdA, 6)); }
+     // Drive68: gallop hoof dust via rideEffects (law existed,
+     // never wired — 60 km/h on kachcha threw no dust at all).
+diff --git a/rebuild/src/world/cropSway.test.ts b/rebuild/src/world/cropSway.test.ts
+index 0ee41b2..40ac91b 100644
+--- a/rebuild/src/world/cropSway.test.ts
++++ b/rebuild/src/world/cropSway.test.ts
+@@ -18,6 +18,7 @@ import { CropWake, WAKE_MAX, WAKE_PLAYER_MAX, WAKE_AMBIENT_MAX,
+   wakeAmpAt, cropSwayGlsl, cropWorldToLocal,
+   cropActorHalfLen, cropCapsule, cropActorInfluence,
+   cropDustRate, cropDustStrength, CROP_PALETTE, cropInstanceTint,
++  CROP_AMP_TUFT, TUFT_TONES, TUFT_ROOT, TUFT_TIP, grassTuftTint,
+   type WakeUniform } from './cropSway.ts';
+ 
+ let pass = 0, fail = 0;
+@@ -440,7 +441,7 @@ const near = (a: number, b: number, eps = .01) => Math.abs(a - b) <= eps;
+     && world.includes('plant(false, stubbleIdx')
+     && world.includes('registerCompactable(mesh,'));
+   chk('shader clock + actor uniform actually written',
+-    world.includes('mesh.onBeforeRender = () => { uCropT.value')
++    world.includes('mesh.onBeforeRender = () => { cropTimeU.value') // Drive70 shared clock
+     && main.includes('cropActor.value.set(ix, iz, cropR, cropStr)'));
+   // Drive67: ambient chain is live — animals feed (no-alloc), main
+   // gates per body + writes actor2, testLoop binds the uniform and
+@@ -573,5 +574,50 @@ chk('Drive68 airborne crop wash scales down, floor .25',
+     && main.includes('ambDustAcc')); // Drive68 ambient pollen
+ }
+ 
++// --- Drive70 lane12: scrub tufts sway/part + rusty palette -----
++{
++  // Tuft amp: visible tip bend, stiffer than sarson/stubble.
++  chk('tuft amp band', CROP_AMP_TUFT > .03 && CROP_AMP_TUFT < CROP_AMP_STUBBLE
++    && cropSwayGlsl(CROP_AMP_TUFT).includes(CROP_AMP_TUFT.toFixed(3)));
++  // Palette: no channel > .78, spread <= .34 (old tone 1.05/.92/.58
++  // spread .47), root darker than tip, tip never near-white.
++  chk('tuft tones dusty bounded',
++    TUFT_TONES.length === 5
++    && TUFT_TONES.every(tn => Math.max(...tn) <= .78
++      && Math.max(...tn) - Math.min(...tn) <= .34)
++    && TUFT_ROOT.every((c, i) => c < TUFT_TIP[i])
++    && Math.max(...TUFT_TIP) <= .64);
++  // Worst effective tip albedo (tone x factor x tip) <= .52,
++  // was .97/.89/.33 (1.05 x 1.18 x .78) — the lime-white read.
++  let worst = 0, tintOk = true;
++  for (let i = 0; i < TUFT_TONES.length; i++)
++    for (let k = 0; k <= 1; k += .1) {
++      const c = grassTuftTint(i, k);
++      worst = Math.max(worst, c[0] * TUFT_TIP[0], c[1] * TUFT_TIP[1],
++        c[2] * TUFT_TIP[2]);
++      if (c.some((v, j) => v > TUFT_TONES[i][j] * 1.021)) tintOk = false;
++    }
++  chk('tuft worst tip albedo <=.52 (was .97)', worst <= .52 && tintOk,
++    `worst=${worst.toFixed(3)}`);
++  chk('tuft tint wraps/clamps safely',
++    grassTuftTint(-1, 2)[0] === grassTuftTint(4, 1)[0]
++    && grassTuftTint(0, -1)[0] < grassTuftTint(0, 1)[0]);
++  // Wiring: tuft mat shares shader+uniforms+fodder env, geo has
++  // uv.y, shared clock, old bright tones gone; main stamps grass.
++  const here = dirname(fileURLToPath(import.meta.url));
++  const world = readFileSync(join(here, 'testLoop.ts'), 'utf8');
++  const main = readFileSync(join(here, '..', 'main.ts'), 'utf8');
++  chk('testLoop tufts sway on fodder recipe',
++    world.includes('cropSwayGlsl(CROP_AMP_TUFT)')
++    && world.includes("tuftMat.customProgramCacheKey = () => 'grass-tuft-crop-sway'")
++    && world.includes('grassTuftTint(toneIdx, hash2(i, salt + 2))')
++    && world.includes("tuftGeo.setAttribute('uv'")
++    && world.includes('export const cropTimeU')
++    && !world.includes('[1.05, .92, .58]')
++    && !world.includes('[.78, .82, .48]'));
++  chk('main wake stamps grass (tuft trail recovers)',
++    main.includes("surfKind === 'crop' || surfKind === 'grass'"));
++}
++
+ console.log(`cropSway: ${pass} pass, ${fail} fail`);
+ if (fail) throw new Error(`${fail} cropSway checks failed`);
+diff --git a/rebuild/src/world/cropSway.ts b/rebuild/src/world/cropSway.ts
+index 79e0f73..0773b9e 100644
+--- a/rebuild/src/world/cropSway.ts
++++ b/rebuild/src/world/cropSway.ts
+@@ -23,6 +23,15 @@
+ //      flowers, instance tint brightening to 1.08. Palette/tint
+ //      below are dusty ochre/olive, tint never exceeds 1; testLoop
+ //      applies THEME_RECIPE.fodder env/roughness to plant mats.
++//  12. Drive70: scrub grass tufts (testLoop, cap 1400, shoulders/
++//      bunds/open grass — where tyres/hooves/feet actually pass)
++//      had NO sway shader at all (statue-still beside swaying
++//      crops, live actor passed through unparted) and sat outside
++//      the theme: tones to [1.05,.92,.58] x k<=1.18 x tip
++//      [.78,.82,.48] = tip albedo to .97/.89/.33, env default 1.0
++//      capped .55 (6.9x fodder .08). Tufts now share this shader
++//      (CROP_AMP_TUFT, uv.y root->tip) + TUFT_* dusty palette;
++//      main stamps the wake on grass too so the trail recovers.
+ // Drive66 audit fixes (measured, see lane report):
+ //   5. Gust components advected at 15.6 / 13.5 m/s, the 1.71 rad/s
+ //      chop had NO spatial phase (whole field pulsed in lockstep)
+@@ -75,6 +84,8 @@ export const CROP_WIND_Z = .40;
+ /** Tip bend at full gust (m), uv.y = 1. Drive60 amplitudes kept. */
+ export const CROP_AMP_SARSON = .14;
+ export const CROP_AMP_STUBBLE = .11;
++/** Scrub tuft tip bend (m): blades .5-.64 m, shorter/stiffer than sarson. */
++export const CROP_AMP_TUFT = .045;
+ /** Wake ring cap: shader loop bound + uniform array size.
+  *  Drive67: 24 player stamps (Drive66 law, unchanged) + 6 reserved
+  *  ambient stamps (unridden animals / NPCs). Partitioned, so an
+@@ -273,6 +284,30 @@ export function cropInstanceTint(k: number): [number, number, number] {
+   return [.84 + .14 * c, .86 + .10 * c, .66 + .16 * c];
+ }
+ 
++/** Rusty-theme scrub tufts (Drive70): dusty olive/straw instance
++ *  tones + blade root->tip gradient, in the crop/grass-tex family
++ *  (#75834c ground, CROP_PALETTE leaf). Old tones reached
++ *  [1.05,.92,.58] with k to 1.18 and tip [.78,.82,.48] — effective
++ *  tip albedo .97/.89/.33, near-white lime beside dusty crops.
++ *  Now every tone channel <= .78, spread <= .34, and
++ *  grassTuftTint caps the instance factor at 1.02, so worst tip
++ *  albedo is .78*1.02*.64 = .51 — lit olive, never clipping. */
++export const TUFT_TONES: readonly (readonly [number, number, number])[] = [
++  [.52, .58, .34], [.72, .64, .40], [.44, .52, .32],
++  [.78, .68, .44], [.58, .60, .36],
++];
++export const TUFT_ROOT: readonly [number, number, number] = [.26, .30, .18];
++export const TUFT_TIP: readonly [number, number, number] = [.62, .64, .40];
++/** Instance tint for tone index + hash k in [0,1): factor .84-1.02
++ *  (old .82-1.18 brightened past the grade). Index wraps safely. */
++export function grassTuftTint(toneIdx: number, k: number):
++    [number, number, number] {
++  const tone = TUFT_TONES[((toneIdx % TUFT_TONES.length)
++    + TUFT_TONES.length) % TUFT_TONES.length];
++  const f = .84 + .18 * clamp01(k);
++  return [tone[0] * f, tone[1] * f, tone[2] * f];
++}
++
+ /** Shake gate: 0 at standing/walking influence, full at 1. A still
+  *  player parts plants silently; only real disturbance rattles them.
+  *  Wake stamps decay through this gate, so the shake dies before
+diff --git a/rebuild/src/world/testLoop.ts b/rebuild/src/world/testLoop.ts
+index a492fe6..ed5b026 100644
+--- a/rebuild/src/world/testLoop.ts
++++ b/rebuild/src/world/testLoop.ts
+@@ -15,7 +15,8 @@ import { curveSigns } from './curveSigns'; // Drive43 w06 brake-for-curve boards
+ import { CROP_CULL_M, CANOPY_DETAIL_CULL_M, gridCullKey,
+   GRID_CULL_NEAR_M, GRID_CULL_FAR_M } from './perfCull'; // Drive44 w02 + Drive64 lane14 grid cull
+ import { CropWake, WAKE_MAX, CROP_AMP_SARSON, CROP_AMP_STUBBLE,
+-  CROP_PALETTE, cropInstanceTint,
++  CROP_AMP_TUFT, CROP_PALETTE, cropInstanceTint, TUFT_TONES,
++  TUFT_ROOT, TUFT_TIP, grassTuftTint,
+   cropSwayGlsl } from './cropSway'; // Drive63 lane11 wind + wake
+ import { THEME_RECIPE } from './theme'; // Drive68 rusty crop mats
+ import { propsChunkKey, PROPS_CHUNKS } from './propsChunk'; // Drive44 w15 props core+outer split
+@@ -1517,6 +1518,9 @@ export const cropActor2 = { value: new THREE.Vector4(0, 0, 1, 0) };
+ // Drive68 lane09: player capsule (dirX, dirZ, halfLen, 0) so
+ // horse/truck part crops along the whole body, not just centre.
+ export const cropActorDir = { value: new THREE.Vector4(0, 1, 0, 0) };
++// Drive70: one sway clock shared by crop plants + scrub tufts
++// (was local to the crop block, so tufts could not join the shader).
++export const cropTimeU = { value: 0 };
+ // Drive63 lane11: disturbance wake uniforms (x, z, radius, decayed
+ // amp), preallocated once; disturbCrops stamps, tickCropWake decays.
+ // Both allocation-free; shader loop bound is WAKE_MAX (cropSway.ts).
+@@ -2322,7 +2326,6 @@ export function buildWorld(scene: THREE.Scene,
+     plantGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+     plantGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+     plantGeo.setIndex(idx); plantGeo.computeVertexNormals();
+-    const uCropT = { value: 0 };
+     const plantMat = (sarson: boolean, amp: number) => {
+       // Drive68: rusty-theme fodder response (env .08 vs default
+       // 1.0 / main's generic .55 cap; hero cloth anchor is .10) so
+@@ -2331,7 +2334,7 @@ export function buildWorld(scene: THREE.Scene,
+         side: THREE.DoubleSide, roughness: THEME_RECIPE.fodder.roughness,
+         envMapIntensity: THEME_RECIPE.fodder.envMapIntensity });
+       m.onBeforeCompile = (sh) => {
+-        sh.uniforms.uCropT = uCropT; sh.uniforms.uCropActor = cropActor;
++        sh.uniforms.uCropT = cropTimeU; sh.uniforms.uCropActor = cropActor;
+         sh.uniforms.uCropActor2 = cropActor2; // Drive67 ambient body
+         sh.uniforms.uCropActorDir = cropActorDir; // Drive68 capsule
+         sh.uniforms.uCropWake = cropWakeU;
+@@ -2384,7 +2387,7 @@ export function buildWorld(scene: THREE.Scene,
+       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+       mesh.name = 'crops-plants-' + (sarson ? 'sarson' : 'wheat');
+       mesh.receiveShadow = true; mesh.frustumCulled = false; // compaction culls
+-      mesh.onBeforeRender = () => { uCropT.value = performance.now() / 1000; };
++      mesh.onBeforeRender = () => { cropTimeU.value = performance.now() / 1000; };
+       scene.add(mesh);
+       registerCompactable(mesh,
+         list.map(pl => new THREE.Vector3(pl.x, .5, pl.z)),
+@@ -2882,28 +2885,30 @@ export function buildWorld(scene: THREE.Scene,
+   // surfaceAt. No castShadow (tiny, dappled tree shade carries it);
+   // receiveShadow so they sit in shade instead of glowing through it.
+   {
+-    const bladePos: number[] = [], bladeNor: number[] = [], bladeCol: number[] = [];
++    const bladePos: number[] = [], bladeNor: number[] = [], bladeCol: number[] = [],
++      bladeUv: number[] = []; // Drive70 uv.y root->tip for cropSwayGlsl
+     for (let b = 0; b < 5; b++) {
+       const a = b / 5 * Math.PI * 2 + .5, dx = Math.cos(a), dz = Math.sin(a);
+       const px = -dz, pz = dx, bw = .045, lean = .16 + (b % 3) * .05, bh = .5 + (b % 2) * .14;
+-      const root: RGB = [.30, .38, .20], tip: RGB = [.78, .82, .48];
++      const root: RGB = [...TUFT_ROOT], tip: RGB = [...TUFT_TIP]; // Drive70 dusty (was tip .78/.82/.48)
+       const quad: [number, number, number, RGB][] = [
+         [dx * .05 - px * bw, 0, dz * .05 - pz * bw, root],
+         [dx * .05 + px * bw, 0, dz * .05 + pz * bw, root],
+         [dx * lean, bh, dz * lean, tip],
+       ];
+-      for (const [vx, vy, vz, vc] of quad) {
++      quad.forEach(([vx, vy, vz, vc], qi) => {
+         bladePos.push(vx, vy, vz); bladeNor.push(0, 1, 0); bladeCol.push(...vc);
+-      }
++        bladeUv.push(qi * .5, qi === 2 ? 1 : 0); // root pinned, tip sways
++      });
+     }
+     const tuftGeo = new THREE.BufferGeometry();
+     tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(bladePos, 3));
+     tuftGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bladeNor, 3));
+     tuftGeo.setAttribute('color', new THREE.Float32BufferAttribute(bladeCol, 3));
++    tuftGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bladeUv, 2));
+     type Tuft = { x: number; z: number; s: number; rot: number; c: RGB };
+     const tufts: Tuft[] = [];
+-    const tuftTones: RGB[] = [[.62, .78, .42], [.95, .88, .52], [.5, .68, .38],
+-      [1.05, .92, .58], [.72, .8, .46]];
++    const tuftTones = TUFT_TONES; // Drive70 dusty olive/straw (cropSway)
+     const tryTuft = (x: number, z: number, i: number, salt: number) => {
+       if (tufts.length >= 1400) return; // v08: +ring450 band below
+       const surf = surfaceAt(x, z);
+@@ -2913,11 +2918,10 @@ export function buildWorld(scene: THREE.Scene,
+         && Math.abs(z - 3 * Math.sin(Math.PI * x / LOOP.a)) < 6.2) return;
+       for (const b of FOOTPRINTS)
+         if (Math.hypot(x - b.x, z - b.z) < Math.max(b.hw, b.hd) + 1.5) return;
+-      const tone = tuftTones[(hash2(i, salt + 1) * tuftTones.length) | 0];
+-      const k = .82 + hash2(i, salt + 2) * .36;
++      const toneIdx = (hash2(i, salt + 1) * tuftTones.length) | 0;
+       tufts.push({ x, z, s: .5 + hash2(i, salt + 3) * .75,
+         rot: hash2(i, salt + 4) * Math.PI * 2,
+-        c: [tone[0] * k, tone[1] * k, tone[2] * k] });
++        c: grassTuftTint(toneIdx, hash2(i, salt + 2)) }); // factor <=1.02
+     };
+     // Shoulder band: dense near the tar edge, thinning outward.
+     for (let i = 0; i < 620; i++) {
+@@ -2960,9 +2964,28 @@ export function buildWorld(scene: THREE.Scene,
+       if (Math.max(Math.abs(x), Math.abs(z)) < 145) continue;
+       tryTuft(x, z, i + 1000, 205);
+     }
+-    const tuftMesh = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({
+-      vertexColors: true, roughness: 1, side: THREE.DoubleSide,
+-    }), tufts.length);
++    // Drive70: tufts join the crop sway/part/shake shader (wind +
++    // player capsule + ambient + wake; was statue-still, actor
++    // passed through) on the fodder theme recipe (env .08, was
++    // default 1.0 capped .55 = 6.9x beside the crops).
++    const tuftMat = new THREE.MeshStandardMaterial({
++      vertexColors: true, side: THREE.DoubleSide,
++      roughness: THEME_RECIPE.fodder.roughness,
++      envMapIntensity: THEME_RECIPE.fodder.envMapIntensity });
++    tuftMat.onBeforeCompile = (sh) => {
++      sh.uniforms.uCropT = cropTimeU; sh.uniforms.uCropActor = cropActor;
++      sh.uniforms.uCropActor2 = cropActor2;
++      sh.uniforms.uCropActorDir = cropActorDir;
++      sh.uniforms.uCropWake = cropWakeU;
++      sh.vertexShader = ('uniform float uCropT; uniform vec4 uCropActor;'
++        + ' uniform vec4 uCropActor2; uniform vec4 uCropActorDir;'
++        + ` uniform vec4 uCropWake[${WAKE_MAX}];\n`)
++        + sh.vertexShader.replace('#include <begin_vertex>',
++          '#include <begin_vertex>' + cropSwayGlsl(CROP_AMP_TUFT));
++    };
++    tuftMat.customProgramCacheKey = () => 'grass-tuft-crop-sway';
++    const tuftMesh = new THREE.InstancedMesh(tuftGeo, tuftMat, tufts.length);
++    tuftMesh.onBeforeRender = () => { cropTimeU.value = performance.now() / 1000; };
+     const tCol = new THREE.Color();
+     tufts.forEach((t, i) => {
+       dummy.position.set(t.x, heightAt(t.x, t.z) - .02, t.z);

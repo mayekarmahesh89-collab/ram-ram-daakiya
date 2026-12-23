@@ -1,0 +1,207 @@
+diff --git a/rebuild/package.json b/rebuild/package.json
+index 21a7895..5ee7762 100644
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts && node --experimental-strip-types src/world/seatingDrive71.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+diff --git a/rebuild/src/camera/views.test.ts b/rebuild/src/camera/views.test.ts
+index 3ceaef6..856c9d7 100644
+--- a/rebuild/src/camera/views.test.ts
++++ b/rebuild/src/camera/views.test.ts
+@@ -13,8 +13,8 @@ const ok = (n: string, c: boolean, x = '') => {
+ // (main.ts), copied so this suite runs without three/node_modules.
+ const SEAT: Record<VehicleId, [number, number, number]> = {
+   cycle: [0, .87, -.27], scooter: [0, .87, -.08], tractor: [0, 1.37, -.48],
+-  auto: [0, .76, .28], pickup: [-.38, .64, .15], truck: [-.45, 1.12, 1.54],
+-  sedan: [-.39, .60, .02], lorry: [-.33, .70, .93], bike: [0, .81, -.30],
++  auto: [0, .766, .28], pickup: [-.38, .64, .15], truck: [-.45, 1.12, 1.54],
++  sedan: [-.43, .585, -.04], lorry: [-.33, .712, .93], bike: [0, .785, -.30],
+ };
+ const NOSE: Record<VehicleId, number> = {
+   cycle: .77, scooter: .90, tractor: 1.80, auto: 1.35, pickup: 2.35,
+diff --git a/rebuild/src/camera/views.ts b/rebuild/src/camera/views.ts
+index f74f1ce..daf7449 100644
+--- a/rebuild/src/camera/views.ts
++++ b/rebuild/src/camera/views.ts
+@@ -35,9 +35,11 @@ export interface ViewAnchor {
+ }
+ 
+ // seat (x,y,z) -> driver eye / hood eye. SEAT: cycle (0,.87,-.27)
+-// scooter (0,.87,-.08) tractor (0,1.37,-.48) auto (0,.76,.28)
+-// pickup (-.38,.64,.15) truck (-.45,1.12,1.54) sedan (-.39,.60,.02)
+-// lorry (-.33,.70,.93) bike (0,.81,-.30). Nose (half+r): cycle .77
++// scooter (0,.87,-.08) tractor (0,1.37,-.48) auto (0,.766,.28)
++// pickup (-.38,.64,.15) truck (-.45,1.12,1.54) sedan (-.43,.585,-.04)
++// lorry (-.33,.712,.93) bike (0,.785,-.30). Drive71 lane11: sedan
++// eye x -.39->-.43 onto the Drive66 seat/wheel centre (was the
++// only eye off its seat x, 4cm toward the passenger). Nose (half+r): cycle .77
+ // scooter .90 tractor 1.80 auto 1.35 pickup 2.35 truck 3.20
+ // sedan 2.04 lorry 1.93 bike .96 — every hood eye sits behind it.
+ const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
+@@ -53,7 +55,7 @@ const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
+              hood:   { eye: [0, 1.28, 2.05], lookDrop: 1.0 } },
+   truck:   { driver: { eye: [-.45, 1.72, 1.64], lookDrop: .9 },
+              hood:   { eye: [0, 2.02, 2.95], lookDrop: 1.1 } },
+-  sedan:   { driver: { eye: [-.39, 1.18, .12], lookDrop: .8 },
++  sedan:   { driver: { eye: [-.43, 1.18, .12], lookDrop: .8 },
+              hood:   { eye: [0, 1.12, 1.78], lookDrop: 1.0 } },
+   lorry:   { driver: { eye: [-.33, 1.30, 1.03], lookDrop: .9 },
+              hood:   { eye: [0, 1.72, 1.72], lookDrop: 1.1 } },
+diff --git a/rebuild/src/world/entryPath.ts b/rebuild/src/world/entryPath.ts
+index b1912d3..46e3fe4 100644
+--- a/rebuild/src/world/entryPath.ts
++++ b/rebuild/src/world/entryPath.ts
+@@ -254,11 +254,24 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
+   // entry on centre-seat vehicles keeps x=0, door vehicles never mirror.
+   const sx = s.seat[0];
+   const hand: [number, number, number] = [m * s.hand[0], s.hand[1], s.hand[2]];
+-  const frame: [number, number, number] = s.door ? [...s.door.frame] : hand;
+-  // Door vehicles: the wheel is on the driver side whichever door
+-  // you came through — grip stays canonical, hand/frame mirror.
++  // Drive71 lane11: frame grab mirrors with the hand. It stayed
++  // canonical (driver B-pillar) on passenger-side entry/exit/
++  // hijack, so the planted near hand targeted a point 1.40-1.87m
++  // across the cab from the sill root (truck worst) vs arm .544m
++  // — IK clamp left the palm floating mid-cab on all 4 door
++  // vehicles. Mirrored frame = passenger B-pillar, same reach
++  // geometry as the driver side by symmetry.
++  const frame: [number, number, number] = s.door
++    ? [m * s.door.frame[0], s.door.frame[1], s.door.frame[2]] : hand;
++  // Door vehicles: settle/exit-start grip is the NEAR rim grip for
++  // the entering hand (R on gripR driver-side, L on gripL when
++  // sliding across). Was gripR for both: the left hand crossed
++  // the wheel to the far grip, then swapped at attachSeated.
++  // gripL = gripR mirrored about the seat/wheel centre x.
+   const grip: [number, number, number] = s.kind === 'door'
+-    ? [...s.grip] : [m * s.grip[0], s.grip[1], s.grip[2]];
++    ? [side === 1 ? 2 * s.seat[0] - s.grip[0] : s.grip[0],
++       s.grip[1], s.grip[2]]
++    : [m * s.grip[0], s.grip[1], s.grip[2]];
+   // Only the driver door is modelled (hinge split); passenger-side
+   // entry slides across with no door swing.
+   const doorSwing = !!s.door && side === -1;
+@@ -368,13 +381,19 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
+     keys.push(K(t, sillX, sillY, s.doorZ, faceIn * .45, .35, 1, frame,
+       step ? 1 : 0, step, .22, 'swing', false, 1));
+     t = swingStart + swingT;
+-    keys.push(K(t, sx, seatY, s.seat[2], 0, .8, 1, frame,
++    // Drive71: cross-cab hand transfers frame->near grip during
++    // the slide (root ends at driver seat, passenger frame is
++    // 1.1-1.4m behind across the cab); driver side keeps the
++    // zero-slide frame plant.
++    keys.push(K(t, sx, seatY, s.seat[2], 0, .8, 1,
++      crossCab ? grip : frame,
+       step ? .6 : 0, step, s.lean, 'swing', false, 1));
+     // Settle: hand pulls the door shut on the handle, then slides
+     // handle->grip; seated weight to 1. (Open vehicles: same keys,
+     // doorT inert, hand just pauses on the rail/grip point.)
+     t += settleT * .55;
+-    keys.push(K(t, sx, seatY, s.seat[2], 0, .92, 1, hand, 0, step,
++    keys.push(K(t, sx, seatY, s.seat[2], 0, .92, 1,
++      crossCab ? grip : hand, 0, step,
+       s.lean, 'settle', false, 0));
+     t += settleT * .45;
+     keys.push(K(t, sx, seatY, s.seat[2], 0, 1, 1, grip, 0, step,
+@@ -387,10 +406,12 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
+     keys.push(K(t, sx, seatY, s.seat[2], 0, 1, 1, grip, 0, step,
+       s.lean, 'settle', false));
+     t += reachT * .5;
+-    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .15, .85, .85, hand,
++    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .15, .85, .85,
++      crossCab ? grip : hand,
+       step ? .3 : 0, step, .16, 'reach', false, 0));
+     t += reachT * .5;
+-    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .3, .75, 1, hand,
++    keys.push(K(t, sx, seatY, s.seat[2], faceIn * .3, .75, 1,
++      crossCab ? grip : hand,
+       step ? .6 : 0, step, .2, 'reach', false, 1));
+     t += swingT * .55;
+     keys.push(K(t, sillX, sillY, s.doorZ, faceIn * .7, .3, 1, frame,
+diff --git a/rebuild/src/world/seatingDrive71.test.ts b/rebuild/src/world/seatingDrive71.test.ts
+new file mode 100644
+index 0000000..a07bab4
+--- /dev/null
++++ b/rebuild/src/world/seatingDrive71.test.ts
+@@ -0,0 +1,75 @@
++// Drive71 lane11 seating: passenger-side door entry/exit/hijack
++// hand targets + sedan driver-eye seat alignment.
++// Run: node --experimental-strip-types src/world/seatingDrive71.test.ts
++declare const process: any;
++import { ENTRY, buildEntry, doorstep, type EntryVehicleId }
++  from './entryPath.ts';
++import { SEAT } from './seated.ts';
++import { viewAnchor } from '../camera/views.ts';
++
++let fail = 0, n = 0;
++const chk = (name: string, ok: boolean, d = '') => {
++  n++; console.log(ok ? 'PASS' : 'FAIL', name, d); if (!ok) fail++;
++};
++const DOOR = (Object.keys(ENTRY) as EntryVehicleId[])
++  .filter(id => ENTRY[id].kind === 'door');
++chk('4 door vehicles', DOOR.length === 4, DOOR.join(','));
++
++// Worst pre-fix: frame grab stayed on the driver B-pillar while
++// the root crossed from the passenger sill — hand target up to
++// 1.87m across the cab (arm .544m). Now the swing hand plant is
++// on the entry side, and settle/exit-start uses the near grip.
++for (const id of DOOR) {
++  const s = ENTRY[id];
++  for (const side of [-1, 1] as const) {
++    const d = doorstep(id, side);
++    const nearGrip = side === 1
++      ? [2 * s.seat[0] - s.grip[0], s.grip[1], s.grip[2]] : s.grip;
++    // Near grip is the real SEAT grip for that hand.
++    const seatGrip = side === 1 ? SEAT[id].gripL : SEAT[id].gripR;
++    chk(`${id} side${side} near grip == SEAT grip${side === 1 ? 'L' : 'R'}`,
++      nearGrip.every((v, i) => Math.abs(v - seatGrip[i]) < 1e-9),
++      nearGrip.join(','));
++    for (const phase of ['in', 'hijack', 'out'] as const) {
++      const p = buildEntry(id, phase, d.x, d.z, 0, side);
++      // Swing samples with planted hand: hand x must be on the
++      // entry side of the cab centre (frame/handle/grip side),
++      // never across the cab; and within 1.0m XZ of the root
++      // (pre-fix passenger swing peaked 1.47-1.94m).
++      let worstXZ = 0, sillHandX = 0, sillErr = 1e9;
++      for (let i = 0; i <= 240; i++) {
++        const cur = p.sample(i / 240);
++        if (cur.beat !== 'swing' || cur.handW < .99) continue;
++        worstXZ = Math.max(worstXZ,
++          Math.hypot(cur.hand[0] - cur.x, cur.hand[2] - cur.z));
++        // Sill key (seatedW .35 entry / .3 exit): frame plant
++        // must be on the entry side, not across the cab.
++        const e = Math.abs(cur.seatedW - (phase === 'out' ? .3 : .35));
++        if (e < sillErr) { sillErr = e; sillHandX = cur.hand[0]; }
++      }
++      chk(`${id} ${phase} side${side} sill frame hand on entry side`,
++        Math.sign(sillHandX) === side, sillHandX.toFixed(2));
++      // Passenger slide now transfers frame->near grip: <=1.05m.
++      // Driver exit residual: hand rides the open handle arc
++      // 1.14-1.42m XZ from the seated root (next lane).
++      const bound = side === 1 ? 1.05 : 1.45;
++      chk(`${id} ${phase} side${side} swing hand-root XZ <=${bound}m`,
++        worstXZ <= bound, worstXZ.toFixed(3));
++      const endHand = phase === 'out' ? p.sample(0).hand
++        : p.sample(1).hand;
++      chk(`${id} ${phase} side${side} seated hand on near grip`,
++        endHand.every((v, i) => Math.abs(v - nearGrip[i]) < 1e-9),
++        endHand.join(','));
++    }
++  }
++}
++
++// Sedan driver eye on the seat/wheel centre x (all 9 checked).
++for (const id of Object.keys(SEAT) as EntryVehicleId[]) {
++  const eye = viewAnchor(id, 'driver')!;
++  chk(`${id} driver eye x == seat x`, eye.eye[0] === SEAT[id].seat[0],
++    `eye=${eye.eye[0]} seat=${SEAT[id].seat[0]}`);
++}
++
++console.log(fail ? `\n${fail} FAILURES (${n})` : `\nALL PASS (${n})`);
++process.exit(fail ? 1 : 0);

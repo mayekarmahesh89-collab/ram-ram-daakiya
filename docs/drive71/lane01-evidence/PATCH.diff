@@ -1,0 +1,549 @@
+--- a/rebuild/package.json
++++ b/rebuild/package.json
+@@ -6,7 +6,7 @@
+     "dev": "vite",
+     "gate": "node scripts/dead-code-gate.mjs",
+     "build": "node tools/credits-gate.mjs && node scripts/dead-code-gate.mjs && tsc && vite build",
+-    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/material-census.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
++    "test": "node tools/regression-guard.test.mjs && node tools/credits-gate.mjs && node --experimental-strip-types src/sim/trace.test.ts && node --experimental-strip-types src/sim/pickup-yaw-lag.test.ts && node --experimental-strip-types src/sim/pickup-curve-recovery.test.ts && node tools/lamp-harness.mjs && node scripts/dead-code-gate.mjs && node tools/surface-gate.mjs && node tools/surface-gate.test.mjs && node tools/material-census.mjs && node tools/material-census.test.mjs && node --experimental-strip-types src/sim/resolve.test.ts && node --experimental-strip-types src/sim/recovery.test.ts && node --experimental-strip-types src/sim/water.test.ts && node --experimental-strip-types src/sim/stall.test.ts && node --experimental-strip-types src/sim/water-escape.test.ts && node --experimental-strip-types src/sim/gate0-water-brake.test.ts && node --experimental-strip-types src/sim/canalTorque.test.ts && node --experimental-strip-types src/sim/canalTraverse.test.ts && node --experimental-strip-types src/sim/reputation.test.ts && node --experimental-strip-types src/world/entities.test.ts && node --experimental-strip-types src/world/seats.test.ts && node --experimental-strip-types src/world/entryPath.test.ts && node --experimental-strip-types src/world/npcGait.test.ts && node --experimental-strip-types src/world/birds.test.ts && node --experimental-strip-types src/world/animals.test.ts && node --experimental-strip-types src/world/horseRide.test.ts && node --experimental-strip-types src/world/legIk.test.ts && node --experimental-strip-types src/world/animalLife.test.ts && node --experimental-strip-types src/world/pickup.test.ts && node --experimental-strip-types src/world/pickupHandIk.test.ts && node --experimental-strip-types src/world/carryPose.test.ts && node --experimental-strip-types src/world/carryWiring.test.ts && node --experimental-strip-types src/world/w08.test.ts && node --experimental-strip-types src/world/houseEnter.test.ts && node --experimental-strip-types src/world/vram.test.ts && node --experimental-strip-types src/world/vram-plan.test.ts && node --experimental-strip-types src/world/perfCull.test.ts && node --experimental-strip-types src/ui/opening.test.ts && node --experimental-strip-types src/camera/chase.test.ts && node --experimental-strip-types src/ui/settings.test.ts && node --experimental-strip-types src/ui/soundscape.test.ts && node --experimental-strip-types src/ui/animalAudio.test.ts && node tools/penetration-probe.test.mjs && node --experimental-strip-types src/sim/finiteGuard.test.ts && node --experimental-strip-types src/world/colliders.test.ts && node --experimental-strip-types src/world/drive35Colliders.test.ts && node --experimental-strip-types src/world/stepUp.test.ts && node --experimental-strip-types src/world/personAnim.test.ts && node --experimental-strip-types src/sim/missions.test.ts && node --experimental-strip-types src/world/heroGait.test.ts && node --experimental-strip-types src/world/heroFootplant.test.ts && node --experimental-strip-types src/world/height.test.ts && node --experimental-strip-types src/ui/audio.test.ts && node --experimental-strip-types src/ui/hud.test.ts && node --experimental-strip-types src/ui/minimap.test.ts && node --experimental-strip-types src/save.test.ts && node --experimental-strip-types src/ui/diary.test.ts && node --experimental-strip-types src/ui/dom.test.ts && node --experimental-strip-types src/main-glue.test.ts && node --experimental-strip-types src/ui/promptPriority.test.ts && node --experimental-strip-types src/world/seated.test.ts && node --experimental-strip-types src/camera/dialogue.test.ts && node --experimental-strip-types src/ui/trafficAudio.test.ts && node --experimental-strip-types src/ui/pedalTeach.test.ts && node --experimental-strip-types src/ui/brakeTeach.test.ts && node --experimental-strip-types src/world/curveSigns.test.ts && node --experimental-strip-types src/sim/brakeFadeGears.test.ts && node --experimental-strip-types src/sim/exhaust.test.ts && node --experimental-strip-types src/world/heroCloth.test.ts && node --experimental-strip-types src/world/v07.test.ts && node --experimental-strip-types src/world/mapRings.test.ts && node --experimental-strip-types src/world/w70.test.ts && node --experimental-strip-types src/sim/suspension.test.ts && node --experimental-strip-types src/world/skidMarks.test.ts && node --experimental-strip-types src/ui/canalTeach.test.ts && node --experimental-strip-types src/ui/stepAudio.test.ts && node --experimental-strip-types src/sim/steering-lock.test.ts && node --experimental-strip-types src/sim/steering-power.test.ts && node --experimental-strip-types src/sim/steering-margin.test.ts && node --experimental-strip-types src/sim/burnout.test.ts && node --experimental-strip-types src/sim/collision-w05.test.ts && node --experimental-strip-types src/world/carryContact.test.ts && node --experimental-strip-types src/sim/curvePhysics.test.ts && node --experimental-strip-types src/world/stationIdle.test.ts && node --experimental-strip-types src/world/propsChunk.test.ts && node --experimental-strip-types src/world/goldenLight.test.ts && node --experimental-strip-types src/world/faunaCull.test.ts && node --experimental-strip-types src/sim/truckTorque.test.ts && node --experimental-strip-types src/world/fleet.test.ts && node --experimental-strip-types src/sim/obstacle.test.ts && node --experimental-strip-types src/world/tyreWhite.test.ts && node --experimental-strip-types src/world/heroActions.test.ts && node --experimental-strip-types src/world/theme.test.ts && node --experimental-strip-types src/sim/rockBump.test.ts && node --experimental-strip-types src/sim/roadProps.test.ts && node --experimental-strip-types src/sim/props67.test.ts && node --experimental-strip-types src/world/density.test.ts && node --experimental-strip-types src/world/densityWiring.test.ts && node --experimental-strip-types src/ui/exhaustProfiles.test.ts && node --experimental-strip-types src/sim/crush.test.ts && node --experimental-strip-types src/world/ladders.test.ts && node --experimental-strip-types src/ui/tyreScratch.test.ts && node --experimental-strip-types src/world/jump.test.ts && node --experimental-strip-types src/world/spawnGuard.test.ts && node --experimental-strip-types src/world/horseFootprint.test.ts && node --experimental-strip-types src/world/cropSway.test.ts && node --experimental-strip-types src/sim/truckThrill.test.ts && node --experimental-strip-types src/sim/drive65SuspensionCanal.test.ts && node --experimental-strip-types src/camera/views.test.ts && node --experimental-strip-types src/world/farHuts.test.ts && node --experimental-strip-types src/sim/truckTapGear.test.ts && node --experimental-strip-types src/sim/drive68CanalReverse.test.ts && node --experimental-strip-types src/camera/speedFeel.test.ts && node --experimental-strip-types src/world/seatingDrive68.test.ts && node --experimental-strip-types src/sim/drive68Truck.test.ts && node --experimental-strip-types src/sim/props68.test.ts && node --experimental-strip-types src/sim/drive69Truck.test.ts && node --experimental-strip-types src/world/baadFences.test.ts && node --experimental-strip-types src/sim/props69.test.ts && node --experimental-strip-types src/sim/drive69Speed.test.ts && node --experimental-strip-types src/world/seatingDrive69.test.ts && node --experimental-strip-types src/sim/drive70TapPedal.test.ts && node --experimental-strip-types src/camera/drive70Camera.test.ts && node --experimental-strip-types src/camera/drive70Speed.test.ts && node --experimental-strip-types src/sim/drive70CanalBank.test.ts && node --experimental-strip-types src/sim/props70.test.ts && node --experimental-strip-types src/world/seatingDrive70.test.ts",
+     "probe:shipped": "node tools/export-collider-manifest.mjs collider-manifest.json && node tools/penetration-probe.mjs --manifest collider-manifest.json --seed 29 --out probe-report.json",
+     "credits:check": "node tools/credits-gate.mjs"
+   },
+--- a/rebuild/tools/surface-gate.mjs
++++ b/rebuild/tools/surface-gate.mjs
+@@ -1,25 +1,201 @@
+-// B35 build-fail gate (v2 law): a second surface lookup anywhere is a
+-// fail. Run: node tools/surface-gate.mjs  (exit 1 on violation)
+-// Bans outside world/height.ts: defining surfaceAt, a SURF table, a
+-// mirrored FIELD_RECTS, ellipse-distance off-road drag/grip fallbacks.
++// Drive71 lane01 (#64): ONE canonical surface model, proven by audit.
++//
++// Canonical: src/world/height.ts exports SURFACES (14 kinds),
++// FIELD_RECTS, TRACKS, CROP_STATES and surfaceAt(x,z). Everything else
++// must CONSUME that (import surfaceAt / FIELD_RECTS / TRACKS), never
++// re-derive it. The old gate was 4 regexes and could not see the
++// second tables that already existed (tyreScratch SURFACE voice,
++// seats CHARPAI_SURFACE, seated DRIVER/PASSENGER_SURFACES, stepAudio
++// FOOTSTEPS, minimap TRACK_STYLE, skidMarks MARK_STYLES, testLoop
++// TINT, vehicles OFFROAD). This gate SEES all of them: every
++// surface-kind-keyed table (>=3 canonical kinds as keys), every
++// *SURF*-named declaration, every numeric grip/roll or drag/mu table
++// and every re-derived field-rect list outside height.ts must be on
++// the explicit ALLOWLIST below with a reason, or the build fails.
++// Allowlist entries are themselves checked: a stale entry (table
++// renamed/deleted) fails, so the audit cannot silently rot.
++// Presentation tables (audio voice, map stroke, mark colour, tint)
++// keyed BY the canonical kind are fine; physics numbers (grip/roll/
++// drag/mu) keyed by kind outside height.ts are never fine.
++//
++// Run: node tools/surface-gate.mjs [--json]   (exit 1 on violation)
++// Self-test (planted mirror must fail): tools/surface-gate.test.mjs
+ import { readFileSync, readdirSync, statSync } from 'node:fs';
+-import { join } from 'node:path';
+-const BANS = [
+-  [/function surfaceAt\s*\(/, 'second surfaceAt definition'],
+-  [/const SURF\s*[:=]/, 'mirrored SURF table'],
+-  [/const FIELD_RECTS\s*[:=]/, 'mirrored FIELD_RECTS'],
+-  [/Math\.abs\(e\w* - 1\) \* Math\.min\(LOOP\.a/, 'ellipse-distance off-road drag/grip'],
++import { join, relative } from 'node:path';
++import { pathToFileURL } from 'node:url';
++
++export const KINDS = ['pucca', 'kharanja', 'kachcha', 'patri', 'bund',
++  'crop', 'ploughed', 'sand', 'mud', 'rocky', 'ford', 'johad',
++  'grass', 'water'];
++
++// file + declaration name + why it is NOT a second surface model.
++export const ALLOWLIST = [
++  { file: 'src/ui/tyreScratch.ts', name: 'SURFACE',
++    why: 'tyre-scratch audio voice keyed tarmac/dirt/mud via scratchSurfaceOf(canonical kind); gain/hz/q only, no grip/roll/drag' },
++  { file: 'src/world/seats.ts', name: 'CHARPAI_SURFACE',
++    why: 'scalar charpai seat height 0.529m, not a ground classifier' },
++  { file: 'src/world/seated.ts', name: 'DRIVER_SURFACES',
++    why: 'measured seat/sole contact heights keyed by vehicle, not ground kind' },
++  { file: 'src/world/seated.ts', name: 'PASSENGER_SURFACES',
++    why: 'measured butt/foot contact heights keyed by seat id, not ground kind' },
++  { file: 'src/ui/stepAudio.ts', name: 'FOOTSTEPS',
++    why: 'footstep audio voice keyed BY canonical SurfaceKind; filter/gain only' },
++  { file: 'src/ui/minimap.ts', name: 'TRACK_STYLE',
++    why: 'minimap stroke style keyed by track kind imported from height.ts TRACKS' },
++  { file: 'src/world/skidMarks.ts', name: 'MARK_STYLES',
++    why: 'skid-mark colour/alpha/life keyed BY canonical SurfaceKind; no physics' },
++  { file: 'src/world/testLoop.ts', name: 'TINT',
++    why: 'track ribbon vertex tint keyed by height.ts TRACKS kind; colour only' },
++  { file: 'src/sim/vehicles.ts', name: 'OFFROAD',
++    why: 'per-VEHICLE drag/mu multiplier applied to the canonical surfaceAt grip/roll; keyed by vehicle, not surface' },
+ ];
+-let bad = 0;
++const allowed = (file, name) =>
++  ALLOWLIST.some(a => a.file === file && a.name === name);
++
++// Strip comments so prose mentioning a banned name is not a hit;
++// string contents are kept (kind keys are identifiers, not strings).
++export function stripComments(src) {
++  return src.replace(/\/\*[\s\S]*?\*\//g, ' ')
++    .replace(/(^|[^:])\/\/.*$/gm, '$1');
++}
++
++// Object-literal tables: const NAME ... = { ...balanced... }.
++// Returns [{name, body}] including nested/function-local consts.
++export function tables(src) {
++  const out = [];
++  const re = /\bconst\s+([A-Za-z_$][\w$]*)\b[^=;]*=\s*\{/g;
++  let m;
++  while ((m = re.exec(src))) {
++    let i = re.lastIndex - 1, depth = 0, j = i;
++    for (; j < src.length; j++) {
++      if (src[j] === '{') depth++;
++      else if (src[j] === '}' && --depth === 0) break;
++    }
++    out.push({ name: m[1], body: src.slice(i, j + 1) });
++    re.lastIndex = i + 1; // still find tables nested inside
++  }
++  return out;
++}
++const kindKeys = body => KINDS.filter(k =>
++  new RegExp(`(^|[{,\\n])\\s*${k}\\s*:`).test(body));
++
++// Scan one non-canonical source file. Returns violation strings.
++export function scanSource(file, raw) {
++  const src = stripComments(raw), bad = [];
++  const hit = what => bad.push(`${file}: ${what}`);
++  if (/\bfunction\s+surfaceAt\s*\(|\bconst\s+surfaceAt\s*=/.test(src))
++    hit('second surfaceAt definition (canonical: world/height.ts)');
++  if (/\bfunction\s+\w*(classifySurface|surfaceKindAt|groundKindAt)\w*\s*\(/.test(src))
++    hit('re-derived surface classifier');
++  for (const m of src.matchAll(
++      /\bconst\s+((?:[A-Za-z_$][\w$]*?)?(?:SURFACES|SURFACE|SURF)[\w$]*)\b[^=;]*=/g))
++    if (!allowed(file, m[1]))
++      hit(`unallowlisted surface table ${m[1]} (add to ALLOWLIST with reason, or delete)`);
++  for (const m of src.matchAll(
++      /\bconst\s+(FIELD_RECTS|CROP_STATES|CROP_SURFACES|TRACKS)\b[^=;]*=/g))
++    hit(`mirrored ${m[1]} (canonical: world/height.ts)`);
++  // Any table keyed by >=3 canonical kinds is a surface table,
++  // whatever it is named: presentation must be allowlisted,
++  // physics (grip/roll/drag/mu inside) is banned outright.
++  for (const t of tables(src)) {
++    const keys = kindKeys(t.body);
++    if (keys.length < 3) continue;
++    if (/\b(grip|roll|drag|mu)\s*:\s*[\d.]/.test(t.body))
++      hit(`physics table ${t.name} keyed by surface kinds [${keys}] — grip/roll/drag lives only in height.ts SURFACES`);
++    else if (!allowed(file, t.name))
++      hit(`surface-kind-keyed table ${t.name} [${keys}] not in ALLOWLIST (state why it is presentation-only)`);
++  }
++  // Numeric grip+roll pair anywhere = a surface physics row, even
++  // unkeyed. One exception: vehicles.ts default state init
++  // {grip:1,roll:0,bump:.12} = SURFACES.pucca, overwritten per-tyre
++  // from surfaceAt via main.ts setWheelSurfaces before driving.
++  const gripRoll = src.match(
++    /\{\s*(?:grip:\s*[\d.]+,\s*roll:\s*[\d.]+|roll:\s*[\d.]+,\s*grip:\s*[\d.]+)/g) ?? [];
++  const gripRollOk = file === 'src/sim/vehicles.ts' ? 1 : 0;
++  if (gripRoll.length > gripRollOk)
++    hit(`${gripRoll.length} numeric grip/roll row(s), ${gripRollOk} allowlisted (vehicles default init)`);
++  const dragMu = src.match(/\{\s*drag:\s*[\d.]+,\s*mu:\s*[\d.]+/g) ?? [];
++  if (dragMu.length && !allowed(file, 'OFFROAD'))
++    hit('drag/mu table outside vehicles.ts OFFROAD allowlist');
++  // Re-derived field-rect list: >=3 {x,z,w,d} numeric rects in one
++  // array literal (FIELD_RECTS mirror under any name).
++  for (const m of src.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\b[^=;]*=\s*\[([\s\S]*?)\];/g)) {
++    const rects = m[2].match(
++      /\{\s*x:\s*-?[\d.]+,\s*z:\s*-?[\d.]+,\s*w:\s*[\d.]+,\s*d:\s*[\d.]+/g) ?? [];
++    if (rects.length >= 3)
++      hit(`re-derived rect list ${m[1]} (${rects.length} field rects; canonical FIELD_RECTS in height.ts)`);
++    if (/RECT/.test(m[1]) && rects.length >= 1)
++      hit(`rect list ${m[1]} outside height.ts`);
++  }
++  if (/Math\.abs\(e\w* - 1\) \* Math\.min\(LOOP\.a/.test(src))
++    hit('ellipse-distance off-road drag/grip fallback');
++  return bad;
++}
++
+ const walk = d => readdirSync(d).flatMap(f => {
+   const p = join(d, f);
+-  return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : [];
++  return statSync(p).isDirectory() ? walk(p)
++    : p.endsWith('.ts') ? [p] : [];
+ });
+-for (const f of walk('src')) {
+-  if (f.endsWith('world/height.ts') || f.endsWith('.test.ts')) continue;
+-  const src = readFileSync(f, 'utf8');
+-  for (const [re, what] of BANS)
+-    if (re.test(src)) { console.log('FAIL', f, what); bad++; }
++
++export function audit(root = '.') {
++  const errors = [], seen = [];
++  const files = walk(join(root, 'src'))
++    .map(p => relative(root, p))
++    .filter(f => !f.endsWith('.test.ts'));
++  const read = f => readFileSync(join(root, f), 'utf8');
++  // Canonical module must actually carry the one model.
++  const height = stripComments(read('src/world/height.ts'));
++  for (const sym of ['SURFACES', 'FIELD_RECTS', 'TRACKS', 'CROP_STATES'])
++    if (!new RegExp(`export const ${sym}\\b`).test(height))
++      errors.push(`height.ts: canonical ${sym} missing`);
++  if (!/export function surfaceAt\s*\(/.test(height))
++    errors.push('height.ts: canonical surfaceAt missing');
++  const surfTable = tables(height).find(t => t.name === 'SURFACES');
++  const kinds = surfTable ? kindKeys(surfTable.body) : [];
++  if (kinds.length !== KINDS.length)
++    errors.push(`height.ts: SURFACES has ${kinds.length}/${KINDS.length} kinds`);
++  // Positive consumer asserts: physics/visual consumers import the
++  // canonical classifier/geometry, they do not carry their own.
++  const mustImport = [
++    ['src/main.ts', /import\s*\{[^}]*\bsurfaceAt\b[^}]*\}\s*from\s*'\.\/world\/height'/,
++      'main.ts must import surfaceAt from world/height'],
++    ['src/main.ts', /setWheelSurfaces|setSurface/,
++      'main.ts must feed surfaceAt grip/roll into the sim (setWheelSurfaces/setSurface)'],
++    ['src/world/testLoop.ts', /import\s*\{[^}]*\bsurfaceAt\b[^}]*\}\s*from\s*'\.\/height'/,
++      'testLoop.ts must import surfaceAt from ./height'],
++    ['src/ui/minimap.ts', /import\s*\{[^}]*\bFIELD_RECTS\b[^}]*\}\s*from\s*'\.\.\/world\/height/,
++      'minimap.ts must import FIELD_RECTS from world/height'],
++    ['src/world/trees.ts', /import\s*\{[^}]*\bFIELD_RECTS\b[^}]*\}\s*from\s*'\.\/height/,
++      'trees.ts must import FIELD_RECTS from ./height'],
++  ];
++  for (const [f, re, what] of mustImport)
++    if (!re.test(read(f))) errors.push(what);
++  // Scan everything else; record allowlisted tables actually seen.
++  for (const f of files) {
++    if (f === 'src/world/height.ts') continue;
++    const raw = read(f);
++    errors.push(...scanSource(f, raw));
++    for (const a of ALLOWLIST.filter(a => a.file === f))
++      if (new RegExp(`\\bconst\\s+${a.name}\\b`).test(stripComments(raw)))
++        seen.push(`${a.file} ${a.name} — ${a.why}`);
++  }
++  for (const a of ALLOWLIST)
++    if (!seen.some(s => s.startsWith(`${a.file} ${a.name} `)))
++      errors.push(`stale ALLOWLIST entry ${a.file} ${a.name} (table gone/renamed — update the audit)`);
++  return { errors, seen, scanned: files.length - 1, kinds };
++}
++
++if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
++  const { errors, seen, scanned, kinds } = audit('.');
++  if (process.argv.includes('--json')) {
++    console.log(JSON.stringify({ scanned, kinds, allowlisted: seen, errors }, null, 1));
++  } else {
++    console.log(`surface audit: ${scanned} files scanned, canonical SURFACES ${kinds.length} kinds, ${seen.length} allowlisted second tables seen:`);
++    for (const s of seen) console.log('  ALLOW', s);
++    for (const e of errors) console.log('FAIL', e);
++    console.log(errors.length ? `SURFACE GATE FAIL ${errors.length}`
++      : 'SURFACE GATE PASS (one canonical model in world/height.ts)');
++  }
++  process.exit(errors.length ? 1 : 0);
+ }
+-console.log(bad ? `SURFACE GATE FAIL ${bad}` : 'SURFACE GATE PASS');
+-process.exit(bad ? 1 : 0);
+--- a/rebuild/tools/material-census.mjs
++++ b/rebuild/tools/material-census.mjs
+@@ -8,7 +8,8 @@
+ // Exit 1 (build fail) on: missing person/state row, hero map whose image
+ // is absent/empty/undecodable-header, or a white-risk material (near-white
+ // base colour, no baseColor map, no COLOR_0 vertex colours to carry it).
+-import { readFileSync, existsSync } from 'node:fs';
++import { readFileSync, existsSync, readdirSync } from 'node:fs';
++import { createHash } from 'node:crypto';
+ import { join } from 'node:path';
+ import { pathToFileURL } from 'node:url';
+ 
+@@ -18,7 +19,10 @@
+ // one fingerprint; the row set fails loudly if a state is dropped).
+ // NPCs never drive: idle/walk/run/talk/sitting (clip gaps are reported by
+ // the extended census, not hidden by a generic 'seated' row).
+-export const VEHICLES = ['cycle', 'scooter', 'tractor', 'auto', 'pickup', 'truck'];
++// Drive71 lane01 (#5): all 9 drivable vehicles, incl. the three
++// Digiboy (sedan/lorry/bike) the old 6-row table silently missed.
++export const VEHICLES = ['cycle', 'scooter', 'tractor', 'auto', 'pickup',
++  'truck', 'sedan', 'lorry', 'bike'];
+ export const HERO_STATES = ['idle', 'walk', 'run', 'enter', 'exit', 'hijack',
+   ...VEHICLES.map(v => 'seated-' + v)];
+ export const NPC_STATES = ['idle', 'walk', 'run', 'talk', 'sitting'];
+@@ -30,6 +34,36 @@
+ ];
+ // Intentionally pale but authored (paper); runtime tints these below clip.
+ const PALE_OK = /paper|stitching/i;
++// Drive71 lane01: named per-material pale exemptions ONLY (file +
++// material + reason). No threshold moves: an exempt material's white
++// verts are counted and reported as exemptWhiteVerts, and a stale
++// exemption (material renamed/gone) fails the census. pickup lamp
++// lenses sit at base 0.80000001 (float32 of 0.8) — authored lamp
++// glass, driven as emissive lamps at runtime (assets.ts LAMP_NAME
++// 'lamp' treatment), not untextured-white bodywork.
++export const PALE_EXEMPTIONS = [
++  { file: 'pickup.glb', material: 'front_lights',
++    why: 'lamp lens, runtime emissive lamp treatment (assets.ts)' },
++  { file: 'pickup.glb', material: 'headlights',
++    why: 'lamp lens, runtime emissive lamp treatment (assets.ts)' },
++  { file: 'pickup.glb', material: 'reverse_lights',
++    why: 'lamp lens, runtime emissive lamp treatment (assets.ts)' },
++];
++const paleExempt = (file, matName) =>
++  PALE_EXEMPTIONS.some(e => e.file === file && e.material === matName);
++// Every shipped GLB, by class. census() asserts this table and the
++// assets directory agree exactly: a new GLB dropped in public/assets
++// without a census row (or a row whose file vanished) fails the
++// build. Drive71: 17/17 (was 6 people only, 11 uncensused).
++export const ASSETS = [
++  ...[['hero', 'hero.glb'], ['farmer', 'npc-farmer.glb'],
++    ['dadi', 'npc-dadi.glb'], ['woman', 'npc-woman.glb'],
++    ['postman', 'npc-postman.glb'], ['shopkeeper', 'npc-shopkeeper.glb']]
++    .map(([name, file]) => ({ name, file, cls: 'person' })),
++  ...VEHICLES.map(v => ({ name: v, file: v + '.glb', cls: 'vehicle' })),
++  { name: 'dakghar', file: 'dakghar.glb', cls: 'building' },
++  { name: 'house-a', file: 'house-a.glb', cls: 'building' },
++];
+ 
+ export function parseGLB(buf) {
+   if (buf.readUInt32LE(0) !== 0x46546c67) throw new Error('not a GLB');
+@@ -88,7 +122,7 @@
+   const { json: j } = parseGLB(buf);
+   const binOff = 20 + buf.readUInt32LE(12) + 8; // JSON chunk + BIN header
+   const errors = [], warnings = [], mats = [];
+-  let verts = 0, nearWhiteVerts = 0, whiteVerts = 0, paleVerts = 0;
++  let verts = 0, nearWhiteVerts = 0, whiteVerts = 0, paleVerts = 0, exemptWhiteVerts = 0;
+   const prims = (j.meshes ?? []).flatMap(m => m.primitives);
+   for (const p of prims) {
+     const n = j.accessors[p.attributes.POSITION].count;
+@@ -106,11 +140,15 @@
+     // exempt like the white-risk material check above.
+     if (!mat.pbrMetallicRoughness?.baseColorTexture
+         && !PALE_OK.test(mat.name ?? '')) {
++      // Named exemption: count separately, never silently drop.
++      const exempt = paleExempt(file, mat.name ?? '');
+       if (p.attributes.COLOR_0) {
+         const v = colourVerts(j, buf, binOff, p, base);
+-        whiteVerts += v.white; paleVerts += v.pale;
+-      } else if (Math.min(...base.slice(0, 3)) > .8) whiteVerts += n;
+-      else if (Math.min(...base.slice(0, 3)) > .62) paleVerts += n;
++        if (exempt) exemptWhiteVerts += v.white; else whiteVerts += v.white;
++        paleVerts += v.pale;
++      } else if (Math.min(...base.slice(0, 3)) > .8) {
++        if (exempt) exemptWhiteVerts += n; else whiteVerts += n;
++      } else if (Math.min(...base.slice(0, 3)) > .62) paleVerts += n;
+     }
+   }
+   for (const mat of j.materials ?? []) {
+@@ -137,7 +175,8 @@
+     // white-based but COLOR_0-carried (max ~0.51) — safe, recorded as such.
+     const carried = prims.some(p => j.materials[p.material] === mat && p.attributes.COLOR_0);
+     row.vertexCarried = carried;
+-    if (!row.map && Math.min(...base.slice(0, 3)) >= 0.92 && !carried && !PALE_OK.test(row.name)) {
++    row.paleExempt = paleExempt(file, row.name);
++    if (!row.map && Math.min(...base.slice(0, 3)) >= 0.92 && !carried && !PALE_OK.test(row.name) && !row.paleExempt) {
+       row.whiteRisk = true;
+       errors.push(`${person}/${row.name}: WHITE-RISK near-white base ${row.base}, no map, no vertex colours`);
+     }
+@@ -155,51 +194,80 @@
+   if (paleVertFrac > 0.02)
+     warnings.push(`${person}: ${(paleVertFrac * 100).toFixed(1)}% pale verts (min-channel >.62; theme grade caps, watch rising)`);
+   return { person, file, materials: mats, verts, nearWhiteFrac,
+-    whiteVertFrac, paleVertFrac, errors, warnings };
++    whiteVertFrac, paleVertFrac, exemptWhiteVerts, errors, warnings };
+ }
+ 
+ export function census(dir) {
+-  const rows = [], errors = [], warnings = [];
+-  for (const [person, file] of PEOPLE) {
++  const rows = [], errors = [], warnings = [], assets = [];
++  // Directory-vs-table completeness: no uncensused GLB, no phantom row.
++  const onDisk = existsSync(dir)
++    ? readdirSync(dir).filter(f => f.endsWith('.glb')).sort() : [];
++  const tabled = ASSETS.map(a => a.file).sort();
++  for (const f of onDisk) if (!tabled.includes(f))
++    errors.push(`${f}: shipped GLB has no census row (add to ASSETS)`);
++  for (const f of tabled) if (!onDisk.includes(f))
++    errors.push(`${f}: census row but file missing from ${dir}`);
++  for (const { name, file, cls } of ASSETS) {
+     const path = join(dir, file);
+-    if (!existsSync(path)) { errors.push(`${person}: ${file} missing — no census rows`); continue; }
++    if (!existsSync(path)) { errors.push(`${name}: ${file} missing — no census rows`); continue; }
++    const buf = readFileSync(path);
+     let c;
+-    try { c = censusPerson(person, file, readFileSync(path)); }
+-    catch (e) { errors.push(`${person}: ${file} unreadable (${e.message})`); continue; }
++    try { c = censusPerson(name, file, buf); }
++    catch (e) { errors.push(`${name}: ${file} unreadable (${e.message})`); continue; }
+     errors.push(...c.errors); warnings.push(...c.warnings);
+-    // Materials do not swap per state in code (verified: no material
+-    // assignment in main.ts/seated.ts person paths), so every state row
+-    // carries the same fingerprint; a future per-state swap must extend
+-    // this table, and a missing state row fails the build by construction.
+-    for (const state of statesFor(person))
+-      rows.push({ person, state, file, mats: c.materials.length,
++    assets.push({ name, file, cls, mats: c.materials.length,
++      mapped: c.materials.filter(m => m.map).length, verts: c.verts,
++      nearWhiteFrac: c.nearWhiteFrac, whiteVertFrac: c.whiteVertFrac,
++      paleVertFrac: c.paleVertFrac, exemptWhiteVerts: c.exemptWhiteVerts,
++      sha256: createHash('sha256').update(buf).digest('hex'),
++      ok: c.errors.length === 0 });
++    // People: one row per state (materials never swap per state, so
++    // rows share one fingerprint; a dropped state fails by count).
++    // Vehicles/buildings: one 'shipped' row under the same white-risk
++    // law; hero seated-<vehicle> rows cover the seated state.
++    const states = cls === 'person' ? statesFor(name) : ['shipped'];
++    for (const state of states)
++      rows.push({ person: name, state, file, cls, mats: c.materials.length,
+         mapped: c.materials.filter(m => m.map).length,
+         whiteRisk: c.materials.filter(m => m.whiteRisk).length,
+         nearWhiteFrac: c.nearWhiteFrac,
+         whiteVertFrac: c.whiteVertFrac, paleVertFrac: c.paleVertFrac,
+-        ok: c.errors.length === 0,
+-        // Drive35: per-material detail was computed then dropped; the
+-        // census contract is materials/colours/texture per state row.
+-        materials: c.materials });
++        exemptWhiteVerts: c.exemptWhiteVerts,
++        ok: c.errors.length === 0, materials: c.materials });
++  }
++  // Stale-exemption guard: every named exemption must name a real
++  // material in a real censused file.
++  for (const e of PALE_EXEMPTIONS) {
++    const row = rows.find(r => r.file === e.file);
++    if (!row || !row.materials.some(m => m.name === e.material))
++      errors.push(`stale pale exemption ${e.file}/${e.material} (material gone/renamed)`);
+   }
+-  const expected = PEOPLE.reduce((n, [person]) => n + statesFor(person).length, 0);
++  const expected = ASSETS.reduce((n, a) =>
++    n + (a.cls === 'person' ? statesFor(a.name).length : 1), 0);
+   if (rows.length !== expected)
+     errors.push(`census incomplete: ${rows.length}/${expected} state rows`);
+-  return { rows, errors, warnings };
++  const coverage = { glbOnDisk: onDisk.length, censused: assets.length,
++    seatedVehicles: VEHICLES.filter(v =>
++      rows.some(r => r.state === 'seated-' + v)).length,
++    vehicles: VEHICLES.length };
++  return { rows, assets, coverage, errors, warnings };
+ }
+ 
+ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+   const dir = process.argv[2] && !process.argv[2].startsWith('--')
+     ? process.argv[2] : 'public/assets';
+-  const { rows, errors, warnings } = census(dir);
++  const { rows, assets, coverage, errors, warnings } = census(dir);
+   if (process.argv.includes('--json')) {
+-    console.log(JSON.stringify({ rows, errors, warnings }, null, 1));
++    console.log(JSON.stringify({ coverage, assets, rows, errors, warnings }, null, 1));
+   } else {
+     console.log('person      state   mats mapped whiteRisk nearWhiteVerts ok');
+     for (const r of rows)
+       console.log(`${r.person.padEnd(11)} ${r.state.padEnd(7)} ${String(r.mats).padStart(4)} ${String(r.mapped).padStart(6)} ${String(r.whiteRisk).padStart(9)} ${String(r.nearWhiteFrac).padStart(14)} ${r.ok ? 'OK' : 'FAIL'}`);
+     for (const w of warnings) console.log('WARN', w);
+     for (const e of errors) console.log('FAIL', e);
++    console.log(`coverage: ${coverage.censused}/${coverage.glbOnDisk} GLBs censused, seated ${coverage.seatedVehicles}/${coverage.vehicles} vehicles`);
++    for (const a of assets.filter(a => a.exemptWhiteVerts))
++      console.log(`EXEMPT ${a.file}: ${a.exemptWhiteVerts} white verts on named lamp-lens materials (see PALE_EXEMPTIONS)`);
+     console.log(errors.length ? `CENSUS FAIL (${errors.length})` : `CENSUS OK ${rows.length} rows, zero white-risk states`);
+   }
+   process.exit(errors.length ? 1 : 0);
+--- /dev/null
++++ b/rebuild/tools/surface-gate.test.mjs
+@@ -0,0 +1,65 @@
++// Drive71 lane01 (#64) self-test: planted mirrors MUST fail the gate,
++// allowlisted presentation tables pass only at their exact file+name.
++import { spawnSync } from 'node:child_process';
++import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { scanSource, audit, ALLOWLIST } from './surface-gate.mjs';
++
++let fails = 0;
++const check = (name, cond) => {
++  console.log(cond ? 'ok' : 'FAIL', name); if (!cond) fails++;
++};
++const planted = {
++  'renamed grip/roll mirror': `const GRIPZ = {
++    pucca: { grip: 1, roll: 0 }, mud: { grip: .45, roll: 1.25 },
++    grass: { grip: .72, roll: .7 } };`,
++  'SURFACE table in new file': `const SURFACE = {
++    tarmac: { grip: 1 }, dirt: { grip: .8 }, mud: { grip: .45 } };`,
++  'second surfaceAt': `export function surfaceAt(x, z) {
++    return { kind: 'grass', grip: .72, roll: .7 }; }`,
++  'mirrored FIELD_RECTS': `const FIELD_RECTS = [
++    { x: -38, z: -22, w: 44, d: 26 }];`,
++  'renamed rect list': `const KHET = [
++    { x: -38, z: -22, w: 44, d: 26 }, { x: 34, z: -26, w: 40, d: 24 },
++    { x: -36, z: 24, w: 42, d: 22 }];`,
++  'kind-keyed presentation, unallowlisted': `const SHADES = {
++    pucca: '#111', mud: '#222', grass: '#333', crop: '#444' };`,
++  'drag/mu table': `const SLOW = { a: { drag: 1, mu: 1 },
++    b: { drag: .5, mu: 1.3 } };`,
++  'ellipse fallback': `const d = Math.abs(e - 1) * Math.min(LOOP.a, LOOP.b);`,
++};
++for (const [name, src] of Object.entries(planted))
++  check(`planted ${name} caught`,
++    scanSource('src/sim/planted.ts', src).length > 0);
++// Allowlist is exact: same table at the wrong file still fails.
++check('tyreScratch SURFACE only allowed in tyreScratch.ts',
++  scanSource('src/ui/tyreScratch.ts',
++    `const SURFACE = { tarmac: { gain: 1 }, dirt: { gain: .5 },
++      mud: { gain: .3 } };`).length === 0 &&
++  scanSource('src/sim/copy.ts',
++    `const SURFACE = { tarmac: { gain: 1 }, dirt: { gain: .5 },
++      mud: { gain: .3 } };`).length > 0);
++check('CHARPAI_SURFACE scalar allowed only in seats.ts',
++  scanSource('src/world/seats.ts',
++    'export const CHARPAI_SURFACE = .529;').length === 0 &&
++  scanSource('src/world/copy.ts',
++    'export const CHARPAI_SURFACE = .529;').length > 0);
++// Real tree: clean, every allowlist entry seen (no stale audit).
++const real = audit('.');
++check(`real tree clean (${real.scanned} files, ${real.seen.length}/${ALLOWLIST.length} allowlisted seen)`,
++  real.errors.length === 0 && real.seen.length === ALLOWLIST.length);
++// End-to-end: gate process exits 1 on a planted mirror in a copy.
++const tmp = mkdtempSync(join(tmpdir(), 'surface-gate-'));
++try {
++  cpSync('src', join(tmp, 'src'), { recursive: true });
++  writeFileSync(join(tmp, 'src/sim/planted-mirror.ts'),
++    planted['renamed grip/roll mirror']);
++  const r = spawnSync(process.execPath,
++    [join(process.cwd(), 'tools/surface-gate.mjs')],
++    { cwd: tmp, encoding: 'utf8' });
++  check('gate exits 1 on planted mirror tree',
++    r.status === 1 && /planted-mirror/.test(r.stdout));
++} finally { rmSync(tmp, { recursive: true, force: true }); }
++console.log(fails ? `SURFACE GATE TEST FAIL ${fails}` : 'SURFACE GATE TEST PASS');
++process.exit(fails ? 1 : 0);
+--- /dev/null
++++ b/rebuild/tools/material-census.test.mjs
+@@ -0,0 +1,44 @@
++// Drive71 lane01 (#5) self-test: census covers every shipped GLB and
++// every seated vehicle; an uncensused GLB or a missing file fails.
++import { cpSync, mkdtempSync, rmSync, copyFileSync, unlinkSync }
++  from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { census, ASSETS, VEHICLES, PALE_EXEMPTIONS }
++  from './material-census.mjs';
++
++let fails = 0;
++const check = (name, cond) => {
++  console.log(cond ? 'ok' : 'FAIL', name); if (!cond) fails++;
++};
++const real = census('public/assets');
++check(`17/17 GLBs censused (got ${real.coverage.censused}/${real.coverage.glbOnDisk})`,
++  real.coverage.glbOnDisk === 17 && real.coverage.censused === 17);
++check(`seated 9/9 incl Digiboy sedan/lorry/bike (got ${real.coverage.seatedVehicles}/${real.coverage.vehicles})`,
++  real.coverage.seatedVehicles === 9 &&
++  ['sedan', 'lorry', 'bike'].every(v =>
++    real.rows.some(r => r.state === 'seated-' + v)));
++check(`51 rows, zero errors (got ${real.rows.length}, ${real.errors})`,
++  real.rows.length === 51 && real.errors.length === 0);
++check('every asset row carries a sha256',
++  real.assets.every(a => /^[0-9a-f]{64}$/.test(a.sha256)));
++const pickup = real.assets.find(a => a.file === 'pickup.glb');
++check(`pickup lamp-lens white verts exempted+counted, not hidden (${pickup.exemptWhiteVerts})`,
++  pickup.exemptWhiteVerts === 355 && pickup.whiteVertFrac === 0 &&
++  PALE_EXEMPTIONS.length === 3);
++check('ASSETS table has no duplicates',
++  new Set(ASSETS.map(a => a.file)).size === ASSETS.length &&
++  VEHICLES.length === 9);
++const tmp = mkdtempSync(join(tmpdir(), 'census-'));
++try {
++  cpSync('public/assets', tmp, { recursive: true });
++  copyFileSync(join(tmp, 'hero.glb'), join(tmp, 'extra-uncensused.glb'));
++  check('uncensused shipped GLB fails completeness',
++    census(tmp).errors.some(e => /extra-uncensused.*no census row/.test(e)));
++  unlinkSync(join(tmp, 'extra-uncensused.glb'));
++  unlinkSync(join(tmp, 'sedan.glb'));
++  check('missing sedan.glb fails (row + seated coverage)',
++    census(tmp).errors.some(e => /sedan/.test(e)));
++} finally { rmSync(tmp, { recursive: true, force: true }); }
++console.log(fails ? `CENSUS TEST FAIL ${fails}` : 'CENSUS TEST PASS');
++process.exit(fails ? 1 : 0);

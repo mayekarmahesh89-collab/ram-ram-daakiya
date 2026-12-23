@@ -1,0 +1,297 @@
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index c377c9b..a469b8d 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -18,10 +18,10 @@ import { chooseDialoguePose, scoreDialoguePose, panelFraming,
+   nameplateModel, escapeHtml, talkableState, dlgStagePlan, dlgAuthoredDist,
+   DLG_TALK_RANGE, DLG_STAGE_MARK, DLG_STAGE_SPEED, DLG_STAGE_ARRIVE,
+   DLG_STAGE_STALL, type DlgPose } from './camera/dialogue'; // w19 + Drive44 w12 carrier talk + Drive51 w12 staging
+-import { buildWorld, colliders, boxColliders, registry, snapSunToTexel, updateHouseLod, updateHouseInstances, updateWorldInstances, cropActor, cropActor2, cropActorDir, disturbCrops, disturbCropsAmbient, tickCropWake, knockRoadProp, updateRoadProps, propStates, buildingLoadState } from './world/testLoop'; // w06 registry + w08 LOD + w12 instancing + cones
++import { buildWorld, colliders, boxColliders, registry, snapSunToTexel, updateHouseLod, updateHouseInstances, updateWorldInstances, cropActor, cropActor2, cropActorDir, cropActor2Dir, disturbCrops, disturbCropsAmbient, tickCropWake, knockRoadProp, updateRoadProps, propStates, buildingLoadState } from './world/testLoop'; // w06 registry + w08 LOD + w12 instancing + cones
+ import { cropActorRadius, cropActorStrength, cropAmbientRadius,
+   cropAmbientStrength, wakeSpacing, WAKE_AMBIENT_MAX, cropAirScale,
+-  cropActorHalfLen, cropDustRate, cropDustStrength,
++  cropActorHalfLen, cropAmbientHalfLen, cropDustRate, cropDustStrength,
+   type CropAmbientKind } from './world/cropSway'; // Drive63+67+68
+ import { GOLDEN } from './world/goldenLight'; // Drive57 w05 golden grade
+ import { themeMaterial } from './world/theme'; // Drive60 w06 rusty unify
+@@ -1432,8 +1432,8 @@ let jcAirW = 0; // Drive60: w01 air-pose weight, driven by w08 jump state
+ let camView = 0; let footCam = 0; let cropDustAcc = 0, ambDustAcc = 0; // Drive68 ambient crop dust // Drive60 w09 V/C cycle; CAM_VIEWS in camera/views.ts
+ // Drive67 lane09 ambient crop disturbance scratch (preallocated)
+ const cropAmbSlots = Array.from({ length: 32 }, () =>
+-  ({ x: 0, z: 0, spd: 0, kind: 'stock' as 'horse' | 'stock' | 'small',
+-    ridden: false }));
++  ({ x: 0, z: 0, spd: 0, yaw: 0, capHalf: 0,
++    kind: 'stock' as 'horse' | 'stock' | 'small', ridden: false }));
+ const cropAmbLastX = new Float32Array(96).fill(1e9);
+ const cropAmbLastZ = new Float32Array(96).fill(1e9);
+ let rigidPhase = 0; // Drive68 lane08 hood/driver vibe phase (accumulated at speed-riding Hz)
+@@ -7037,17 +7037,26 @@ function frameBody(now: number) {
+     // moving bodies stamp the reserved ambient wake lane, gated
+     // per body by wakeSpacing. Distance gate first, so surfaceAt
+     // runs for at most a handful of bodies per frame.
++    // Drive71: crop OR grass (Drive70 tufts share the shader, so
++    // a loose body on grass parted nothing) + capsule along the
++    // body's heading (head/tail passed through plants).
+     let ambBest = 625, ambX = 0, ambZ = 0, ambR = 1, ambStr = 0;
+     let ambSpd = 0, ambHorse = false; // Drive68 dust (bool: TS narrows closure-assigned literal)
++    let ambDirX = 0, ambDirZ = 1, ambHalf = 0; let ambSurf: 'crop' | 'grass' = 'crop';
+     const ambBody = (slot: number, x: number, z: number,
+-        spd: number, kind: CropAmbientKind) => {
++        spd: number, kind: CropAmbientKind,
++        yaw = 0, capHalf = 0) => {
+       const dx = x - ix, dz = z - iz, d2 = dx * dx + dz * dz;
+       if (d2 > 625) return;
+       const r = cropAmbientRadius(kind, spd);
+-      if (surfaceAt(x, z).kind !== 'crop' && !nearCrop(x, z, r)) return;
++      const sk = surfaceAt(x, z).kind;
++      if (sk !== 'crop' && sk !== 'grass' && !nearCrop(x, z, r)) return;
+       const str = cropAmbientStrength(kind, spd);
+       if (d2 < ambBest) { ambBest = d2; ambX = x; ambZ = z;
+         ambR = r; ambStr = str; ambSpd = spd;
++        ambDirX = Math.sin(yaw); ambDirZ = Math.cos(yaw);
++        ambHalf = cropAmbientHalfLen(kind, capHalf);
++        ambSurf = sk === 'grass' ? 'grass' : 'crop';
+         ambHorse = kind === 'horse' || kind === 'stock'; }
+       if (spd <= .4 || slot >= 96) return;
+       const lx = x - cropAmbLastX[slot], lz = z - cropAmbLastZ[slot];
+@@ -7059,13 +7068,16 @@ function frameBody(now: number) {
+     const nAmb = animals.cropActors(cropAmbSlots);
+     for (let i = 0; i < nAmb; i++) {
+       const a = cropAmbSlots[i];
+-      if (!a.ridden) ambBody(i, a.x, a.z, a.spd, a.kind);
++      if (!a.ridden) ambBody(i, a.x, a.z, a.spd, a.kind,
++        a.yaw, a.capHalf);
+     }
+     for (let j = 0; j < npcs.length; j++) {
+       const n = npcs[j];
+-      ambBody(32 + j, n.x, n.z, Math.hypot(n.vx, n.vz), 'foot');
++      ambBody(32 + j, n.x, n.z, Math.hypot(n.vx, n.vz), 'foot',
++        n.yaw, 0);
+     }
+     cropActor2.value.set(ambX, ambZ, ambR, ambStr);
++    cropActor2Dir.value.set(ambDirX, ambDirZ, ambHalf, 0);
+     tickCropWake(cropNow);
+     // Drive68: dust in actual crop too (was grass-only, forward-
+     // thrown, fixed .5): pollen/straw rate+strength by mode/speed,
+@@ -7081,14 +7093,15 @@ function frameBody(now: number) {
+     else cropDustAcc = 0;
+     // Drive68: nearest ambient body in crop kicks pollen too (a
+     // loose horse fleeing through sarson shook plants silently).
++    // Drive71: on grass it kicks grass dust at the grass rate.
+     const ambMode = ambHorse ? 'horse' : 'foot';
+     const ambDust = ambStr > 0
+-      ? cropDustRate('crop', ambMode, ambSpd) : 0;
++      ? cropDustRate(ambSurf, ambMode, ambSpd) : 0;
+     if (ambDust > 0) {
+       ambDustAcc = Math.min(3, ambDustAcc + ambDust * dt);
+       while (ambDustAcc >= 1) { ambDustAcc -= 1;
+         spawnDust(ambX, heightAt(ambX, ambZ), ambZ, 0, 0,
+-          cropDustStrength(ambMode, ambSpd), false, 'crop'); } }
++          cropDustStrength(ambMode, ambSpd), false, ambSurf); } }
+     else ambDustAcc = 0; }
+   updateDetail(dt, ix, iz, ih, input); // drive10 lights/contact/fog/steps
+   enableCastShadows(dt); // drive10 real character shadows, blob hidden
+diff --git a/rebuild/src/world/animals.ts b/rebuild/src/world/animals.ts
+index ac97e46..6ccf5eb 100644
+--- a/rebuild/src/world/animals.ts
++++ b/rebuild/src/world/animals.ts
+@@ -2363,11 +2363,15 @@ export class Animals {
+    *  kind maps species to cropSway's ambient profiles; the ridden
+    *  horse is flagged so main skips it (player actor covers it). */
+   cropActors(out: { x: number; z: number; spd: number;
++      yaw: number; capHalf: number;
+       kind: 'horse' | 'stock' | 'small'; ridden: boolean }[]): number {
+     const n = Math.min(out.length, this.animals.length);
+     for (let i = 0; i < n; i++) {
+       const a = this.animals[i], o = out[i];
+       o.x = a.x; o.z = a.z; o.spd = a.curSpd; o.ridden = !!a.ridden;
++      // Drive71: heading + species capsule half so main can part
++      // vegetation along the whole body, not just its centre.
++      o.yaw = a.yaw; o.capHalf = SPEC[a.sp].capHalf;
+       o.kind = a.sp === 'horse' ? 'horse'
+         : a.sp === 'goat' || a.sp === 'dog' ? 'small' : 'stock';
+     }
+diff --git a/rebuild/src/world/cropSway.test.ts b/rebuild/src/world/cropSway.test.ts
+index 40ac91b..6b77521 100644
+--- a/rebuild/src/world/cropSway.test.ts
++++ b/rebuild/src/world/cropSway.test.ts
+@@ -13,7 +13,7 @@ import { CropWake, WAKE_MAX, WAKE_PLAYER_MAX, WAKE_AMBIENT_MAX,
+   CROP_AMP_SARSON,
+   CROP_AMP_STUBBLE, CROP_WIND_X, CROP_WIND_Z, cropGust, cropWindBend,
+   cropActorRadius, cropActorStrength, cropShake, wakeSpacing, cropAirScale,
+-  cropAmbientRadius, cropAmbientStrength,
++  cropAmbientRadius, cropAmbientStrength, cropAmbientHalfLen,
+   cropPushWeight, CROP_WIND_SPEED,
+   wakeAmpAt, cropSwayGlsl, cropWorldToLocal,
+   cropActorHalfLen, cropCapsule, cropActorInfluence,
+@@ -619,5 +619,62 @@ chk('Drive68 airborne crop wash scales down, floor .25',
+     main.includes("surfKind === 'crop' || surfKind === 'grass'"));
+ }
+ 
++
++// --- Drive71 lane12: ambient capsule + grass gate -----------------
++{
++  // Half-lengths: horse = ridden profile, stock/small = species
++  // capHalf (buffalo .72/cow .56/goat .23/dog .21), foot point,
++  // fallback + clamp when unplumbed/oversized.
++  chk('ambient halfLen horse/stock/small/foot',
++    near(cropAmbientHalfLen('horse', .78), 1.05)
++    && near(cropAmbientHalfLen('stock', .72), .72)
++    && near(cropAmbientHalfLen('stock', .56), .56)
++    && near(cropAmbientHalfLen('small', .23), .23)
++    && cropAmbientHalfLen('foot', .72) === 0
++    && near(cropAmbientHalfLen('stock'), .64)
++    && near(cropAmbientHalfLen('small'), .22)
++    && near(cropAmbientHalfLen('stock', 5), .9));
++  // Head-of-horse plant (1.4 m ahead, heading +z, standstill):
++  // centre circle gave ~.06 influence, capsule ~.40 — head/tail
++  // no longer pass through unparted. Same at the tail.
++  const hr = cropAmbientRadius('horse', 0);
++  const hs = cropAmbientStrength('horse', 0);
++  const circle = cropActorInfluence(0, 1.4, 0, 0, 0, 1, 0, hr, hs);
++  const caps = cropActorInfluence(0, 1.4, 0, 0, 0, 1,
++    cropAmbientHalfLen('horse'), hr, hs);
++  const tail = cropActorInfluence(0, -1.4, 0, 0, 0, 1,
++    cropAmbientHalfLen('horse'), hr, hs);
++  chk('ambient horse head/tail part (was circle ~.06)',
++    circle < .1 && caps > .35 && near(tail, caps),
++    `circle=${circle.toFixed(3)} capsule=${caps.toFixed(3)}`);
++  // Buffalo head (1.15 m, capHalf .72): circle ~.07, capsule >.3.
++  const br = cropAmbientRadius('stock', 0);
++  const bs = cropAmbientStrength('stock', 0);
++  chk('ambient buffalo head parts',
++    cropActorInfluence(0, 1.15, 0, 0, 0, 1, 0, br, bs) < .1
++    && cropActorInfluence(0, 1.15, 0, 0, 0, 1,
++      cropAmbientHalfLen('stock', .72), br, bs) > .3);
++  // GLSL actor2 is a capsule; both mats bind + declare the uniform.
++  const glsl = cropSwayGlsl(CROP_AMP_TUFT);
++  chk('GLSL actor2 capsule segment',
++    glsl.includes('uCropActor2Dir.xy * clamp(')
++    && glsl.includes('-uCropActor2Dir.z, uCropActor2Dir.z'));
++  const here = dirname(fileURLToPath(import.meta.url));
++  const world = readFileSync(join(here, 'testLoop.ts'), 'utf8');
++  const main = readFileSync(join(here, '..', 'main.ts'), 'utf8');
++  const animals = readFileSync(join(here, 'animals.ts'), 'utf8');
++  chk('testLoop binds actor2Dir in crop+tuft mats',
++    world.split('sh.uniforms.uCropActor2Dir = cropActor2Dir').length === 3
++    && world.split("' uniform vec4 uCropActor2Dir;'").length === 3
++    && world.includes('export const cropActor2Dir'));
++  // Grass gate + heading plumbing + dust kind follows surface.
++  chk('main ambient crop-or-grass, capsule, dust kind',
++    main.includes("sk !== 'crop' && sk !== 'grass'")
++    && main.includes('cropActor2Dir.value.set(ambDirX, ambDirZ, ambHalf, 0)')
++    && main.includes('a.yaw, a.capHalf')
++    && main.includes('cropDustRate(ambSurf, ambMode, ambSpd)')
++    && animals.includes('o.yaw = a.yaw; o.capHalf = SPEC[a.sp].capHalf'));
++}
++
+ console.log(`cropSway: ${pass} pass, ${fail} fail`);
+ if (fail) throw new Error(`${fail} cropSway checks failed`);
+diff --git a/rebuild/src/world/cropSway.ts b/rebuild/src/world/cropSway.ts
+index 0773b9e..1a2aca2 100644
+--- a/rebuild/src/world/cropSway.ts
++++ b/rebuild/src/world/cropSway.ts
+@@ -32,6 +32,14 @@
+ //      capped .55 (6.9x fodder .08). Tufts now share this shader
+ //      (CROP_AMP_TUFT, uv.y root->tip) + TUFT_* dusty palette;
+ //      main stamps the wake on grass too so the trail recovers.
++//  13. Drive71: the ambient actor stayed a centre CIRCLE and
++//      crop-gated after Drive70 — a loose horse/buffalo/NPC on
++//      grass parted no tufts at all (live actor2 + ambient wake
++//      both required crop), and in crop its head/tail passed
++//      through plants (influence ~.06 at the horse's head vs
++//      ~.40 capsule). Actor2 is now a capsule along heading
++//      (uCropActor2Dir, cropAmbientHalfLen) and main gates
++//      ambient bodies on crop OR grass, dust kind following.
+ // Drive66 audit fixes (measured, see lane report):
+ //   5. Gust components advected at 15.6 / 13.5 m/s, the 1.71 rad/s
+ //      chop had NO spatial phase (whole field pulsed in lockstep)
+@@ -215,6 +223,20 @@ export function cropActorHalfLen(mode: CropActorMode,
+   return Math.max(0, Math.min(2.4, footprintHalf));
+ }
+ 
++/** Capsule half-length (m) of the AMBIENT actor along heading.
++ *  Horse matches the ridden profile exactly (1.05, barrel+neck —
++ *  parting must not shrink when the rider dismounts); stock/small
++ *  take the species collision capHalf plumbed from animals SPEC
++ *  (buffalo .72 / cow .56 / goat .23 / dog .21), clamped, with a
++ *  mid-species fallback when unplumbed; foot NPC is a point. */
++export function cropAmbientHalfLen(kind: CropAmbientKind,
++    capHalf = 0): number {
++  if (kind === 'foot') return 0;
++  if (kind === 'horse') return cropActorHalfLen('horse');
++  if (capHalf > 0) return Math.min(.9, capHalf);
++  return kind === 'stock' ? .64 : .22;
++}
++
+ /** Distance + push direction from the actor capsule segment to a
+  *  plant: closest point on [centre-halfLen, centre+halfLen] along
+  *  (dirX, dirZ). CPU mirror of the GLSL capsule; halfLen 0 is the
+@@ -458,7 +480,8 @@ export function cropWorldToLocal(dx: number, dz: number,
+  *  materials. Requires uniforms uCropT (s), uCropActor (player:
+  *  x, z, radius, strength), uCropActorDir (player capsule dirX,
+  *  dirZ, halfLen, 0), uCropActor2 (nearest ambient body in
+- *  crop, same layout, strength 0 = none; radius must stay > 0 or
++ *  crop/grass, same layout, strength 0 = none) + uCropActor2Dir
++ *  (its capsule, Drive71; radius must stay > 0 or
+  *  smoothstep(0, 0, d) is undefined), uCropWake[WAKE_MAX].
+  *  Constants interpolate from above so GLSL and CPU mirrors cannot
+  *  drift. Loop is compile-time bounded; dead stamps skip cheap.
+@@ -494,10 +517,15 @@ export function cropSwayGlsl(amp: number): string {
+             cpush += cad / max(cdist, .001) * cakA
+               * smoothstep(0.0, .35, cdist);
+             cak += cakA;
+-            // Drive67: nearest ambient body (unridden horse/stock/
+-            // small/NPC) parts + shakes exactly like the player;
+-            // strength 0 when none is in crop near the player.
++            // Drive67+71: nearest ambient body (unridden horse/
++            // stock/small/NPC) parts + shakes exactly like the
++            // player, capsule along its heading (halfLen 0 = old
++            // centre circle, foot NPC); strength 0 when none is
++            // in crop/grass near the player.
+             vec2 cad2 = instanceMatrix[3].xz - uCropActor2.xy;
++            cad2 -= uCropActor2Dir.xy * clamp(
++              dot(cad2, uCropActor2Dir.xy),
++              -uCropActor2Dir.z, uCropActor2Dir.z);
+             float cdist2 = length(cad2);
+             float cakA2 = uCropActor2.w
+               * (1.0 - smoothstep(0.0, uCropActor2.z, cdist2));
+diff --git a/rebuild/src/world/testLoop.ts b/rebuild/src/world/testLoop.ts
+index 2ea8901..abdb3f7 100644
+--- a/rebuild/src/world/testLoop.ts
++++ b/rebuild/src/world/testLoop.ts
+@@ -1544,6 +1544,9 @@ export const cropActor2 = { value: new THREE.Vector4(0, 0, 1, 0) };
+ // Drive68 lane09: player capsule (dirX, dirZ, halfLen, 0) so
+ // horse/truck part crops along the whole body, not just centre.
+ export const cropActorDir = { value: new THREE.Vector4(0, 1, 0, 0) };
++// Drive71: ambient capsule (same layout) — loose horse/stock part
++// crops + grass tufts head-to-tail, not just at their centre.
++export const cropActor2Dir = { value: new THREE.Vector4(0, 1, 0, 0) };
+ // Drive70: one sway clock shared by crop plants + scrub tufts
+ // (was local to the crop block, so tufts could not join the shader).
+ export const cropTimeU = { value: 0 };
+@@ -2363,9 +2366,11 @@ export function buildWorld(scene: THREE.Scene,
+         sh.uniforms.uCropT = cropTimeU; sh.uniforms.uCropActor = cropActor;
+         sh.uniforms.uCropActor2 = cropActor2; // Drive67 ambient body
+         sh.uniforms.uCropActorDir = cropActorDir; // Drive68 capsule
++        sh.uniforms.uCropActor2Dir = cropActor2Dir; // Drive71 ambient capsule
+         sh.uniforms.uCropWake = cropWakeU;
+         sh.vertexShader = ('uniform float uCropT; uniform vec4 uCropActor;'
+           + ' uniform vec4 uCropActor2; uniform vec4 uCropActorDir;'
++          + ' uniform vec4 uCropActor2Dir;'
+           + ` uniform vec4 uCropWake[${WAKE_MAX}];\n`)
+           + sh.vertexShader.replace('#include <begin_vertex>',
+             '#include <begin_vertex>' + cropSwayGlsl(amp));
+@@ -3002,9 +3007,11 @@ export function buildWorld(scene: THREE.Scene,
+       sh.uniforms.uCropT = cropTimeU; sh.uniforms.uCropActor = cropActor;
+       sh.uniforms.uCropActor2 = cropActor2;
+       sh.uniforms.uCropActorDir = cropActorDir;
++      sh.uniforms.uCropActor2Dir = cropActor2Dir; // Drive71
+       sh.uniforms.uCropWake = cropWakeU;
+       sh.vertexShader = ('uniform float uCropT; uniform vec4 uCropActor;'
+         + ' uniform vec4 uCropActor2; uniform vec4 uCropActorDir;'
++        + ' uniform vec4 uCropActor2Dir;'
+         + ` uniform vec4 uCropWake[${WAKE_MAX}];\n`)
+         + sh.vertexShader.replace('#include <begin_vertex>',
+           '#include <begin_vertex>' + cropSwayGlsl(CROP_AMP_TUFT));

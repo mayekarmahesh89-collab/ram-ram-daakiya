@@ -1,0 +1,138 @@
+diff --git a/rebuild/src/main-glue.test.ts b/rebuild/src/main-glue.test.ts
+index a1e194d..40502fb 100644
+--- a/rebuild/src/main-glue.test.ts
++++ b/rebuild/src/main-glue.test.ts
+@@ -600,4 +600,12 @@ function bootErrSurface(bodyPresent = true) {
+   ok(mainSrc.includes('lane15 body thud + pan'),
+     'lane15 distant body crash pans by heading side');
+ }
++// Drive71 lane16: quest/NPC wiring guards (Amro home-return +
++// carrier talked persistence; behaviour in npcGait.test).
++{
++  ok(mainSrc.includes('homeDist > homeReturnThreshold(n.name)'),
++    'lane16 home-return uses per-person threshold (Amro not stranded)');
++  ok(mainSrc.includes('npcs.slice(0, 6 + carriers.length).map(n => n.talked)'),
++    'lane16 talked save covers cast + grass carriers');
++}
+ console.log(`main-glue.test: ${n} checks ok`);
+diff --git a/rebuild/src/main.ts b/rebuild/src/main.ts
+index c377c9b..f4d4fb2 100644
+--- a/rebuild/src/main.ts
++++ b/rebuild/src/main.ts
+@@ -63,7 +63,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
+   approachVelocity, gaitSpeed, NPC_ACCEL_STROLL, NPC_ACCEL_HOME,
+   NPC_ACCEL_CARRY, NPC_ACCEL_CARRY_EMPTY, NPC_ACCEL_FLEE, NPC_ACCEL_SIDESTEP,
+   NPC_DODGE_SPEED, NPC_LEANHOP_SPEED, NPC_STAGGER_CAP, NPC_HOME_SPEED,
+-  strollWait, strollProfile, vehicleThreat, shouldDodge, dodgeVelocity,
++  strollWait, strollProfile, homeReturnThreshold, vehicleThreat, shouldDodge, dodgeVelocity,
+   hornReaction, waveDelay, useCarryClip, npcVariant,
+   approachCorridor } from './world/npcGait'; // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
+ import { stationBeat, stationBeatYaw, attentiveLatch } from './world/stationIdle'; // Drive44 w14 station beats + Drive56 w09 turn blend
+@@ -1543,7 +1543,11 @@ function saveNow() {
+     x: v.x, z: v.z, heading: v.heading, id: v.id, shor, rupees, missionIdx, carrying, onFoot,
+     footOffset: onFoot && !riding ? Math.max(0, Math.min(9, foot.offset)) : 0, // Drive62 lane12 roof/climb height rides with XZ
+     izzat, deliveries, streak, missionT, parcelDist, missionKind, doorIdx, missionSeq, parcelKind,
+-    talked: npcs.slice(0, 6).map(n => n.talked), openingBeat: opening.beat, // B55 resume; w10 Amro=6th
++    // Drive71 lane16: cast + grass carriers (indices stable, drivers
++    // append after and are culled) — slice(0,6) dropped carrier
++    // talked, so Kamla/Rajbala/Balwan replayed intros every reload
++    // despite restore already looping all npcs.
++    talked: npcs.slice(0, 6 + carriers.length).map(n => n.talked), openingBeat: opening.beat, // B55 resume; w10 Amro=6th
+     pedalLearned: pedalTeach.learned, // w86 tap-W lesson retire flag
+     settings: normalizeSettings({ ...settings, audio: audio.getSettings() }), // w10 ONE schema, siblings kept
+     parked: parked.slice(-PARKED_MAX).map(p => ({ id: p.id, x: p.x, z: p.z, heading: p.heading, seeded: !!p.seeded })), // Drive59 w03 cap+seeded
+@@ -7333,13 +7337,15 @@ function frameBody(now: number) {
+     // B6: Tau/Seth have Walk_Carry now (transplanted GLBs), so a
+     // displaced station NPC walks home instead of anchoring forever;
+     // stroll stays Ramesh/Sunita-only (watering/chai stations).
++    // Drive71 lane16: threshold is per-person (npcGait) — Amro was
++    // missing from the station regex and stranded displaced.
+     // Steering to a capped cruise, not accel~distance: flee accel
+     // 0.6*dist toward a home 16 m away reached ~9 m/s in Idle pose
+     // (hijack driver = farmer GLB) — the worst remaining statue-glide.
+     const homeDist = Math.hypot(n.home[0]-n.x, n.home[1]-n.z);
+     if (canWalkNpc(n) && n.state === 'idle' && !talking && n !== helperNpc &&
+         !(n.name === 'Ramesh' && opening.suppressHud && opening.beat !== 'ride') &&
+-        (homeDist > 4 || (/Ramphal|Banwari/.test(n.name) && homeDist > .8))) {
++        homeDist > homeReturnThreshold(n.name)) {
+       const want = seekVelocity(n.x, n.z, n.home[0], n.home[1], NPC_HOME_SPEED);
+       ({ vx: n.vx, vz: n.vz } = approachVelocity(
+         n.vx, n.vz, want.vx, want.vz, NPC_ACCEL_HOME, dt)); // W03
+diff --git a/rebuild/src/world/npcGait.test.ts b/rebuild/src/world/npcGait.test.ts
+index e532f13..7745b1f 100644
+--- a/rebuild/src/world/npcGait.test.ts
++++ b/rebuild/src/world/npcGait.test.ts
+@@ -11,7 +11,8 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
+   hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR,
+   npcVariant, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
+   npcKneeDrive, approachCorridor, HORSE_CORRIDOR, strollProfile,
+-  VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP } from './npcGait.ts';
++  VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP, homeReturnThreshold,
++  NPC_HOME_SPEED, NPC_ACCEL_HOME } from './npcGait.ts';
+ import { dadiPose, CHARPAI_SURFACE } from './seats.ts'; // B45 registry
+ 
+ let fail = 0;
+@@ -451,5 +452,37 @@ chk('lane13 horn: fast in-path dodges, never waves at oncoming',
+     `authored Walk_Loop ~0.93-0.98`);
+ }
+ 
++// Drive71 lane16: Amro home-return (was stranded displaced <=4m).
++{
++  chk('Drive71 station cast incl Amro return past .8m',
++    ['Tau Ramphal', 'Seth Banwari', 'Amro'].every(
++      n => homeReturnThreshold(n) === .8));
++  chk('Drive71 strollers keep 4m (no fight with stroll radius)',
++    homeReturnThreshold('Ramesh') === 4
++      && homeReturnThreshold('Sunita') === 4
++      && strollProfile('Ramesh').radius < 4
++      && strollProfile('Sunita').radius < 4);
++  // Faithful idle-loop sim (main: seek+approach, integrate, .25^dt
++  // idle damp): displaced Amro reaches her mark; old 4m law did not.
++  const sim = (thr: number, d0: number) => {
++    let x = d0, vx = 0; const dt = 1 / 60;
++    for (let t = 0; t < 30; t += dt) {
++      if (Math.abs(x) > thr) {
++        const w = seekVelocity(x, 0, 0, 0, NPC_HOME_SPEED);
++        vx = approachVelocity(vx, 0, w.vx, 0, NPC_ACCEL_HOME, dt).vx;
++      }
++      x += vx * dt; vx *= Math.pow(.25, dt);
++      if (Math.abs(x) <= .8) return t;
++    }
++    return Infinity;
++  };
++  chk('Drive71 Amro displaced 2m home in <3s (old law: never)',
++    sim(homeReturnThreshold('Amro'), 2) < 3 && sim(4, 2) === Infinity,
++    `new ${sim(.8, 2).toFixed(2)}s`);
++  chk('Drive71 Amro displaced 3.9m home in <6s (old law: never)',
++    sim(homeReturnThreshold('Amro'), 3.9) < 6 && sim(4, 3.9) === Infinity,
++    `new ${sim(.8, 3.9).toFixed(2)}s`);
++}
++
+ console.log(fail ? `B6 TRACE FAIL ${fail}` : 'B6 TRACE PASS');
+ process.exit(fail ? 1 : 0);
+diff --git a/rebuild/src/world/npcGait.ts b/rebuild/src/world/npcGait.ts
+index 60c2753..851c1e3 100644
+--- a/rebuild/src/world/npcGait.ts
++++ b/rebuild/src/world/npcGait.ts
+@@ -179,6 +179,21 @@ export function strollProfile(name: string): StrollProfile {
+   return { radius: 3, cruise: .95, pauseMin: 4, pauseSpan: 6 };
+ }
+ 
++// Drive71 lane16: home-return trigger distance. Station cast
++// (Tau/Seth/Amro — no stroll) walk back once displaced past .8m;
++// the two strollers keep 4m so home-return never fights a stroll
++// target inside their radius (Ramesh 3.4 / Sunita 2.4). Was: main
++// regex Ramphal|Banwari only, so Amro (Drive29 w10, the far
++// mission target, no stroll) displaced 1.2-3.9m by a dodge/knock/
++// helper-push idled there forever — even 4.1m stranded at 3.69m
++// once she crossed back under 4 (sim, npcGait.test). Behind the
++// Peepal house wall that is a delivery soft-lock: LOS gates talk
++// and she never walks out. Unknown/transient names get the
++// station law (a fled driver finishes the last metres home).
++export function homeReturnThreshold(name: string): number {
++  return name === 'Ramesh' || name === 'Sunita' ? 4 : .8;
++}
++
+ // Drive42 w10: additive arm-swing boost for plain Walk_Loop only
+ // (never Walk_Carry_Loop: loaded hands stay on the load). FK of the
+ // shipped GLBs: hand fore-aft sweep .28-.34 m peak-peak, anti-phase
