@@ -77,9 +77,11 @@ for (const id of ['scooter', 'auto', 'truck', 'lorry', 'bike'] as VehicleId[]) {
     `R=${p.R.toFixed(1)} beta=${p.beta.toFixed(1)}`);
 }
 // Pucca untouched by the loose share (effFront=1).
-chk('pucca spots unchanged truck50 R~32.7 bike50 R~31.0',
+// Drive73 lane02: bike spot 30.9 -> 27.5 (lat-g steering law
+// tightens W full lock; the old spot asserted the wide radius).
+chk('pucca spots truck50 R~32.7 bike50 R~27.5 (Drive73 bike lat-g)',
   Math.abs(steady('truck', 50, 1, 1, SURF.pucca).R - 32.7) <= .4
-    && Math.abs(steady('bike', 50, 1, 1, SURF.pucca).R - 31.0) <= .4,
+    && Math.abs(steady('bike', 50, 1, 1, SURF.pucca).R - 27.5) <= .4,
   `truck=${steady('truck', 50, 1, 1, SURF.pucca).R.toFixed(1)} bike=${steady('bike', 50, 1, 1, SURF.pucca).R.toFixed(1)}`);
 
 // Drift envelope: space+lock 1.2s at cruise builds slip,
@@ -122,6 +124,61 @@ for (const id of Object.keys(SPECS) as VehicleId[]) {
   chk(`${id} brake cruise pucca ${dp.toFixed(1)}m (${g.toFixed(2)}g), kachcha>=pucca-0.2`,
     g >= .28 && g <= .85 && dk >= dp - .2,
     `pucca=${dp.toFixed(1)} kachcha=${dk.toFixed(1)}`);
+}
+
+// Drive71 lane04: lift+Space+lock initiation had a speed hole
+// (off-throttle rearIntent x.55): betaPk truck 7.4@25 -> 2.1@30
+// -> 5.0@35, auto 2.8@25, pickup 3.0@37.5. Strong into-steer
+// now grades .55->.90. Gate: no hole 20-50, no spin.
+for (const id of ['pickup','scooter','auto','truck','sedan','lorry','bike'] as VehicleId[]) {
+  let worst = 99, peak = 0, at = 0;
+  for (let kmh = 20; kmh <= 50; kmh += 2.5) {
+    const v = new Vehicle(id);
+    for (let i = 0; i < 180; i++) {
+      v.speed = kmh / 3.6; v.step(1 / 60, IN({ throttle: 1 }));
+    }
+    let bp = 0;
+    for (let i = 0; i < 72; i++) {
+      v.step(1 / 60, IN({ steer: 1, handbrake: true }));
+      bp = Math.max(bp, Math.abs(beta(v)));
+    }
+    if (bp < worst) { worst = bp; at = kmh; }
+    peak = Math.max(peak, bp);
+  }
+  chk(`${id} lift+space+lock 20-50 betaPk floor>=4.2 ceil<=14`,
+    worst >= 4.2 && peak <= 14,
+    `floor=${worst.toFixed(1)}@${at} peak=${peak.toFixed(1)}`);
+}
+
+// Drive71: loose allowance must not re-open the Drive17
+// high-speed yaw cliff (it did: grass80 overshoot 6.03% ->
+// 6.51% vs trace gate <=6.5). Pickup thr1 full-lock step,
+// pinned speed, overshoot = peak/settle yaw - 1 (trace
+// protocol). Village taper keeps 70+ at pre-Drive70 values.
+{
+  const stepOver = (surf: [number, number, number], kmh: number) => {
+    const v = new Vehicle('pickup');
+    v.setSurface(...surf); // trace tuples: tar/grass/field
+    for (let i = 0; i < 180; i++) {
+      v.speed = kmh / 3.6; v.step(1 / 60, IN({ throttle: 1 }));
+    }
+    let peak = 0; const tail: number[] = [];
+    for (let i = 0; i < 240; i++) {
+      v.speed = kmh / 3.6;
+      v.step(1 / 60, IN({ throttle: 1, steer: 1 }));
+      peak = Math.max(peak, Math.abs(v.yawRate));
+      if (i >= 180) tail.push(Math.abs(v.yawRate));
+    }
+    const settle = tail.reduce((a, b) => a + b, 0) / tail.length;
+    return (peak / settle - 1) * 100;
+  };
+  const rows = [60, 70, 80, 90].map(kmh => ({ kmh,
+    tar: stepOver([1, 0, .12], kmh),
+    grass: stepOver([.72, .7, .7], kmh),
+    field: stepOver([.6, 1, 1], kmh) }));
+  chk('loose allowance no 80kmh yaw cliff (tar<=3.5 grass<=6.5 field<=8.5)',
+    rows.every(r => r.tar <= 3.5 && r.grass <= 6.5 && r.field <= 8.5),
+    rows.map(r => `${r.kmh}:${r.tar.toFixed(1)}/${r.grass.toFixed(1)}/${r.field.toFixed(1)}`).join(' '));
 }
 
 console.log(fail ? `STEERING-LOOSE FAIL ${fail}` : 'STEERING-LOOSE PASS');

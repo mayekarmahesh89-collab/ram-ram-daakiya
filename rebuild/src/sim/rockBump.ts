@@ -24,7 +24,7 @@
 // travel, load and hitVel then follow from the existing
 // per-tyre solver — no second body model.
 import type { VehicleId } from './vehicles.ts';
-import { obstacleResponse, obstacleHeight } from './obstacle.ts';
+import { obstacleResponse, obstacleHeight, maxStepCapM } from './obstacle.ts';
 
 export interface RockLike {
   x: number; z: number; r: number; y0: number; y1: number;
@@ -122,6 +122,66 @@ export function wheelRockBumps(id: VehicleId, sp: RockSpec,
     x: number, z: number, heading: number,
     rocksNear: (x: number, z: number) => readonly RockLike[],
 ): [number, number, number, number] {
+  return wheelBumps(id, sp, x, z, heading, rocksNear, () => []);
+}
+
+/** Drive72 lane05: built-platform candidate (house veranda .286,
+ *  chabutra .32, haveli plinth .34). OBB (hw/hd/rot) or circle (r),
+ *  as registered; main.ts platformsNear supplies them. */
+export interface PlatformLike {
+  x: number; z: number; r?: number;
+  hw?: number; hd?: number; rot?: number;
+  y0: number; y1: number; material: string; cls: string;
+}
+/** Per-tyre lift onto a square-riser platform: exact circle-vs-
+ *  corner geometry. Signed distance d to the footprint (negative
+ *  inside): lift = h inside; for 0<=d<=a=sqrt(2Rh-h^2) (corner
+ *  contact travel) lift = h + sqrt(R^2-d^2) - R — 0 at first
+ *  corner contact, h when the patch centre crosses the edge.
+ *  Tractor rear (R .827) rises over a=.63m, front (R .546) over
+ *  a=.48m: per-tyre pitch/roll from the existing solver. Gate
+ *  mirrors obstacle.ts platform law (steppable built material,
+ *  ground-based, .20<h<=vehicle max step cap): a vehicle the
+ *  contact law blocks gets NO levitation, and decks/aprons
+ *  <=.20 (height already in heightAt) never double-lift. Max
+ *  over platforms, never stacked. */
+export function platformLiftAt(id: VehicleId,
+    platforms: readonly PlatformLike[],
+    x: number, z: number, tyreR: number): number {
+  let lift = 0;
+  const cap = maxStepCapM(id);
+  for (const pf of platforms) {
+    if (pf.cls !== 'steppable' || pf.y0 > .02) continue;
+    if (pf.material !== 'concrete' && pf.material !== 'mud'
+        && pf.material !== 'brick') continue;
+    const h = pf.y1;
+    if (!(h > .2) || h > cap + 1e-9 || h >= tyreR) continue;
+    let d: number;
+    if (pf.hw !== undefined && pf.hd !== undefined) {
+      const dx = x - pf.x, dz = z - pf.z;
+      const co = Math.cos(pf.rot ?? 0), sn = Math.sin(pf.rot ?? 0);
+      const lx = dx * co - dz * sn, lz = dx * sn + dz * co;
+      const qx = Math.abs(lx) - pf.hw, qz = Math.abs(lz) - pf.hd;
+      d = Math.hypot(Math.max(qx, 0), Math.max(qz, 0))
+        + Math.min(Math.max(qx, qz), 0);
+    } else if (pf.r !== undefined) {
+      d = Math.hypot(x - pf.x, z - pf.z) - pf.r;
+    } else continue;
+    if (d <= 0) { lift = Math.max(lift, h); continue; }
+    const a = Math.sqrt(2 * tyreR * h - h * h);
+    if (d >= a) continue;
+    lift = Math.max(lift, h + Math.sqrt(tyreR * tyreR - d * d) - tyreR);
+  }
+  return lift;
+}
+
+/** Per-wheel bump FL FR RL RR: max(rock lift, platform lift) per
+ *  tyre at the exact Suspension.step sample points. */
+export function wheelBumps(id: VehicleId, sp: RockSpec,
+    x: number, z: number, heading: number,
+    rocksNear: (x: number, z: number) => readonly RockLike[],
+    platformsNear: (x: number, z: number) => readonly PlatformLike[],
+): [number, number, number, number] {
   const fx = Math.sin(heading), fz = Math.cos(heading);
   const lx = fz, lz = -fx; // left vector, as Suspension.step
   const ht = Math.max(0, sp.track) / 2, htF = id === 'auto' ? 0 : ht;
@@ -131,6 +191,7 @@ export function wheelRockBumps(id: VehicleId, sp: RockSpec,
     [ht, sp.axleR, sp.wheelR], [-ht, sp.axleR, sp.wheelR]];
   return offs.map(([ox, oz, r]) => {
     const wx = x + lx * ox + fx * oz, wz = z + lz * ox + fz * oz;
-    return rockLiftAt(id, rocksNear(wx, wz), wx, wz, r);
+    return Math.max(rockLiftAt(id, rocksNear(wx, wz), wx, wz, r),
+      platformLiftAt(id, platformsNear(wx, wz), wx, wz, r));
   }) as [number, number, number, number];
 }

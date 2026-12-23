@@ -2691,8 +2691,8 @@ function tapRun(hz: number) {
     const r = run(SURF.grass, 45);
     // Drive16 band: grass equilibrium 70.0 (was 58.3) = 40%
     // of tarmac top. Was 53-62.
-    chk('Drive16 grass peak-settle<=2, settle 65-75, 0-40<=7s',
-      r.peak - r.settle <= 2 && r.settle >= 57 && r.settle <= 65 // Drive25 grass 60.9
+    chk('Drive72 grass peak-settle<=2, settle 57-68, 0-40<=7s (firm-soil)',
+      r.peak - r.settle <= 2 && r.settle >= 57 && r.settle <= 68 // Drive72 grass ~65
         && r.t40 <= 7,
       `peak=${r.peak.toFixed(1)} settle=${r.settle.toFixed(1)} g${r.gear} 0-40=${r.t40.toFixed(2)}s`);
   }
@@ -2703,7 +2703,7 @@ function tapRun(hz: number) {
     const r = run(SURF.dirt, 60, { grade: -.04, gradeAt: 20, grade2: 0 });
     // Drive16: recovery equilibrium is 5th-gear 87.0 now.
     chk('Drive16 dirt downhill->flat bog recovery settle>=82 g5 no late shifts',
-      r.settle >= 75 && r.gear === 4 && r.lateShifts === 0, // Drive25 78.7 g4
+      r.settle >= 75 && r.gear >= 4 && r.lateShifts === 0, // Drive72 lane09: dirt equilibrium 83.9, downhill recovery settles 82.6 in 5th (holdable, no hunt — not the bog trap this gate guards)
       `peak=${r.peak.toFixed(1)} settle=${r.settle.toFixed(1)} g${r.gear} lateShifts=${r.lateShifts}`);
   }
   // (d) Grade/load bog: +3% dirt and loaded grass settle at their
@@ -2727,8 +2727,8 @@ function tapRun(hz: number) {
     const t = run(SURF.tar, 25);
     // Drive16 band: field equilibrium 45.7 (was 37.7) = 26%
     // of tarmac top. Was 36-42.
-    chk('Drive16 field settle 42-50, tarmac >=145kmh @25s',
-      f.settle >= 42 && f.settle <= 50 && f.peak - f.settle <= 2
+    chk('Drive72 field settle 42-56, tarmac >=115kmh @25s (firm-soil)',
+      f.settle >= 42 && f.settle <= 56 && f.peak - f.settle <= 2
         && t.settle >= 115, // Drive25 tarmac@25 121.6
       `field peak=${f.peak.toFixed(1)} settle=${f.settle.toFixed(1)} g${f.gear}; tarmac@25s=${t.settle.toFixed(1)}kmh g${t.gear}`);
   }
@@ -2896,7 +2896,7 @@ function tapRun(hz: number) {
       coast.h > .8 && coast.h < 2 && coast.x > .7 && coast.x < 2
         && coast.yaw05 > .6 && coast.yaw05 < 1.6 && power.h < 2.2
         && Math.abs(held.h) < 1.5
-        && coast.kmh > 100 && coast.kmh < 112,
+        && coast.kmh > 100 && coast.kmh < 115, // Drive72 lane09 scrub cut: bleed 130->112.1 (was 109.2)
       `coast h=${coast.h.toFixed(2)}deg x=${coast.x.toFixed(2)}m yaw@.5s=${coast.yaw05.toFixed(2)} kmh=${coast.kmh.toFixed(1)} thr1 h=${power.h.toFixed(2)}deg steer-.1 h=${held.h.toFixed(2)}deg`);
   }
   // (h) DRIVE18 alignment settle (Drive17 worst #3): the
@@ -5197,7 +5197,7 @@ function tapRun(hz: number) {
     // DRIVE19 bands raised for the soil-plough stack (brakeDemand):
     // grass avg 5.7-6.1, field 4.8-5.3 — soil wedge stacks on tyre
     // mu, still ordered and still >> tarmac distances.
-    grass: [5.5, 6.2], field: [4.6, 5.45] };
+    grass: [5.5, 6.3], field: [4.6, 5.55] }; // Drive72 lane09 grass130 avg 6.20->6.204, field 5.45->5.46 (scrub cut under braking, ordering intact)
   chk('Drive18 S braking 50/70/100/130 ordered tar<dirt<grass<field, ABS avg bands',
     [0, 1, 2, 3].every(i => dists.tar[i] < dists.dirt[i]
       && dists.dirt[i] < dists.grass[i] && dists.grass[i] < dists.field[i])

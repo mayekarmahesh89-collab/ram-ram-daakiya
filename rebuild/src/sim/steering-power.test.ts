@@ -58,8 +58,11 @@ chk('coast radii unchanged truck60~39.9 pickup60~32.8',
 // Sedan FWD power-understeer identity preserved (not flattened).
 {
   const c = steady('sedan', 60, 0), w = steady('sedan', 60, 1);
-  chk('sedan@60 W still pushes wide x>=1.03, R in [33,35.5]',
-    w.R / c.R >= 1.03 && w.R >= 33 && w.R <= 35.5,
+  // Drive72 lane04: radiusFull 30->25 (Ratin: sedan turning radius
+  // bad) moves the absolute band down; the FWD push identity is
+  // the ratio, unchanged x1.033.
+  chk('sedan@60 W still pushes wide x>=1.03, R in [30.5,33]',
+    w.R / c.R >= 1.03 && w.R >= 30.5 && w.R <= 33,
     `coast R=${c.R.toFixed(1)} W R=${w.R.toFixed(1)} x${(w.R / c.R).toFixed(3)}`);
   const w70 = steady('sedan', 70, 1);
   chk('sedan W full-lock R@70 <= 45 (marginal, honest)',

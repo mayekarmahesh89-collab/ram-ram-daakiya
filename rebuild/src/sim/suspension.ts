@@ -173,8 +173,11 @@ export class Suspension {
    *  feed surface roughness per tyre; null/omitted clears. The
    *  resulting per-wheel loads feed Vehicle.setWheelLoads(). */
   setBumpInput(bumps: number[] | null) {
+    // Drive72 lane05: clamp .30 -> .45 — platform lift is .286
+    // (veranda) to .34 (haveli plinth); .30 sank the tyre 2-4cm
+    // into chabutra/plinth tops. Still a finite poison guard.
     this.bumpIn = bumps && bumps.length >= 4
-      ? bumps.slice(0, 4).map(b => isFinite(b) ? Math.max(-.3, Math.min(.3, b)) : 0)
+      ? bumps.slice(0, 4).map(b => isFinite(b) ? Math.max(-.45, Math.min(.45, b)) : 0)
       : [0, 0, 0, 0];
   }
   /** Drive28 B32 (L5 Task 5): parcel/load mass -> static sag.
