@@ -30,7 +30,8 @@
 // detection, W4.3 owns the soil. Neither invents the other's half.
 
 export type StallVehicleId =
-  'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck';
+  'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck'
+  | 'sedan' | 'lorry' | 'bike';
 
 // L4 §2 wading spec. W4.2 adds these to SPECS in vehicles.ts;
 // duplicated here so B25 is testable before W4.2 lands — the
@@ -45,6 +46,9 @@ export const WADING: Record<StallVehicleId,
   pickup:  { clearance: .24, intake: .65 },
   tractor: { clearance: .40, intake: .95 },
   truck:   { clearance: .28, intake: .80 },
+  sedan:   { clearance: .16, intake: .55 },
+  lorry:   { clearance: .22, intake: .70 },
+  bike:    { clearance: .18, intake: .45 },
 };
 
 export type StallState =

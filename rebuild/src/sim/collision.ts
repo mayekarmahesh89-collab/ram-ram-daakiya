@@ -19,6 +19,8 @@ export const MASS: Record<VehicleId, number> = {
   scooter: 180, // scooter + rider
   auto: 650,    // auto-rickshaw + driver
   truck: 5200,  // loaded rusty truck
+  sedan: 1250, lorry: 2100, // mini-lorry laden (kerb 1450 + load)
+  bike: 210,    // motorcycle + rider
 };
 
 export interface Body {

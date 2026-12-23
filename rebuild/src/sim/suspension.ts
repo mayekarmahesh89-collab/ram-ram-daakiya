@@ -53,6 +53,7 @@ export const STATIC_SQUASH: Record<string, [number, number]> = {
   // [front, rear] m at load 1
   pickup: [.012, .012], truck: [.013, .013], tractor: [.009, .016],
   auto: [.008, .008], scooter: [.006, .006], cycle: [.004, .004],
+  sedan: [.011, .010], lorry: [.012, .013], bike: [.006, .007],
 };
 export const squashDelta = (load: number, id = 'pickup', corner = 0) =>
   (STATIC_SQUASH[id] ?? STATIC_SQUASH.pickup)[corner < 2 ? 0 : 1]
@@ -71,6 +72,7 @@ export const squashDelta = (load: number, id = 'pickup', corner = 0) =>
 // (patch-centre height moves r(1-cos) < 0.5mm, inside squash noise).
 export const CAMBER_K: Record<string, number> = {
   pickup: 1, truck: .25, tractor: .15, auto: .6, scooter: 0, cycle: 0,
+  sedan: 1, lorry: .4, bike: 0,
 };
 export const camberDelta = (travel: number, id = 'pickup', corner = 0,
   centre = false) => centre ? 0
@@ -426,12 +428,23 @@ export class Suspension {
     const comp = this.rigid ? .97 : .85;
     // DRIVE5: compliance .7->.85, roll 3.55->~5.4deg/g (real Tacoma
     // 5-7), pitch gain up — body motion was too small/fast to read.
+    // Drive59 w02: pitch .0075->.0084 (cap .06->.068 soft-scaled),
+    // roll .095->.100 (cap .13->.14). Ratin: suspension/torque/
+    // brake/turn physics missing — measured truck squat was 0.73deg
+    // at full launch, dive 1.71deg, roll 2.86deg @.5g: present in
+    // code, invisible on screen. Bigger gains (.011/.115) broke
+    // the Drive14 pickup band (dive 4.03deg, inside-rear load 0
+    // under brake+corner), so the visible gain comes mostly from
+    // the truck's stronger accel/decel acting through a modest
+    // gain rise: truck squat ~1.6deg at launch peak, dive ~2.6deg
+    // at S-brake decel, roll ~3.1deg @.5g. Travel splits stay
+    // inside spec travel (truck brake front ~65mm of 160mm).
     // Slope terms only when both axles/sides are supported; with an
     // axle over a gap the grounded axle + bump stops set the attitude.
     let pitchT = (frontN && rearN
         ? -comp * Math.atan2(frontG / frontN - rearG / rearN, this.wheelbase) : 0)
       + bumpPitch + penPitch
-      + Math.max(-.06 * soft, Math.min(.06 * soft, -accel * .0075 * soft))
+      + Math.max(-.068 * soft, Math.min(.068 * soft, -accel * .0084 * soft))
       // Drive16: gv differential only when both axles are supported —
       // an unsupported axle reads gv=0 against the supported axle's
       // climb rate, a phantom nose-down torque at a crest exit.
@@ -440,7 +453,7 @@ export class Suspension {
       ? comp * Math.atan2(this.rigid && rearN === 2 ? pgs[2] - pgs[3] : leftG / leftN - rightG / rightN, this.track) : 0)
       + (bumpRoll + penRoll) * (this.rigid ? .5 : 1)
       + (this.track > .2
-        ? Math.max(-.13 * soft, Math.min(.13 * soft, latG * .095 * soft * this.rollTrackK)) : 0); // Drive32 v05 narrow-track roll (auto)
+        ? Math.max(-.14 * soft, Math.min(.14 * soft, latG * .100 * soft * this.rollTrackK)) : 0); // Drive32 v05 narrow-track roll (auto)
     // Drive28 B32 load sag: smooth toward target, then drop heave
     // and pitch nose-up by the rear-front differential (pitch
     // rotation.x negative = nose up). Travel targets above were
@@ -505,11 +518,11 @@ export class Suspension {
       const heaveG = (hg[0] + hg[1] + hg[2] + hg[3]) / 4 + bumpHeave + penHeave;
       const pitchG = -comp * Math.atan2((hg[0] + hg[1] - hg[2] - hg[3]) / 2,
         this.wheelbase)
-        + Math.max(-.06 * soft, Math.min(.06 * soft, -accel * .0075 * soft));
+        + Math.max(-.068 * soft, Math.min(.068 * soft, -accel * .0084 * soft));
       const rollG = (this.track > .2
         ? comp * Math.atan2(this.rigid || this.centreFront ? hg[2] - hg[3] : (hg[0] + hg[2] - hg[1] - hg[3]) / 2, this.track) : 0)
         + (this.track > .2
-          ? Math.max(-.13 * soft, Math.min(.13 * soft, latG * .095 * soft * this.rollTrackK)) : 0);
+          ? Math.max(-.14 * soft, Math.min(.14 * soft, latG * .100 * soft * this.rollTrackK)) : 0);
       heaveT += this.sag * cap(heaveG - heaveT, .40);
       pitchT += this.sag * cap(pitchG - pitchT, .32);
       rollT += this.sag * cap(rollG - rollT, .36);

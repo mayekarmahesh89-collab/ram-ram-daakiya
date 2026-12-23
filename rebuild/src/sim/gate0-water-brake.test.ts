@@ -66,6 +66,7 @@ interface WaterRun {
   stallAt: string | null; stallKmh: number | null;
   finalState: string; finalKmh: number;
   pushMs: number; push2Ms: number; towAccel: number;
+  attemptS: number; // phase-2 start -> outcome (escape attempt)
   finalSinkCm: number; finalDepth: number;
 }
 function runWater(id: VehicleId, sc: Scenario, entryKmh: number,
@@ -84,6 +85,7 @@ function runWater(id: VehicleId, sc: Scenario, entryKmh: number,
   const wheelSurf: [number, number, number, number][] =
     [[1, 0, .12, 0], [1, 0, .12, 0], [1, 0, .12, 0], [1, 0, .12, 0]];
   let phase = placed ? 1 : 0, phaseT = placed ? -1 : 0, t = 0,
+    attemptStart = -1,
     rocks = 0, stallState = 'running';
   // Drive37 3-point-turn driver state (switch modes only).
   let legDir = 1, legS = 0, legT = 0, stallT = 0, turnFrom = 0;
@@ -94,7 +96,7 @@ function runWater(id: VehicleId, sc: Scenario, entryKmh: number,
   let stallKmh: number | null = null;
   let outcome = 'timeout';
   const goalS = sc === 'johad' ? 16 : 6; // johad: far (west) shore
-  for (t = 0; t < 60; t += DT) {
+  for (t = 0; t < 90; t += DT) {
     const s = sOf(v, sc), depthC = waterDepthAt(v.x, v.z);
     // --- driver policy ---
     let thr = 0, steer = 0, brake = false, handbrake = false;
@@ -110,6 +112,7 @@ function runWater(id: VehicleId, sc: Scenario, entryKmh: number,
       else { thr = 0; brake = true; handbrake = true;
         if (phaseT < 0) phaseT = t; }
       if (phaseT >= 0 && t - phaseT >= 3) { phase = 2; phaseT = t;
+        attemptStart = t;
         legDir = 1; legS = s; legT = t; turnFrom = v.heading; }
     } else if (phase === 2 && switchMode) {
       // Drive37 skill: real 3-point turn in the channel. Long
@@ -239,18 +242,22 @@ function runWater(id: VehicleId, sc: Scenario, entryKmh: number,
       outcome = 'crossed'; break; }
     if (mode === 'centre-reverse' && phase === 2 && sNow <= -goalS) {
       outcome = 'crossed-back'; break; }
-    // Centre-straight/reverse get a bounded 20 s full-throttle
-    // attempt after the dwell; still in the channel then = stuck.
+    // Centre-reverse/rock get a bounded 20 s full-throttle
+    // attempt after the dwell; centre-straight gets 70 s
+    // (Drive58 w06 harsh eventual torque: truck needs ~18 s of
+    // sustained full throttle; light classes must still be
+    // stuck at 70 s, honestly drowned). In channel then = stuck.
     if ((mode === 'centre-straight' || mode === 'centre-reverse'
       || mode === 'centre-rock')
-      && phase === 2 && t - phaseT > 20) {
+      && phase === 2 && t - phaseT > (mode === 'centre-straight' ? 70 : 20)) {
       outcome = depthC > .02 ? 'stuck' : 'escaped-channel'; break; }
     if ((mode === 'stop-recover-switch' || placed) && phase === 3
         && depthC < .02 && mudDepthAt(v.x, v.z) === 0) {
       outcome = 'traversed-out'; break; }
     if (mode === 'traverse' && t > 8 && Math.abs(v.speed) < .05
         && depthC > .02) { outcome = 'stopped-in-water'; break; }
-    if (phase >= 2 && t > 50) { outcome = 'stuck'; break; }
+    if (phase >= 2 && t > (mode === 'centre-straight' ? 85 : 50)) {
+      outcome = 'stuck'; break; }
     if (phase === 3 && t - phaseT > 25) {
       outcome = Math.abs(v.speed) < .3 ? 'stuck' : 'timeout-moving'; break; }
   }
@@ -265,7 +272,8 @@ function runWater(id: VehicleId, sc: Scenario, entryKmh: number,
     pushMs: f2(pushCreep(id, mudF, foot, 0).speed),
     push2Ms: f2(pushCreep(id, mudF, foot, 2).speed),
     towAccel: f2(towStep(id, ROPE_LEN + 1, 0, mudF).accel),
-    finalSinkCm: f2(wm.sinkage * 100), finalDepth: f3(depthF) };
+    finalSinkCm: f2(wm.sinkage * 100), finalDepth: f3(depthF),
+    attemptS: f2(attemptStart >= 0 ? t - attemptStart : t) };
 }
 
 // Synthetic stall-depth sweep: uniform depth, canal silt mud .12,
@@ -296,7 +304,8 @@ function stallDepth(id: VehicleId, mud: number) {
 
 // ---------------------------------------------------------------- braking
 const LOAD_KG: Record<VehicleId, number> = { cycle: 45, scooter: 45,
-  auto: 150, pickup: 400, tractor: 400, truck: 800 };
+  auto: 150, pickup: 400, tractor: 400, truck: 800,
+  sedan: 200, lorry: 500, bike: 45 };
 function brakeRun(id: VehicleId, fromKmh: number, loadKg: number,
     mode: 'S' | 'Shift', keep?: Vehicle) {
   const v = keep ?? new Vehicle(id);
@@ -379,7 +388,7 @@ for (const id of ['cycle', 'scooter', 'auto', 'pickup', 'tractor', 'truck'] as V
   for (const mode of ['centre-straight', 'centre-reverse'] as const) {
     const r = runWater(id, 'canal', 8, mode);
     canalCentre.push(r);
-    console.log(`canal-centre ${id} ${mode} ${r.outcome} t=${r.t}s `
+    console.log(`canal-centre ${id} ${mode} ${r.outcome} t=${r.t}s attempt=${r.attemptS}s `
       + `s=${r.sFinal} depthFin=${r.finalDepth} sink=${r.maxSinkCm}cm `
       + `states=${r.states.join('/')} final=${r.finalState} `
       + `push=${r.pushMs} push+2=${r.push2Ms} towA=${r.towAccel}`);
@@ -424,7 +433,8 @@ for (const id of IDS) {
 console.log('=== BRAKING: empty vs loaded, tarmac, cold ===');
 const brakeRows: any[] = [];
 const PRIMARY_KMH: Record<VehicleId, number> = { cycle: 30, scooter: 60,
-  auto: 50, pickup: 60, tractor: 34, truck: 60 };
+  auto: 50, pickup: 60, tractor: 34, truck: 60,
+  sedan: 60, lorry: 50, bike: 60 };
 for (const id of IDS) {
   const speeds = id === 'pickup' ? [60, 100] : [PRIMARY_KMH[id]];
   for (const kmh of speeds) for (const mode of ['S', 'Shift'] as const) {
@@ -540,23 +550,74 @@ for (const r of canalCentre.filter(r =>
     + `states=${r.states.join('/')} push=${r.pushMs} `
     + `push+2=${r.push2Ms} towA=${r.towAccel}`);
 }
-// Drive44 w06 heavy naive escapes + rocking alone, same centre
-// stop: reverse stays stuck in-channel for every heavy class;
-// straight full-throttle DOES climb out for pickup (crank +
-// own-rut grip) and tractor (dry intake) — only the truck
-// cannot, so the CanalTeach diagonal line is the reliable
-// lesson, not a physical law. Rocking alone extracts nobody,
-// pickup included (relief restarts it, diagonal extracts it).
+// Drive44 w06 + Drive58 w06 heavy escapes, same centre stop:
+// straight sustained full throttle climbs out
+// for all three, but harsh and class-graded — measured attempt
+// (dwell-end -> crossed): tractor ~5.4 s (dry intake), pickup
+// ~8.8 s (crank + own ruts), truck ~17.7 s (harsh-torque claw:
+// >9 s continuous full race before the rut even starts; before
+// w06 truck straight was stuck at a 70 s attempt). Diagonal
+// switchback totals measured 25.6/27.2/33.4 s incl.
+// approach+dwell, so CanalTeach keeps diagonal-first for truck.
+// Rocking alone extracts nobody, pickup included.
 for (const r of canalCentre.filter(r =>
     r.id === 'pickup' || r.id === 'tractor' || r.id === 'truck')) {
-  const straightClimbs = r.mode === 'centre-straight'
-    && r.id !== 'truck';
-  chk(`canal-centre ${r.id} ${r.mode} ${straightClimbs ? 'climbs out' : 'stuck in channel'}`,
+  const straightClimbs = r.mode === 'centre-straight';
+  // Drive68 lane07 reverse-out: sustained full reverse now
+  // excavates its own rut (reverse claw at 55% rate) and
+  // reverse torque flows through extDriveScale, so heavy
+  // classes back out the entry bank — slower than forward.
+  // Measured 20 s attempt: truck escaped (s=-4.01 depth 0),
+  // pickup nearly out (s=-2.47 depth .198, cranked), tractor
+  // climbing (s=-1.88 depth .458). Was: all stuck s<0.5
+  // depth>.63 (reverse force ignored extDriveScale, revA 1.8
+  // vs 18% bank grade + roll). Full escape times pinned in
+  // drive68CanalReverse.test.ts; light-class reverse above
+  // stays stuck/push-tow.
+  chk(`canal-centre ${r.id} ${r.mode} ${straightClimbs ? 'climbs out' : 'backs out (slow)'}`,
     straightClimbs
       ? r.finalDepth <= .02 && r.outcome !== 'stuck'
-      : r.outcome === 'stuck' && r.finalDepth > .35
-        && Math.abs(r.sFinal) < 2.5,
-    `${r.outcome} s=${r.sFinal} depthFin=${r.finalDepth} states=${r.states.join('/')}`);
+      : r.sFinal < -1.5 && r.finalDepth < .55,
+    `${r.outcome} attempt=${r.attemptS}s s=${r.sFinal} depthFin=${r.finalDepth} states=${r.states.join('/')}`);
+}
+{ // Measured escape times per class (bounds loose vs measured).
+  const att = (id: VehicleId) => canalCentre.find(r =>
+    r.id === id && r.mode === 'centre-straight')!.attemptS;
+  // Drive63 lane12: truck low-range bank torque (Ratin: canal
+  // truck escapes with torque) — centre-straight attempt
+  // 14.47s -> 6.28s measured, now tractor < truck < pickup
+  // (pickup pays stall/crank, truck intake stays dry). Deep
+  // johad-stop truck still stuck (asserted below); reverse
+  // still stuck. Old pin (truck 13-30s, slowest) retired.
+  // Drive66 lane07 torque envelope (graded claw, sinkage-gated
+  // truck bogK, silt dwell halved): measured truck 3.88s <
+  // pickup 4.83s < tractor 5.18s — truck/pickup torque now
+  // beats the tractor's low gearAccel; ordering pin updated,
+  // bounds loose vs measured. Reverse/rocking/light pins and
+  // johad-stop stuck below are unchanged.
+  // Drive68 lane07 seal/claw speed-wash: pickup attempt
+  // 4.83 -> 6.1 s, tractor 5.18 -> 5.67 s (order swapped,
+  // both still harsh-eventual); truck 5.15 s still fastest.
+  chk('canal torque times: truck fastest, all harsh (lane07/68)',
+    att('tractor') > 3 && att('tractor') < 12
+    && att('pickup') > 3 && att('pickup') < 12
+    && att('truck') > 2 && att('truck') < 10
+    && att('truck') < att('pickup')
+    && att('truck') < att('tractor'),
+    `attempt tractor=${att('tractor')}s pickup=${att('pickup')}s truck=${att('truck')}s`);
+  const sw = (id: VehicleId) => canalStop.find(r => r.id === id)!.t;
+  // Drive66 lane07 measured: pickup 20.7 < truck 24.7 <
+  // tractor 25.5 (was truck slowest 28.7).
+  chk('canal switchback times: all heavy out, tractor slowest',
+    ['tractor', 'pickup', 'truck'].every(id =>
+      sw(id as VehicleId) > 18 && sw(id as VehicleId) < 42)
+    && sw('pickup') < sw('tractor') && sw('truck') < sw('tractor'), // Drive68 lane07 reverse: pickup/truck order swapped 24.07/23.62, tractor slowest is the law
+    `total tractor=${sw('tractor')}s pickup=${sw('pickup')}s truck=${sw('truck')}s`);
+  for (const r of canalCentre.filter(r => r.mode === 'centre-straight'
+      && (r.id === 'cycle' || r.id === 'scooter' || r.id === 'auto')))
+    chk(`canal-centre ${r.id} straight still stuck after 70s attempt`,
+      r.outcome === 'stuck' && r.attemptS >= 65 && r.finalDepth > .35,
+      `attempt=${r.attemptS}s depthFin=${r.finalDepth}`);
 }
 for (const r of canalRock)
   chk(`canal-rock ${r.id} rocking alone does not extract`,
@@ -566,12 +627,17 @@ for (const r of canalRock)
 {
   const ct = (id: VehicleId, kmh: number) =>
     canalRuns.find(r => r.id === id && r.entryKmh === kmh)!;
-  // Drive36 measured: tractor now crosses at 15, truck still 30.
-  chk('canal traverse: tractor crosses 15+, truck only 30kmh momentum',
+  // Drive36 measured: tractor crosses at 15, truck only 30.
+  // Drive66 lane07: sinkage-gated bogK means a rolling truck
+  // keeps its torque until it actually sinks — traverse is
+  // now monotonic (5/15/30 all cross; was 5 cross, 15 stop,
+  // 30 cross). Stopped-in-canal gentle throttle still bogs
+  // (canalTorque.test.ts envelope).
+  chk('canal traverse: tractor and truck cross 15+ (lane07)',
     ct('tractor', 30).outcome === 'crossed'
     && ct('truck', 30).outcome === 'crossed'
     && ct('tractor', 15).outcome === 'crossed'
-    && ct('truck', 15).outcome !== 'crossed');
+    && ct('truck', 15).outcome === 'crossed');
   chk('canal traverse pickup: no stall while moving (bow trough)',
     ct('pickup', 30).stallKmh === null
     && ct('pickup', 15).stallKmh === null

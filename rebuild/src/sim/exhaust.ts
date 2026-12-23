@@ -28,6 +28,7 @@ const smooth01 = (a: number, b: number, x: number) => {
 const SOOT: Record<string, [number, number, number]> = {
   tractor: [.14, 1, 1], truck: [.10, .8, .85], auto: [.06, .45, .5],
   pickup: [.04, .3, .35], scooter: [.05, .4, .45], cycle: [0, 0, 0],
+  sedan: [.04, .28, .32], lorry: [.09, .75, .8], bike: [.05, .42, .45],
 };
 export function exhaustSmoke(id: string, inp: ExhaustIn): ExhaustOut {
   const [idle, maxRate, maxDark] = SOOT[id] ?? SOOT.pickup;
