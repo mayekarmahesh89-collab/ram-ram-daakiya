@@ -13,14 +13,14 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
-const EXPECTED_LABEL = 'Drive57+walkfix'; // Drive43
+const EXPECTED_LABEL = 'Drive70+walkfix'; // Drive43
 // Previous drive's label, derived so this file never carries the stale
 // literal (bundle grep for it must stay x0; see label checks below).
 const PREV_LABEL = `Drive${Number(EXPECTED_LABEL.match(/\d+/)[0]) - 1}+walkfix`;
 // Walkfix hero identity: any byte change must be deliberate + paired
 // with a gait sole-velocity re-measure (see gait check), never silent.
 const EXPECTED_HERO_SHA256 = 'e08184e43f011c3908d6737ba69bfd213a48c32efab1fcc7f976280717f384f1';
-const EXPECTED_GLB_COUNT = 15; // credits 15/15 exact (credits-gate META)
+const EXPECTED_GLB_COUNT = 17; // credits 17/17 exact (Drive62 house-b dedup: BIN identical to house-a)
 const root = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..');
 const fails = [];
 const ok = (cond, msg) => { if (!cond) fails.push(msg); };
@@ -39,12 +39,14 @@ const testLoop = read('src/world/testLoop.ts'), bundle = read('bundle.mjs');
 // animal shader comment, credits footer 'Drive34 rebase').
 const count = (s, sub) => s.split(sub).length - 1;
 const hudTest = read('src/ui/hud.test.ts');
-ok(main.includes(`buildLabel: '${EXPECTED_LABEL}'`), `main.ts buildLabel != ${EXPECTED_LABEL}`);
-ok(count(main, EXPECTED_LABEL) === 1, `main.ts ${EXPECTED_LABEL} count ${count(main, EXPECTED_LABEL)} != 1 (bundle marker x1)`);
-ok(count(main, PREV_LABEL) === 0, `main.ts stale ${PREV_LABEL} present (bundle marker must be x0)`);
-ok(hudTest.includes(EXPECTED_LABEL), 'hud.test.ts fixture label stale');
+const hudSrc = read('src/ui/hud.ts'); // Drive70 lane16: BUILD_LABEL single source
+ok(main.includes('buildLabel: BUILD_LABEL'), 'main.ts must pass BUILD_LABEL (Drive70 single source)');
+ok(count(hudSrc, EXPECTED_LABEL) === 1, `hud.ts ${EXPECTED_LABEL} count ${count(hudSrc, EXPECTED_LABEL)} != 1 (bundle marker x1)`);
+ok(count(main, EXPECTED_LABEL) === 0 && count(main, PREV_LABEL) === 0, 'main.ts stale label literal present');
+ok(count(hudSrc, PREV_LABEL) === 0, `hud.ts stale ${PREV_LABEL} present (bundle marker must be x0)`);
+ok(hudTest.includes('BUILD_LABEL'), 'hud.test.ts fixture must use BUILD_LABEL');
 ok(count(hudTest, PREV_LABEL) === 0, `hud.test.ts stale ${PREV_LABEL} present`);
-ok(!/buildLabel: 'Drive\d+\+walkfix'/.test(main.replace(EXPECTED_LABEL, '')), 'second/stale buildLabel in main.ts');
+ok(!/buildLabel: 'Drive\d+\+walkfix'/.test(main), 'literal buildLabel in main.ts (use BUILD_LABEL)');
 
 // Drive20 minute-detail markers (file/line evidence in regression REPORT).
 ok(/SKID_MAX = 6000/.test(main), 'SKID_MAX != 6000 (Million W04)');
@@ -97,7 +99,7 @@ walk('src');
 const present = readdirSync(join(root, 'public/assets')).filter(f => f.endsWith('.glb')).sort();
 ok(JSON.stringify([...refs].sort()) === JSON.stringify(present),
   `GLB census mismatch referenced=${[...refs].sort()} present=${present} (credits ${EXPECTED_GLB_COUNT}/${EXPECTED_GLB_COUNT})`);
-// Credits 15/15 exact: census count pinned, not just referenced==present
+// Credits 18/18 exact: census count pinned, not just referenced==present
 // (a GLB added/removed on both sides must move credits-gate META +
 // CREDITS.md + footer + this count together, deliberately).
 ok(present.length === EXPECTED_GLB_COUNT && refs.size === EXPECTED_GLB_COUNT,

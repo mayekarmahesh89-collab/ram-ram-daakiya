@@ -57,11 +57,38 @@ export function imageSize(buf, off, len, mime) {
   return null;
 }
 
+// Drive60 w06: decode COLOR_0 so the census sees effective vertex
+// albedo (base x vertex), not just material factors. A white NPC
+// prim (white base, white/absent vertex colours) is a build fail;
+// pale light-cloth verts (FFF3E0 pajama, min-channel >.62) are a
+// warning row — runtime theme grade soft-caps them, but a rising
+// pale fraction is the white-clip watch.
+const CT_SIZE = { 5126: 4, 5123: 2, 5121: 1 };
+function colourVerts(j, buf, binOff, prim, base) {
+  const acc = j.accessors[prim.attributes.COLOR_0];
+  const bv = j.bufferViews[acc.bufferView];
+  const size = CT_SIZE[acc.componentType];
+  const comp = acc.type === 'VEC4' ? 4 : 3;
+  const stride = bv.byteStride ?? size * comp;
+  const start = binOff + (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const read = (off) => acc.componentType === 5126
+    ? buf.readFloatLE(off)
+    : (acc.componentType === 5123 ? buf.readUInt16LE(off) / 65535
+      : buf[off] / 255);
+  let white = 0, pale = 0;
+  for (let i = 0; i < acc.count; i++) {
+    const c = [0, 1, 2].map(k => read(start + i * stride + k * size) * base[k]);
+    if (Math.min(...c) > .8) white++;
+    if (Math.min(...c) > .62) pale++;
+  }
+  return { white, pale };
+}
+
 export function censusPerson(person, file, buf) {
   const { json: j } = parseGLB(buf);
   const binOff = 20 + buf.readUInt32LE(12) + 8; // JSON chunk + BIN header
   const errors = [], warnings = [], mats = [];
-  let verts = 0, nearWhiteVerts = 0;
+  let verts = 0, nearWhiteVerts = 0, whiteVerts = 0, paleVerts = 0;
   const prims = (j.meshes ?? []).flatMap(m => m.primitives);
   for (const p of prims) {
     const n = j.accessors[p.attributes.POSITION].count;
@@ -74,6 +101,17 @@ export function censusPerson(person, file, buf) {
     // and drowned the real clip watch. Drive35 fix.
     if (!mat.pbrMetallicRoughness?.baseColorTexture && !p.attributes.COLOR_0
       && Math.min(...base.slice(0, 3)) > 0.7) nearWhiteVerts += n;
+    // w06 effective-albedo census (mapped prims: map carries it).
+    // Authored pale paper/stitching is runtime-tinted (HERO_MAT);
+    // exempt like the white-risk material check above.
+    if (!mat.pbrMetallicRoughness?.baseColorTexture
+        && !PALE_OK.test(mat.name ?? '')) {
+      if (p.attributes.COLOR_0) {
+        const v = colourVerts(j, buf, binOff, p, base);
+        whiteVerts += v.white; paleVerts += v.pale;
+      } else if (Math.min(...base.slice(0, 3)) > .8) whiteVerts += n;
+      else if (Math.min(...base.slice(0, 3)) > .62) paleVerts += n;
+    }
   }
   for (const mat of j.materials ?? []) {
     const pbr = mat.pbrMetallicRoughness ?? {};
@@ -110,7 +148,14 @@ export function censusPerson(person, file, buf) {
   const nearWhiteFrac = verts ? +(nearWhiteVerts / verts).toFixed(4) : 0;
   if (nearWhiteFrac > 0.05)
     warnings.push(`${person}: ${(nearWhiteFrac * 100).toFixed(1)}% of verts on near-white prims (sun/ACES clip watch)`);
-  return { person, file, materials: mats, verts, nearWhiteFrac, errors, warnings };
+  const whiteVertFrac = verts ? +(whiteVerts / verts).toFixed(4) : 0;
+  const paleVertFrac = verts ? +(paleVerts / verts).toFixed(4) : 0;
+  if (whiteVerts > 0)
+    errors.push(`${person}: ${whiteVerts} white verts (effective albedo min-channel >.8, no map) — white character risk`);
+  if (paleVertFrac > 0.02)
+    warnings.push(`${person}: ${(paleVertFrac * 100).toFixed(1)}% pale verts (min-channel >.62; theme grade caps, watch rising)`);
+  return { person, file, materials: mats, verts, nearWhiteFrac,
+    whiteVertFrac, paleVertFrac, errors, warnings };
 }
 
 export function census(dir) {
@@ -130,7 +175,9 @@ export function census(dir) {
       rows.push({ person, state, file, mats: c.materials.length,
         mapped: c.materials.filter(m => m.map).length,
         whiteRisk: c.materials.filter(m => m.whiteRisk).length,
-        nearWhiteFrac: c.nearWhiteFrac, ok: c.errors.length === 0,
+        nearWhiteFrac: c.nearWhiteFrac,
+        whiteVertFrac: c.whiteVertFrac, paleVertFrac: c.paleVertFrac,
+        ok: c.errors.length === 0,
         // Drive35: per-material detail was computed then dropped; the
         // census contract is materials/colours/texture per state row.
         materials: c.materials });

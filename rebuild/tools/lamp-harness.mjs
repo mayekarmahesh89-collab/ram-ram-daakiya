@@ -40,7 +40,7 @@ for (const id of ['pickup', 'tractor', 'cycle', 'scooter', 'auto', 'truck']) {
 }
 chk('variant wired: vehicleMesh(id, variant) + traffic/switch spawns',
   /vehicleMesh\(id: string, variant/.test(assets) &&
-  (main.match(/vehicleMesh\([^)]*paintVariantSeq/g) || []).length >= 2);
+  (main.match(/(spawn)?[vV]ehicleMesh\([^)]*paintVariantSeq/g) || []).length >= 2);
 
 console.log(fail ? `LAMP HARNESS FAIL ${fail}` : 'LAMP HARNESS PASS');
 process.exit(fail ? 1 : 0);

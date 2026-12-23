@@ -3,7 +3,10 @@
 // Run: node --experimental-strip-types src/world/vram.test.ts
 import * as THREE from 'three';
 import { planRender, shadowMapMB, drawingBufferMB, VRAM_CAP_MB, estimateSceneBytes } from './vram.ts';
-import { HERO_MAT, preserveHeroTextures } from './assets.ts';
+import { HERO_MAT, preserveHeroTextures, heroMapState, censusPerson,
+  glbTexturePlan, materialCensus } from './assets.ts';
+// @ts-ignore node builtin in test
+import { readFileSync } from 'node:fs';
 declare const process: any;
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
@@ -100,6 +103,83 @@ ok(bm.isMeshStandardMaterial && !bm.isMeshPhysicalMaterial && bm.metalness > .5,
   sc2.add(sun);
   ok(estimateSceneBytes(sc2).textureBytes === 1024 * 1024 * 8,
     'shadow RT counted colour+depth 8B/texel');
+}
+// ---- Drive58 w05 WHITE CHARACTER regression ----
+// GLTFLoader nulls a failed texture: BalochHero arrives map=null,
+// colour white, no COLOR_0. Old sniff read that as legacy and
+// mergeSkinned baked white verts; census exempted vertexColours.
+{
+  const bones = ['Head', 'Spine2', 'Hips', 'RightHand'].map(n => {
+    const b = new THREE.Bone(); b.name = n; return b;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(
+    [0, 1.65, 0, 0, 1.15, .1, 0, .8, .12, .25, .85, .05], 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(
+    [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(
+    [0, 0, 0, 0, 0, 0, 0, 0], 2));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(
+    [0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0], 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(
+    [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 4));
+  const mat = new THREE.MeshStandardMaterial({ name: 'BalochHero' });
+  mat.metalness = .9995; // shipped GLB factor; map null = dead decode
+  const body = new THREE.SkinnedMesh(geo, mat);
+  body.add(bones[0]); body.bind(new THREE.Skeleton(bones));
+  const heroRoot = new THREE.Group(); heroRoot.add(body);
+  ok(heroMapState(heroRoot, 'assets/hero.glb') === 'dead-map',
+    'null-map BalochHero is dead-map, never legacy merge');
+  ok(heroMapState(heroRoot, 'assets/npc-farmer.glb') === 'legacy',
+    'npc url stays legacy');
+  preserveHeroTextures(heroRoot);
+  const pm = body.material as any;
+  const col = geo.getAttribute('color');
+  ok(pm.vertexColors && !!col && pm.userData.b1Fallback,
+    'dead atlas bakes vertex identity colours + fallback marker');
+  const v = (i: number) => [col.getX(i), col.getY(i), col.getZ(i)];
+  ok(v(0)[0] > v(0)[1] * 3, `pagdi saffron (${v(0).map(x => x.toFixed(2))})`);
+  ok(Math.max(...v(1)) < .12, `kurta dark (${v(1).map(x => x.toFixed(2))})`);
+  ok(v(2)[0] > .35 && Math.min(...v(2)) < .3,
+    `hem warm cream not white (${v(2).map(x => x.toFixed(2))})`);
+  ok(v(3)[0] > v(3)[1] && v(3)[1] > v(3)[2] && v(3)[0] < .45,
+    `hand skin brown (${v(3).map(x => x.toFixed(2))})`);
+  censusPerson(heroRoot, 'assets/hero.glb');
+  // Census must flag the old merged-white state it used to pass.
+  const whiteGeo = new THREE.BufferGeometry();
+  whiteGeo.setAttribute('position',
+    new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  whiteGeo.setAttribute('color',
+    new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+  const whiteMesh = new THREE.Mesh(whiteGeo,
+    new THREE.MeshPhysicalMaterial({ vertexColors: true }));
+  const whiteRoot = new THREE.Group(); whiteRoot.add(whiteMesh);
+  censusPerson(whiteRoot, 'assets/hero.glb');
+  const last = materialCensus[materialCensus.length - 1];
+  ok(last.whiteRisk === 1 && !last.ok,
+    'census flags white material x white vertex colours');
+  const heroRow = materialCensus.find(r => r.person === 'hero'
+    && r.materials.some(m => m.name === 'BalochHero'));
+  ok(!!heroRow && heroRow.whiteRisk === 0,
+    'fallback-coloured hero passes census white gate');
+}
+// Embedded-texture recovery plan on the shipped hero.glb: the
+// bytes needed to bypass blob-fetch are all in the bundle.
+{
+  const bytes = new Uint8Array(readFileSync('public/assets/hero.glb'));
+  const plan = glbTexturePlan(bytes);
+  const slot = (m: string, sl: string) =>
+    plan.find(x => x.material === m && x.slot === sl);
+  const base = slot('BalochHero', 'map');
+  ok(!!base && base.image === 'baloch_basecolor_1024'
+    && base.bytes[0] === 0xff && base.bytes[1] === 0xd8
+    && base.bytes.length > 100000,
+    `hero baseColor recoverable from GLB bytes (${base?.bytes.length}B jpeg)`);
+  ok(!!slot('BalochHero', 'normalMap') && !!slot('BrownLeather', 'map')
+    && !!slot('EnvelopePaper', 'map') && !slot('Brass', 'map'),
+    'normal/leather/envelope planned, authored-flat brass skipped');
+  ok(glbTexturePlan(new Uint8Array([1, 2, 3])).length === 0,
+    'garbage bytes plan empty, never throws');
 }
 console.log(`vram/hero-mat tests: ${pass} PASS / ${fail} FAIL`);
 if (fail) process.exit(1);

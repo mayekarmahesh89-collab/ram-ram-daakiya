@@ -4,18 +4,121 @@ import { loadGLTF, reportLoadError } from './assets';
 import { makeTrees } from './trees';
 import { LOOP, BREAKERS, BREAKER_H, FIELD_RECTS, TRACKS, trackDist, CANAL_PROFILE, canalHeight, fordWeight, JOHAD, johadE, johadHeight, WATER_Y, CANAL_WATER_HALF_W, JOHAD_SHORE_E, FORD_X, CULVERT_X, CANAL_X, fieldRepeat, fieldRowSpacing, fieldRidgeOffsets, heightAt, surfaceAt, roadDist, groundHeight, roadSurfaceHeight, CROP_STATES, BUND_PROFILE, FIELD_TROUGH_Y, furrowHalfStrip, fieldEndFade, bundGapK, fieldVertexY, canalOff, terrainHeight } from './height';
 import { BUILDINGS, HAVELI, FOOTPRINTS, PROP_SPOTS, CHAUPAL_MOODHAS, MOODHA_H, SACRED_PEEPAL, TUBEWELL, HOUSE_COLLIDERS, placeholderSpec, censusBuilding, type BuildingPlacement, type CensusEntry } from './buildings';
-import { register, unregister, update, registry, refreshLegacy, visualBounds,
-  registerOpening, clearOpenings,
+import { register, unregister, update, registry, registryContacts, refreshLegacy, visualBounds,
+  registerOpening, unregisterOpening, clearOpenings,
   type Collider, type ColliderInput, type Shape } from './colliders';
-import { dakgharWallSegments, interiorColliders, POSTBOX, DAKGHAR_STEPS, DAKGHAR_SIGNS, isPlinthTopTri, plinthTopRing } from './dakghar'; // w08 colliders + Drive34 GLB forecourt/signs + Drive35 plinth-top cut
+import { dakgharWallSegments, interiorColliders, POSTBOX, DAKGHAR_STEPS, DAKGHAR_SIGNS, isPlinthTopTri, plinthTopRing, isDakgharDoorLeafTri, HAVELI_FLOOR } from './dakghar'; // w08 colliders + Drive34 GLB forecourt/signs + Drive35 plinth-top cut
 import { nextLod, nextTrim, silhouetteSpec, type LodState } from './houseLod'; // w08 + Drive43 trim cull
+import { HOUSE_INTERIOR_BOXES, HOUSE_DOOR, houseDoorWorld } from './houseInterior'; // Drive59 w01 enterable houses
+import { FAR_HUTS, HUT_BOXES, HUT_COLLIDERS, HUT_DOOR, hutDoorWorld } from './farHuts'; // Drive67 lane01 enterable far huts
 import { curveSigns } from './curveSigns'; // Drive43 w06 brake-for-curve boards
-import { CROP_CULL_M, CANOPY_DETAIL_CULL_M } from './perfCull'; // Drive44 w02 tri-cap culls
+import { CROP_CULL_M, CANOPY_DETAIL_CULL_M, gridCullKey,
+  GRID_CULL_NEAR_M, GRID_CULL_FAR_M } from './perfCull'; // Drive44 w02 + Drive64 lane14 grid cull
+import { CropWake, WAKE_MAX, CROP_AMP_SARSON, CROP_AMP_STUBBLE,
+  CROP_AMP_TUFT, CROP_PALETTE, cropInstanceTint, TUFT_TONES,
+  TUFT_ROOT, TUFT_TIP, grassTuftTint,
+  cropSwayGlsl } from './cropSway'; // Drive63 lane11 wind + wake
+import { THEME_RECIPE } from './theme'; // Drive68 rusty crop mats
 import { propsChunkKey, PROPS_CHUNKS } from './propsChunk'; // Drive44 w15 props core+outer split
+import { makeProp, knockProp, stepProp, coneSpots, CONE_R, type PropState, type PropKind } from '../sim/roadProps'; // Drive62 lane04+lane05
 import { GOLDEN, SKY_DAY, SKY_DAWN, ENV_STOPS, envSunUv, glslVec3 } from './goldenLight'; // Drive57 w05 golden grade
 import { W70_TOKA, W70_AKHARA, W70_KIRANA, W70_KHEL, W70_BIJUKA,
   W70_SINTEX, w70RoofY } from './w70'; // Drive32 w70 Haryana detail
+import { LADDERS, localToWorld as ladderLocalToWorld, climbHeading, railTopY, leanDepth } from './ladders'; // Drive61 wE
+import { BAAD_RUNS, baadPosts, baadLen } from './baadFences'; // Drive69 lane06 jumpable baad
 export { LOOP };
+// Knockable props: cones (Drive59) + crates/sacks/charpai (Drive62
+// lane04 — was merged static soup, light vehicles wall-stopped and
+// heavy ones scrubbed through the visual). Dynamic state +
+// InstancedMesh per kind, never walls; collider and instance matrix
+// follow the state (sim/roadProps.ts profiles own the mass feel).
+export const propStates: PropState[] = [];
+const propMeshes = new Map<PropKind, THREE.InstancedMesh>();
+let coneMesh: THREE.InstancedMesh | null = null;
+const propDummy = new THREE.Object3D();
+export function knockRoadProp(id: string, vx: number, vz: number,
+  ax?: number, az?: number, shove?: boolean, actorMassKg?: number) {
+  const c = propStates.find(k => k.id === id);
+  if (c) knockProp(c, vx, vz, { ax, az, shove, actorMassKg });
+}
+/** Support height under a prop: terrain, haveli chabutra top .32
+ *  (centre -2,44.7 hw5.2 hd1.7 — seats.ts), or the crate below a
+ *  stacked crate while both are home. */
+function propGroundY(c: PropState): number {
+  let g = heightAt(c.x, c.z);
+  if (c.x > -7.2 && c.x < 3.2 && c.z > 43 && c.z < 46.4) g = Math.max(g, .32);
+  if (c.supportId) {
+    const sup = propStates.find(k => k.id === c.supportId);
+    if (sup && Math.hypot(sup.x - sup.homeX, sup.z - sup.homeZ) < .5
+      && Math.hypot(c.x - c.homeX, c.z - c.homeZ) < .5)
+      g = Math.max(g, c.homeY);
+  }
+  return g;
+}
+function syncProp(c: PropState) {
+  const a = c.tip * 1.45;
+  // Half-extent along the tip direction in prop frame: lift so the
+  // tipping body pivots on its edge instead of sinking a corner.
+  const lx = c.tipDirX * Math.cos(c.yaw) - c.tipDirZ * Math.sin(c.yaw);
+  const lz = c.tipDirX * Math.sin(c.yaw) + c.tipDirZ * Math.cos(c.yaw);
+  const ext = Math.abs(lx) * c.colHw + Math.abs(lz) * c.colHd;
+  const d = propDummy;
+  if (c.kind === 'cone') {
+    d.position.set(c.x, heightAt(c.x, c.z) + .38 - c.tip * .18, c.z);
+    d.scale.set(1, 1, 1);
+  } else {
+    d.position.set(c.x, c.y + ext * Math.sin(a), c.z);
+    d.scale.set(c.scale, c.scale, c.scale);
+  }
+  d.rotation.set(c.tipDirZ * a, c.yaw, -c.tipDirX * a);
+  d.updateMatrix();
+  const mesh = c.kind === 'cone' ? coneMesh : propMeshes.get(c.kind);
+  mesh?.setMatrixAt(c.idx, d.matrix);
+  // Collider follows the visual (centre offset rotated by yaw,
+  // place() law); tipped top grows toward the lying extent.
+  const cos = Math.cos(c.yaw), sin = Math.sin(c.yaw);
+  const cx = c.x + c.colDx * cos + c.colDz * sin;
+  const cz = c.z - c.colDx * sin + c.colDz * cos;
+  if (c.kind === 'cone') registry.update(c.id, { x: cx, z: cz });
+  else registry.update(c.id, { x: cx, z: cz,
+    shape: { kind: 'obb', hw: c.colHw, hd: c.colHd, rot: c.yaw },
+    y0: c.y, y1: c.y + c.top * (1 - c.tip) + 2 * ext * c.tip });
+}
+export function updateRoadProps(dt: number) {
+  const touched = new Set<THREE.InstancedMesh>();
+  // Drive69 lane10: sliding props collide with the hard world
+  // (was: cone/crate ghosted through houses/trees until friction
+  // stopped them). Blocker = deepest hard contact, excluding
+  // dynamic props themselves (cone-vs-crate stays knock law, not
+  // a wall), animals (flesh), and yield-role furniture
+  // (breakaway signs / smallprop drum-pots give way, as they do
+  // for vehicles). Steppable/climbable (bund/chabutra/crate-top)
+  // never block: groundY owns support height.
+  const propIds = new Set(propStates.map(c => c.id));
+  for (const c of propStates) {
+    const moving = Math.hypot(c.vx, c.vz) > .25;
+    const block = moving ? (x: number, z: number, r: number) => {
+      for (const h of registryContacts(x, z, r, c.y,
+          Math.max(.3, c.top), { skipId: c.id }))
+        if (h.cls === 'hard' && !propIds.has(h.id)
+            && h.role !== 'animal' && h.role !== 'breakaway'
+            && h.role !== 'smallprop') return h;
+      return null;
+    } : undefined;
+    if (!stepProp(c, dt, propGroundY(c), block) && dt > 0) continue;
+    syncProp(c);
+    const mesh = c.kind === 'cone' ? coneMesh : propMeshes.get(c.kind);
+    if (mesh) touched.add(mesh);
+  }
+  for (const m of touched) {
+    m.instanceMatrix.needsUpdate = true;
+    // Drive70 lane16: pools frustum-cull on a sphere covering the
+    // live instances (was frustumCulled=false: 6 pools x main+shadow
+    // submitted every frame, even wholly off-screen). Recomputed
+    // only when a prop actually moved; <=8 instances per pool.
+    m.computeBoundingSphere();
+  }
+}
 
 // Phase 2 world: textured PBR ground/roads (procedural canvas maps, no flat
 // colour slabs), field patches, salvage-GLB houses/shop, instanced trees /
@@ -467,13 +570,13 @@ const fieldTex = (base: string, row: string, crop = '') => canvasTexture(256, (c
   if (crop === 'sarson') { // flower speckle clustered on ridge lines
     for (let i = 0; i < 2600; i++) {
       const rx = 8 + 14 * ((fr() * 19) | 0);
-      c.fillStyle = ['#f0c832', '#e8b81e', '#f7dc5a'][(fr() * 3) | 0];
+      c.fillStyle = CROP_PALETTE.flowers[(fr() * 3) | 0]; // Drive68 dusty ochre
       c.globalAlpha = .5 + fr() * .45;
       c.beginPath(); c.arc(rx + (fr() - .5) * 10, fr() * s, 1 + fr() * 1.6, 0, 7); c.fill();
     }
     c.globalAlpha = 1;
   } else if (crop === 'wheat') {
-    for (let i = 0; i < 900; i++) { c.fillStyle = 'rgba(214,182,96,1)'; c.globalAlpha = .3 + fr() * .4;
+    for (let i = 0; i < 900; i++) { c.fillStyle = 'rgba(200,167,90,1)'; c.globalAlpha = .3 + fr() * .4; // Drive68 wheatHead rgb
       c.fillRect(fr() * s, fr() * s, 1.5, 4 + fr() * 5); }
     c.globalAlpha = 1;
   }
@@ -565,7 +668,7 @@ function ribbon(halfWidth: number, offset: number, y: number, material: THREE.Ma
 export { colliders, boxColliders, registry, openings } from './colliders';
 type Cls = Collider['cls']; type Mat = Collider['material'];
 type RegOpts = { stepUp?: number; entity?: string; nonSolidReason?: string;
-  vehiclePushable?: boolean; role?: string };
+  vehiclePushable?: boolean; knockable?: boolean; role?: string };
 const reg = (c: ColliderInput) => register(c);
 const regCircle = (id: string, x: number, z: number, r: number, y0: number,
   y1: number, cls: Cls, material: Mat, src: string, o: RegOpts = {}) => {
@@ -677,22 +780,35 @@ export function updateHouseInstances(cam: THREE.PerspectiveCamera,
       sun.shadow.camera.matrixWorldInverse)); }
   for (const [url, set] of houseInstances) {
     const entries = houseInstanceData.get(url) ?? [];
-    const live = entries.filter(e => e.loaded && houseLodState.get(e.id) !== 'silhouette' &&
-      (_houseSphere.center.set(e.x, 2.6, e.z),
-       _houseFrustum.intersectsSphere(_houseSphere) ||
-       (sun ? _houseShadowFrustum.intersectsSphere(_houseSphere)
-            : cam.position.distanceToSquared(_houseSphere.center) < 58 * 58)));
+    const live: HouseInstanceEntry[] = [];
+    const camLiveIds = new Set<string>();
+    for (const e of entries) {
+      if (!e.loaded || houseLodState.get(e.id) === 'silhouette') continue;
+      _houseSphere.center.set(e.x, 2.6, e.z);
+      const inCam = _houseFrustum.intersectsSphere(_houseSphere);
+      const inShadow = sun ? _houseShadowFrustum.intersectsSphere(_houseSphere)
+        : cam.position.distanceToSquared(_houseSphere.center) < 58 * 58;
+      if (!inCam && !inShadow) continue;
+      live.push(e);
+      if (inCam) camLiveIds.add(e.id);
+    }
     // Drive43 w08 trim far cull: trim is 2,793 of 3,309 tris/house
     // and casts no shadow, so past 90 m only wall/roof/glass submit.
-    // Sort trim-on houses first: the trim prim then draws a prefix
-    // of the same compacted slots (count set per prim below). Slot
-    // order is otherwise free — tint/matrix are per placement.
+    // Drive64 lane14: shadow-only houses (in the sun box, off
+    // camera) also paid trim+glass in the main pass — those prims
+    // cast nothing, so they only need camera-live slots. Sort
+    // trim-eligible camera houses first, then other camera houses,
+    // then shadow-only: trim draws prefix [0..trimLive), other
+    // non-casting prims [0..camLive), casting prims all live.
+    // Slot order is otherwise free — tint/matrix are per placement.
     for (const e of live) houseTrimState.set(e.id, nextTrim(
       houseTrimState.get(e.id) ?? true,
       Math.hypot(cam.position.x - e.x, cam.position.z - e.z)));
-    live.sort((a, b) =>
-      Number(houseTrimState.get(b.id)) - Number(houseTrimState.get(a.id)));
-    const trimLive = live.filter(e => houseTrimState.get(e.id)).length;
+    const tier = (e: HouseInstanceEntry) => camLiveIds.has(e.id)
+      ? (houseTrimState.get(e.id) ? 2 : 1) : 0;
+    live.sort((a, b) => tier(b) - tier(a));
+    const trimLive = live.filter(e => tier(e) === 2).length;
+    const camLive = camLiveIds.size;
     for (const im of set) {
       const mn = (im.material as THREE.MeshStandardMaterial).name;
       live.forEach((e, i) => {
@@ -700,12 +816,15 @@ export function updateHouseInstances(cam: THREE.PerspectiveCamera,
           _housePos.set(e.x, 0, e.z),
           _houseQuat.setFromEuler(_houseEuler.set(0, e.rotY, 0)),
           _houseScale));
-        const t = /glass|curtain/.test(mn) ? undefined
+        const t = /glass|curtain/.test(mn) ? e.tint?.curtain
           : e.tint?.[/roof/.test(mn) ? 'roof' : /trim/.test(mn) ? 'trim' : 'wall'];
         im.setColorAt(i, t ? _houseColour.setRGB(t[0], t[1], t[2])
                            : _houseColour.setRGB(1, 1, 1));
       });
-      im.count = /trim/.test(mn) ? trimLive : live.length;
+      // Casting prims keep every live slot (shadow-keep); non-
+      // casting prims only camera-live slots (trim: also trim-on).
+      im.count = im.castShadow ? live.length
+        : /trim/.test(mn) ? trimLive : camLive;
       im.visible = im.count > 0;
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
@@ -758,8 +877,35 @@ function registerCompactable(mesh: THREE.InstancedMesh,
 // (96m) and scrub tufts (85m). Hysteresis stops threshold flicker.
 export const BUND_CULL_NEAR_M = 95, BUND_CULL_FAR_M = 103;
 interface DistanceCullable { mesh: THREE.Mesh; centre: THREE.Vector3;
-  radius: number }
+  radius: number; nearM?: number; farM?: number }
 const distanceCullables: DistanceCullable[] = [];
+// Drive68 lane14 AABB cull for static merged meshes. three frustum-
+// culls by bounding SPHERE in both passes; village-scale merged
+// chunks (props core/outer, ground, field planes) have spheres far
+// larger than their AABBs, so sphere false-positives submit to
+// main/shadow for nothing (census: mean -0.4 draws/-311 tris per
+// pose, max -2/-1,972; spawn198 -1/-276). AABB-vs-frustum is
+// conservative (box contains every triangle), so hiding a mesh
+// whose AABB misses main AND shadow, and clearing castShadow when
+// its AABB misses the shadow frustum, cannot change a pixel.
+// Excludes distance-culled meshes (bunds/tracks/banks/interiors own
+// their visible flag), instanced pools (compaction owns them),
+// animated/shader-displaced meshes (canal-water, sky) and GLBs.
+interface AabbCullable { mesh: THREE.Mesh; box: THREE.Box3; cast: boolean }
+const aabbCullables: AabbCullable[] = [];
+const AABB_CULL_PREFIX = /^(props-|ground-|crops-field-merged-|bridge-|decals-edge-cracks$|road$)/;
+function collectAabbCullables(scene: THREE.Scene) {
+  scene.updateMatrixWorld(true);
+  scene.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh) return;
+    if (!AABB_CULL_PREFIX.test(m.name)) return;
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    const box = m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld);
+    box.expandByScalar(.05); // epsilon: never clip an edge triangle
+    aabbCullables.push({ mesh: m, box, cast: m.castShadow });
+  });
+}
 const _compactFrustum = new THREE.Frustum();
 const _compactMat = new THREE.Matrix4();
 const _compactSphere = new THREE.Sphere();
@@ -843,7 +989,17 @@ export function updateWorldInstances(cam: THREE.PerspectiveCamera,
   for (const dc of distanceCullables) {
     const nearest = cam.position.distanceTo(dc.centre) - dc.radius;
     dc.mesh.visible = dc.mesh.visible
-      ? nearest <= BUND_CULL_FAR_M : nearest <= BUND_CULL_NEAR_M;
+      ? nearest <= (dc.farM ?? BUND_CULL_FAR_M)
+      : nearest <= (dc.nearM ?? BUND_CULL_NEAR_M);
+  }
+  // Drive68 lane14: AABB cull (see registry note). Pure function of
+  // the same pose, so it rides the pose-skip above. Without a sun,
+  // casters stay visible/casting (shadow state unknown, not culled).
+  for (const ac of aabbCullables) {
+    const inMain = _compactFrustum.intersectsBox(ac.box);
+    const inShadow = ac.cast && !!sun && _shadowFrustum.intersectsBox(ac.box);
+    ac.mesh.visible = inMain || inShadow || (ac.cast && !sun);
+    if (ac.cast && sun) ac.mesh.castShadow = inShadow;
   }
 }
 
@@ -901,6 +1057,43 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
       else
         regObb(`${b.id}:${sp.name}`, wx, wz, sp.hw!, sp.hd!, b.rotY,
           sp.y0, sp.y1, sp.cls, sp.material, b.url, o);
+    }
+    // Drive59 w01: registered door opening (probe door row + prompt
+    // truth) and the interior shell/furniture as ONE merged
+    // vertex-coloured draw per house, house-local boxes rotated to
+    // the placement. Present from t=0 like the colliders; the clay
+    // placeholder hides it until the GLB lands.
+    const door = houseDoorWorld(b);
+    registerOpening({ id: `${b.id}-door`, x: door.x, z: door.z,
+      dirX: door.dirX, dirZ: door.dirZ, width: HOUSE_DOOR.width });
+    {
+      const geos: THREE.BufferGeometry[] = [];
+      for (const bx of HOUSE_INTERIOR_BOXES) {
+        const g = new THREE.BoxGeometry(bx.w, bx.h, bx.d).toNonIndexed();
+        g.translate(bx.x, bx.y, bx.z);
+        const col: number[] = [];
+        for (let i = 0; i < g.getAttribute('position').count; i++)
+          col.push(bx.c[0], bx.c[1], bx.c[2]);
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        geos.push(g);
+      }
+      const merged = mergeGeometries(geos)!;
+      merged.computeBoundingSphere();
+      const interior = new THREE.Mesh(merged,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }));
+      interior.name = `house-interior:${b.id}`;
+      interior.position.set(b.x, 0, b.z); interior.rotation.y = b.rotY;
+      interior.receiveShadow = true;
+      scene.add(interior);
+      // Drive63 lane14: interior shell/furniture (360 tris/house)
+      // submitted through walls from across the village. Nearest-
+      // point cull 38/45 m: inside/doorway range always shows;
+      // past 45 m the doorway aperture is a few px and the dark
+      // interior read is unchanged. Spawn: both frustum houses cull.
+      interior.visible = false;
+      distanceCullables.push({ mesh: interior,
+        centre: new THREE.Vector3(b.x, 1.5, b.z), radius: 7,
+        nearM: 38, farM: 45 });
     }
   } else {
     regObb(b.id, b.x + b.cx * cos0 + b.cz * sin0,
@@ -969,6 +1162,39 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
         geo.setIndex(keep);
         geo.computeBoundingBox(); geo.computeBoundingSphere();
         mm.geometry = geo;
+      });
+      // Drive64 lane08: drop the GLB's baked open door leaf +
+      // handle (dakghar.ts isDakgharDoorLeafTri, measured 82
+      // sal_wood + 28 flat_metal tris). It duplicated main.ts's
+      // hinged B/tap leaf — two leaves open, and a shut hinged
+      // door still showed the baked leaf open inside. Exact-count
+      // guard like the plinth cut: a re-export that moves the
+      // leaf leaves the prim untouched rather than deleting
+      // frame/furniture tris. Geometry cloned (cache shared).
+      m.traverse(o => { const mm = o as THREE.Mesh;
+        if (!mm.isMesh || !mm.geometry.index) return;
+        const mat = (Array.isArray(mm.material) ? mm.material[0]
+          : mm.material) as THREE.MeshStandardMaterial;
+        const want = mat?.name === 'sal_wood' ? 82
+          : mat?.name === 'flat_metal' ? 28 : 0;
+        if (!want) return;
+        const src = mm.geometry, pos = src.getAttribute('position');
+        if (!pos) return;
+        const idx = src.index!.array, keep: number[] = [];
+        let dropped = 0;
+        for (let k = 0; k + 2 < idx.length; k += 3) {
+          let cx = 0, cy = 0, cz = 0;
+          for (let j = 0; j < 3; j++) { const vi = idx[k + j];
+            cx += pos.getX(vi); cy += pos.getY(vi); cz += pos.getZ(vi); }
+          if (isDakgharDoorLeafTri(cx / 3, cy / 3, cz / 3)) dropped++;
+          else keep.push(idx[k], idx[k + 1], idx[k + 2]);
+        }
+        if (dropped !== want) { console.warn(
+          `dakghar door-leaf cut skipped: ${mat.name} matched ` +
+          `${dropped} tris, want ${want}`); return; }
+        mm.geometry = src.clone(); mm.geometry.setIndex(keep);
+        mm.geometry.computeBoundingBox();
+        mm.geometry.computeBoundingSphere();
       });
     }
     { // Clone per placement: GLTF cache shares materials across houses,
@@ -1093,6 +1319,27 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
         m.traverse(o => { const mm = o as THREE.Mesh; if (mm.isMesh) prims.push(mm); });
         for (const mm of prims) {
           const mat = (Array.isArray(mm.material) ? mm.material[0] : mm.material) as THREE.MeshStandardMaterial;
+          // Drive59 w01: the GLB trim door leaf (slatted panel in the
+          // veranda door opening, centroid x[-3.05,-2.0] y[.3,1.4]
+          // z[-2.65,-2.5]) would seal the now-enterable doorway
+          // visually; drop those tris from a cloned geometry (cache
+          // shared) — houseInterior adds an open leaf inside instead.
+          if (/trim/.test(mat.name) && mm.geometry.index) {
+            const src = mm.geometry, pos = src.getAttribute('position');
+            const idx = src.index!.array, keep: number[] = [];
+            for (let k = 0; k + 2 < idx.length; k += 3) {
+              let cx = 0, cy = 0, cz = 0;
+              for (let j = 0; j < 3; j++) { const vi = idx[k + j];
+                cx += pos.getX(vi); cy += pos.getY(vi); cz += pos.getZ(vi); }
+              cx /= 3; cy /= 3; cz /= 3;
+              if (cx > -3.05 && cx < -2.0 && cy > .3 && cy < 1.4 &&
+                  cz > -2.65 && cz < -2.5) continue;
+              keep.push(idx[k], idx[k + 1], idx[k + 2]);
+            }
+            if (keep.length < idx.length) {
+              mm.geometry = src.clone(); mm.geometry.setIndex(keep);
+            }
+          }
           const im = new THREE.InstancedMesh(mm.geometry, mat, siblings.length);
           im.name = `building-instanced:${b.url}:${mat.name}`;
           im.userData.buildingIds = siblings.map(x => x.id); // qa-hook: instanced house placements
@@ -1119,7 +1366,7 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
       for (const im of set) {
         im.setMatrixAt(slot, mat4);
         const mn = (im.material as THREE.MeshStandardMaterial).name;
-        const t = /glass|curtain/.test(mn) ? undefined
+        const t = /glass|curtain/.test(mn) ? b.tint?.curtain
           : b.tint?.[/roof/.test(mn) ? 'roof' : /trim/.test(mn) ? 'trim' : 'wall'];
         im.setColorAt(slot, t ? new THREE.Color(t[0], t[1], t[2])
                               : new THREE.Color(1, 1, 1));
@@ -1199,6 +1446,7 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
     // single union OBB that matches the placeholder visual.
     if (b.lods.includes('silhouette')) {
       for (const sp of HOUSE_COLLIDERS) unregister(`${b.id}:${sp.name}`);
+      unregisterOpening(`${b.id}-door`); // Drive59 w01: placeholder seals it
       regObb(b.id, b.x + b.cx * cos0 + b.cz * sin0,
         b.z - b.cx * sin0 + b.cz * cos0, b.hw, b.hd, b.rotY, 0, b.h,
         'hard', 'brick', b.url);
@@ -1288,6 +1536,36 @@ function halfFloatColourNormal(scene: THREE.Scene) {
   });
 }
 
+export const cropActor = { value: new THREE.Vector4(0, 0, 1, 0) }; // Drive60 w04 x,z,radius,strength (radius >0: smoothstep(0,0,d) is GLSL-undefined)
+// Drive67 lane09: nearest ambient body in crop (unridden horse/
+// stock/small/NPC), same layout; strength 0 = none. Radius stays
+// > 0 for the same smoothstep reason.
+export const cropActor2 = { value: new THREE.Vector4(0, 0, 1, 0) };
+// Drive68 lane09: player capsule (dirX, dirZ, halfLen, 0) so
+// horse/truck part crops along the whole body, not just centre.
+export const cropActorDir = { value: new THREE.Vector4(0, 1, 0, 0) };
+// Drive70: one sway clock shared by crop plants + scrub tufts
+// (was local to the crop block, so tufts could not join the shader).
+export const cropTimeU = { value: 0 };
+// Drive63 lane11: disturbance wake uniforms (x, z, radius, decayed
+// amp), preallocated once; disturbCrops stamps, tickCropWake decays.
+// Both allocation-free; shader loop bound is WAKE_MAX (cropSway.ts).
+export const cropWakeU = { value: Array.from({ length: WAKE_MAX },
+  () => new THREE.Vector4(0, 0, 1, 0)) };
+const cropWake = new CropWake();
+export function disturbCrops(x: number, z: number, radius: number,
+    strength: number, nowS: number, speed = 0): void {
+  cropWake.stamp(x, z, radius, strength, nowS, speed);
+}
+/** Drive67: ambient-lane stamp (caller-gated per body, see
+ *  CropWake.stamp); never evicts the player's trail. */
+export function disturbCropsAmbient(x: number, z: number,
+    radius: number, strength: number, nowS: number): void {
+  cropWake.stamp(x, z, radius, strength, nowS, 0, 'ambient');
+}
+export function tickCropWake(nowS: number): void {
+  cropWake.update(nowS, cropWakeU.value);
+}
 export function buildWorld(scene: THREE.Scene,
     opts: { shadowMapSize?: number } = {}) { // Drive32 w03: 1024 option (VRAM)
   // Drive46 w02: speed breakers + electric poles + curve-sign
@@ -1320,9 +1598,33 @@ export function buildWorld(scene: THREE.Scene,
       [f.w/2,f.d/2],[-f.w/2,f.d/2]].map(([lx, ly]) => corner(lx, ly));
     for (let e = 0; e < 4; e++) {
       const [ax, az] = cs[e], [bx, bz] = cs[(e + 1) % 4];
-      regCapsule(`field-${fi}:bund-${e}`, ax, az, bx, bz, .85, 0, .34,
-        'steppable', 'earth', 'bund ridge BUND_PROFILE crest .34',
-        { stepUp: .35 });
+      // Drive59 w05 (w12): split the bund capsule where an authored
+      // track gap feathers the drawn crest to track level
+      // (bundGapK). The old single capsule stayed a .34 wall across
+      // the gap — visual said "drive in here", collider said no —
+      // which is the ONLY farm entry scooter/auto have. Sample ~1m;
+      // register full-height runs only. No gap on an edge = one run
+      // = the old id/shape, census-stable where nothing crosses.
+      const len = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.round(len));
+      let runStart = -1, run = 0;
+      const flush = (endStep: number) => {
+        if (runStart < 0) return;
+        const t0 = runStart / steps, t1 = endStep / steps;
+        regCapsule(`field-${fi}:bund-${e}${run ? `-${run + 1}` : ''}`,
+          ax + (bx - ax) * t0, az + (bz - az) * t0,
+          ax + (bx - ax) * t1, az + (bz - az) * t1,
+          .85, 0, .34, 'steppable', 'earth',
+          'bund ridge BUND_PROFILE crest .34', { stepUp: .35 });
+        run++; runStart = -1;
+      };
+      for (let s = 0; s < steps; s++) {
+        const mx = ax + (bx - ax) * (s + .5) / steps;
+        const mz = az + (bz - az) * (s + .5) / steps;
+        if (bundGapK(mx, mz) > .35) { if (runStart < 0) runStart = s; }
+        else flush(s);
+      }
+      flush(steps);
     }
   });
   regNonSolid('crop-plants', 0, 0, 215, 215, 0, 1.2, 'crop', // v08 ring450 belt
@@ -1613,8 +1915,11 @@ export function buildWorld(scene: THREE.Scene,
       parts.push(geo); // polyhedron geometry is already non-indexed
     };
     lobe(0, .63, 0, .33, 1.42, .95, 1.12, [.96, 1.02, .90], .60);
-    lobe(-.35, .50, .04, .24, 1.28, .92, 1.05, [.84, .92, .80], .74);
-    lobe(.36, .54, -.05, .23, 1.22, .90, 1.08, [1.02, 1.04, .92], .68);
+    // Drive63 lane14: side lobes icosa(20) -> octa(8): 102 -> 78
+    // tris/tree. Ring sits 252-302 m out, 65-80% fogged; displaced
+    // octa silhouette already carries the front/back lobes.
+    lobe(-.35, .50, .04, .24, 1.28, .92, 1.05, [.84, .92, .80], .74, true);
+    lobe(.36, .54, -.05, .23, 1.22, .90, 1.08, [1.02, 1.04, .92], .68, true);
     lobe(.10, .44, .27, .17, 1.25, .85, 1.10, [.90, .97, .84], .82, true);
     lobe(-.17, .47, -.25, .16, 1.20, .85, 1.05, [.80, .89, .78], .80, true);
     // Merge parts into one geometry (position/normal/color concat).
@@ -1798,26 +2103,14 @@ export function buildWorld(scene: THREE.Scene,
       roughness: crop === 'flooded' ? .3 : 1,
       vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     });
-    if (w >= 90 || fi >= 8) {
-      const fTex = fieldTex(base, row,
-        crop === 'sarson' ? 'sarson' : crop === 'stubble' ? 'wheat' : '');
-      fTex.repeat.set(...fieldRepeat(rect));
-      const mat = fieldMat(fTex);
-      // Drive51 w09: plane strips deleted. A w>=90 plane is only
-      // 720-768 tris; 3 strips cost +2 draws whenever the whole
-      // field is in frame to save <=512 tris when it is not.
-      // Draws are the binding budget now (spawn 123-127 vs 122
-      // reserve), tris have >20k margin. Bund/furrow strip
-      // chunking below stays: that is ~11k tris/field, worth draws.
-      const chunks = [geo];
-      for (const chunk of chunks) {
-        const f = new THREE.Mesh(chunk, mat);
-        f.rotation.x = -Math.PI / 2; f.rotation.z = r;
-        f.position.set(x, FIELD_TROUGH_Y, z);
-        f.name = 'crops-field-' + fi; f.renderOrder = 1;
-        f.receiveShadow = true; scene.add(f);
-      }
-    } else {
+    // Drive63 lane14: ALL field planes merge by crop state (was:
+    // w>=90 / ring fields one mesh each, 4 extra draws at spawn,
+    // every one submitted there anyway). UV repeat baked per field
+    // like the small fields; same texture/material/triangles. Cost:
+    // a merged pool's sphere spans the map, so off-frame fields in
+    // the pool submit (~+4.6k tris worst heading) — draws bind
+    // harder than tris after the lane14 tri cuts.
+    {
       if (!smallFieldMats.has(crop)) {
         const tex = fieldTex(base, row,
           crop === 'sarson' ? 'sarson' : crop === 'stubble' ? 'wheat' : '');
@@ -2022,7 +2315,7 @@ export function buildWorld(scene: THREE.Scene,
   // Sarson + wheat plants (Drive25 W22, in-file: no new module allowed):
   // 3-quad cross-fan alpha plants on ridge crests, hash-placed (no rand()),
   // chunked per ~24 m tile for frustum + distance culling (Drive27 W05),
-  // shared gust phase with trees sway (sin(t*.37)).
+  // Drive63 lane11: wind gust + actor/wake parting in cropSway.ts.
   {
     const cropTex = (sarson: boolean) => {
       const cv = document.createElement('canvas'); cv.width = cv.height = 256;
@@ -2032,19 +2325,19 @@ export function buildWorld(scene: THREE.Scene,
       c.lineCap = 'round';
       for (let i = 0; i < 7; i++) {
         const tx = 128 + (i - 3) * 26 + (fr() - .5) * 14;
-        c.strokeStyle = sarson ? '#5d6e2c' : '#a8894a'; c.lineWidth = 3;
+        c.strokeStyle = sarson ? CROP_PALETTE.sarsonStem : CROP_PALETTE.wheatStem; c.lineWidth = 3;
         c.beginPath(); c.moveTo(128, 256);
         c.quadraticCurveTo(128 + (tx - 128) * .4, 170, tx, sarson ? 120 : 90); c.stroke();
-        if (!sarson) { c.strokeStyle = '#d6b660'; c.lineWidth = 5;
+        if (!sarson) { c.strokeStyle = CROP_PALETTE.wheatHead; c.lineWidth = 5;
           c.beginPath(); c.moveTo(tx, 95); c.lineTo(tx + (fr() - .5) * 8, 30 + fr() * 30); c.stroke(); }
       }
       if (sarson) for (let i = 0; i < 240; i++) {
         const y = 8 + Math.pow(fr(), 1.4) * 130;
-        c.fillStyle = ['#f0c832', '#e8b81e', '#f7dc5a'][(fr() * 3) | 0];
+        c.fillStyle = CROP_PALETTE.flowers[(fr() * 3) | 0];
         c.globalAlpha = .75 + fr() * .25;
         c.beginPath(); c.arc(128 + (fr() - .5) * (250 - y), y, 3 + fr() * 4.5, 0, 7); c.fill();
       }
-      for (let i = 0; i < 60; i++) { c.fillStyle = '#6d8438'; c.globalAlpha = .8;
+      for (let i = 0; i < 60; i++) { c.fillStyle = CROP_PALETTE.leaf; c.globalAlpha = .8;
         c.beginPath(); c.arc(40 + fr() * 176, 140 + fr() * 110, 3 + fr() * 5, 0, 7); c.fill(); }
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
@@ -2059,21 +2352,23 @@ export function buildWorld(scene: THREE.Scene,
     plantGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     plantGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     plantGeo.setIndex(idx); plantGeo.computeVertexNormals();
-    const uCropT = { value: 0 };
     const plantMat = (sarson: boolean, amp: number) => {
+      // Drive68: rusty-theme fodder response (env .08 vs default
+      // 1.0 / main's generic .55 cap; hero cloth anchor is .10) so
+      // crops sit in the same dusty grade as hero/NPCs/animals.
       const m = new THREE.MeshStandardMaterial({ map: cropTex(sarson), alphaTest: .35,
-        side: THREE.DoubleSide, roughness: 1 });
+        side: THREE.DoubleSide, roughness: THEME_RECIPE.fodder.roughness,
+        envMapIntensity: THEME_RECIPE.fodder.envMapIntensity });
       m.onBeforeCompile = (sh) => {
-        sh.uniforms.uCropT = uCropT;
-        sh.vertexShader = 'uniform float uCropT;\n' + sh.vertexShader.replace(
-          '#include <begin_vertex>', `#include <begin_vertex>
-          #ifdef USE_INSTANCING
-            float cph = instanceMatrix[3].x * .35 + instanceMatrix[3].z * .41;
-            float gust = .55 + .45 * sin(uCropT * .37 + instanceMatrix[3].x * .045);
-            float bend = ${amp.toFixed(3)} * uv.y * uv.y * gust
-              * (0.7 + 0.3 * sin(uCropT * 1.6 + cph));
-            transformed.x += bend * .88; transformed.z += bend * -.47;
-          #endif`);
+        sh.uniforms.uCropT = cropTimeU; sh.uniforms.uCropActor = cropActor;
+        sh.uniforms.uCropActor2 = cropActor2; // Drive67 ambient body
+        sh.uniforms.uCropActorDir = cropActorDir; // Drive68 capsule
+        sh.uniforms.uCropWake = cropWakeU;
+        sh.vertexShader = ('uniform float uCropT; uniform vec4 uCropActor;'
+          + ' uniform vec4 uCropActor2; uniform vec4 uCropActorDir;'
+          + ` uniform vec4 uCropWake[${WAKE_MAX}];\n`)
+          + sh.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>' + cropSwayGlsl(amp));
       };
       m.customProgramCacheKey = () => `crop-${sarson ? 'sarson' : 'wheat'}`;
       return m;
@@ -2107,18 +2402,18 @@ export function buildWorld(scene: THREE.Scene,
           }
       }
       const mesh = new THREE.InstancedMesh(plantGeo,
-        plantMat(sarson, sarson ? .14 : .11), list.length);
+        plantMat(sarson, sarson ? CROP_AMP_SARSON : CROP_AMP_STUBBLE), list.length);
       list.forEach((pl, i) => {
         dummyC.position.set(pl.x, heightAt(pl.x, pl.z) - .02, pl.z);
         dummyC.rotation.set(0, pl.rot, 0); dummyC.scale.set(pl.s, pl.h, pl.s);
         dummyC.updateMatrix(); mesh.setMatrixAt(i, dummyC.matrix);
-        mesh.setColorAt(i, colC.setRGB(.92 + pl.k * .16, .96 + pl.k * .08, .72 + pl.k * .2));
+        mesh.setColorAt(i, colC.setRGB(...cropInstanceTint(pl.k))); // Drive68 rusty, <=1
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.name = 'crops-plants-' + (sarson ? 'sarson' : 'wheat');
       mesh.receiveShadow = true; mesh.frustumCulled = false; // compaction culls
-      mesh.onBeforeRender = () => { uCropT.value = performance.now() / 1000; };
+      mesh.onBeforeRender = () => { cropTimeU.value = performance.now() / 1000; };
       scene.add(mesh);
       registerCompactable(mesh,
         list.map(pl => new THREE.Vector3(pl.x, .5, pl.z)),
@@ -2168,7 +2463,7 @@ export function buildWorld(scene: THREE.Scene,
       return [c[0] * wgt, c[1] * wgt, c[2] * wgt];
     }, 140).geometry;
   const roadMesh = ribbon(LOOP.roadHalf, 0, 0,
-    (() => { const a = asphaltTex(); return new THREE.MeshStandardMaterial({ map: a, bumpMap: a, bumpScale: .06, roughness: .94, vertexColors: true }); })(), // h14 relief
+    (() => { const a = asphaltTex(); a.anisotropy = 8; return new THREE.MeshStandardMaterial({ map: a, bumpMap: a, bumpScale: .06, roughness: .94, vertexColors: true }); })(), // h14 relief; Drive68 lane08 aniso 4->8: grazing road texture mip-mushed to a sheet, killing texture flow at speed (grass already 8)
     (t, cf) => {
       const a = Math.abs(cf), wgt = .86 + .28 * fbm(t * 60 + 8.1, 2.9); // h15: patchier wear along length
       let c: RGB = [.99, .97, .94];
@@ -2224,12 +2519,27 @@ export function buildWorld(scene: THREE.Scene,
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     geo.setIndex(idx); geo.computeVertexNormals();
-    const tex = dirtTex();
-    const tracks = new THREE.Mesh(mergeGeometries([geo, shoulderGeo])!,
-      new THREE.MeshStandardMaterial({
+    const tex = dirtTex(); tex.anisotropy = 8; // Drive68 lane08 track texture flow at grazing angle (was 4)
+    const tracksMat = new THREE.MeshStandardMaterial({
       map: tex, bumpMap: tex, bumpScale: .1, roughness: 1, vertexColors: true,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -12 })); // B11 base: y.035 only 5mm over shoulder .03
-    tracks.name = 'decals-dirt-tracks'; tracks.receiveShadow = true; tracks.frustumCulled = false; scene.add(tracks);
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -12 }); // B11 base: y.035 only 5mm over shoulder .03
+    // Drive63 lane14: was ONE frustumCulled=false mesh, all 16,720
+    // tris every frame; quadrant partition -> 14,352 at spawn.
+    // Drive64 lane14: 42 m grid partition + 110/118 m nearest-point
+    // distance cull (perfCull gridCullKey): Node model on this
+    // geometry, spawn proof cam 14,352/3 draws -> 6,583/9, pose
+    // mean 5,205. Exact partition, shared attributes/material.
+    for (const chunk of chunkGeometry(mergeGeometries([geo, shoulderGeo])!,
+        (cx, _cy, cz) => gridCullKey(cx, cz))) {
+      const tracks = new THREE.Mesh(chunk, tracksMat);
+      tracks.name = 'decals-dirt-tracks'; tracks.receiveShadow = true;
+      scene.add(tracks);
+      tracks.visible = false; // updateWorldInstances owns it
+      distanceCullables.push({ mesh: tracks,
+        centre: chunk.boundingSphere!.center,
+        radius: chunk.boundingSphere!.radius,
+        nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M });
+    }
   }
   // Paint is worn, not freshly laid: edge lines fade in long noise-driven
   // stretches toward bare tar/dust (vertex tint, same 2 draws), and centre
@@ -2253,14 +2563,20 @@ export function buildWorld(scene: THREE.Scene,
   const edgeGeo = mergeGeometries([1, -1].map(s =>
     ribbon(.09, s * (LOOP.roadHalf - .35), .022, edgeMat, edgeTint(s), 90, [-1, 0, 1]).geometry))!;
   const dashGeo = new THREE.PlaneGeometry(.3, 2.3); dashGeo.rotateX(-Math.PI / 2);
+  // Drive68 lane08 road flow: 44 dashes over the ~507m loop =
+  // one dash per 11.5m, so at 80km/h the centreline pulsed only
+  // ~1.9x/s and many dashes fade to gone — the road surface gave
+  // almost no speed flow. 88 (same single instanced draw) halves
+  // spacing to 5.75m: 3.9 pulses/s @80, 7.7 @160, each step
+  // readable; dash length/fade law unchanged.
   const dash = new THREE.InstancedMesh(dashGeo, new THREE.MeshStandardMaterial({
     transparent: true, opacity: .94, depthWrite: false, roughness: .95,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, // B11 L8 (factor -3->-2: less bleed through tyres at grazing)
-  }), 44);
+  }), 88);
   const dummy = new THREE.Object3D();
   const dashCol = new THREE.Color();
-  for (let i = 0; i < 44; i++) {
-    const a = i / 44 * Math.PI * 2;
+  for (let i = 0; i < 88; i++) {
+    const a = i / 88 * Math.PI * 2;
     dummy.position.set(Math.sin(a) * LOOP.a, roadSurfaceHeight(Math.sin(a) * LOOP.a, Math.cos(a) * LOOP.b) + .026, Math.cos(a) * LOOP.b);
     dummy.rotation.y = Math.atan2(LOOP.a * Math.cos(a), -LOOP.b * Math.sin(a));
     dummy.scale.set(.85 + rand() * .4, 1, .8 + rand() * .3);
@@ -2595,28 +2911,30 @@ export function buildWorld(scene: THREE.Scene,
   // surfaceAt. No castShadow (tiny, dappled tree shade carries it);
   // receiveShadow so they sit in shade instead of glowing through it.
   {
-    const bladePos: number[] = [], bladeNor: number[] = [], bladeCol: number[] = [];
+    const bladePos: number[] = [], bladeNor: number[] = [], bladeCol: number[] = [],
+      bladeUv: number[] = []; // Drive70 uv.y root->tip for cropSwayGlsl
     for (let b = 0; b < 5; b++) {
       const a = b / 5 * Math.PI * 2 + .5, dx = Math.cos(a), dz = Math.sin(a);
       const px = -dz, pz = dx, bw = .045, lean = .16 + (b % 3) * .05, bh = .5 + (b % 2) * .14;
-      const root: RGB = [.30, .38, .20], tip: RGB = [.78, .82, .48];
+      const root: RGB = [...TUFT_ROOT], tip: RGB = [...TUFT_TIP]; // Drive70 dusty (was tip .78/.82/.48)
       const quad: [number, number, number, RGB][] = [
         [dx * .05 - px * bw, 0, dz * .05 - pz * bw, root],
         [dx * .05 + px * bw, 0, dz * .05 + pz * bw, root],
         [dx * lean, bh, dz * lean, tip],
       ];
-      for (const [vx, vy, vz, vc] of quad) {
+      quad.forEach(([vx, vy, vz, vc], qi) => {
         bladePos.push(vx, vy, vz); bladeNor.push(0, 1, 0); bladeCol.push(...vc);
-      }
+        bladeUv.push(qi * .5, qi === 2 ? 1 : 0); // root pinned, tip sways
+      });
     }
     const tuftGeo = new THREE.BufferGeometry();
     tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(bladePos, 3));
     tuftGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bladeNor, 3));
     tuftGeo.setAttribute('color', new THREE.Float32BufferAttribute(bladeCol, 3));
+    tuftGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bladeUv, 2));
     type Tuft = { x: number; z: number; s: number; rot: number; c: RGB };
     const tufts: Tuft[] = [];
-    const tuftTones: RGB[] = [[.62, .78, .42], [.95, .88, .52], [.5, .68, .38],
-      [1.05, .92, .58], [.72, .8, .46]];
+    const tuftTones = TUFT_TONES; // Drive70 dusty olive/straw (cropSway)
     const tryTuft = (x: number, z: number, i: number, salt: number) => {
       if (tufts.length >= 1400) return; // v08: +ring450 band below
       const surf = surfaceAt(x, z);
@@ -2626,11 +2944,10 @@ export function buildWorld(scene: THREE.Scene,
         && Math.abs(z - 3 * Math.sin(Math.PI * x / LOOP.a)) < 6.2) return;
       for (const b of FOOTPRINTS)
         if (Math.hypot(x - b.x, z - b.z) < Math.max(b.hw, b.hd) + 1.5) return;
-      const tone = tuftTones[(hash2(i, salt + 1) * tuftTones.length) | 0];
-      const k = .82 + hash2(i, salt + 2) * .36;
+      const toneIdx = (hash2(i, salt + 1) * tuftTones.length) | 0;
       tufts.push({ x, z, s: .5 + hash2(i, salt + 3) * .75,
         rot: hash2(i, salt + 4) * Math.PI * 2,
-        c: [tone[0] * k, tone[1] * k, tone[2] * k] });
+        c: grassTuftTint(toneIdx, hash2(i, salt + 2)) }); // factor <=1.02
     };
     // Shoulder band: dense near the tar edge, thinning outward.
     for (let i = 0; i < 620; i++) {
@@ -2673,9 +2990,28 @@ export function buildWorld(scene: THREE.Scene,
       if (Math.max(Math.abs(x), Math.abs(z)) < 145) continue;
       tryTuft(x, z, i + 1000, 205);
     }
-    const tuftMesh = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: 1, side: THREE.DoubleSide,
-    }), tufts.length);
+    // Drive70: tufts join the crop sway/part/shake shader (wind +
+    // player capsule + ambient + wake; was statue-still, actor
+    // passed through) on the fodder theme recipe (env .08, was
+    // default 1.0 capped .55 = 6.9x beside the crops).
+    const tuftMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, side: THREE.DoubleSide,
+      roughness: THEME_RECIPE.fodder.roughness,
+      envMapIntensity: THEME_RECIPE.fodder.envMapIntensity });
+    tuftMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCropT = cropTimeU; sh.uniforms.uCropActor = cropActor;
+      sh.uniforms.uCropActor2 = cropActor2;
+      sh.uniforms.uCropActorDir = cropActorDir;
+      sh.uniforms.uCropWake = cropWakeU;
+      sh.vertexShader = ('uniform float uCropT; uniform vec4 uCropActor;'
+        + ' uniform vec4 uCropActor2; uniform vec4 uCropActorDir;'
+        + ` uniform vec4 uCropWake[${WAKE_MAX}];\n`)
+        + sh.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>' + cropSwayGlsl(CROP_AMP_TUFT));
+    };
+    tuftMat.customProgramCacheKey = () => 'grass-tuft-crop-sway';
+    const tuftMesh = new THREE.InstancedMesh(tuftGeo, tuftMat, tufts.length);
+    tuftMesh.onBeforeRender = () => { cropTimeU.value = performance.now() / 1000; };
     const tCol = new THREE.Color();
     tufts.forEach((t, i) => {
       dummy.position.set(t.x, heightAt(t.x, t.z) - .02, t.z);
@@ -2835,16 +3171,66 @@ export function buildWorld(scene: THREE.Scene,
       const key = `${sg.x.toFixed(2)},${sg.z.toFixed(2)}`;
       if (!seenPost.has(key)) {
         seenPost.add(key);
+        // Drive64 lane18: breakaway road furniture (sim/obstacle.ts)
+        // — 6cm post / 5cm board bend/snap for a gaadi + scrub,
+        // never a house wall; hero/NPC still hard-blocked.
         regCircle(`${sg.id}:post`, sg.x, sg.z, .06, gy, gy + sg.boardY,
-          'hard', 'iron', 'curve sign post r.045-.055 measured');
+          'hard', 'iron', 'curve sign post r.045-.055 measured',
+          { role: 'breakaway' });
         regObb(`${sg.id}:board`, sg.x, sg.z, sg.boardW / 2, .05, sg.yaw,
           gy + sg.boardY - sg.boardH / 2, gy + sg.boardY + sg.boardH / 2,
-          'hard', 'iron', 'curve sign board measured W/H');
+          'hard', 'iron', 'curve sign board measured W/H',
+          { role: 'breakaway' });
       }
     });
     faces.instanceMatrix.needsUpdate = true;
     faces.computeBoundingSphere(); scene.add(faces);
     dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0);
+  }
+  // Drive69 lane06: baad fences (baadFences.ts owns placement):
+  // posts + two rails per run bake into the dressing soup (no new
+  // draw), one hard capsule per run at rail-top height so the
+  // ridden horse's Space jump (canClearFence per-end bascule)
+  // clears it and a grounded gallop stops/scrubs honestly.
+  {
+    const paintBaad = (g: THREE.BufferGeometry,
+        c: [number, number, number]) => {
+      const n = g.getAttribute('position').count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set(c, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.deleteAttribute('uv');
+      return g.index ? g.toNonIndexed() : g;
+    };
+    for (const r of BAAD_RUNS) {
+      const len = baadLen(r);
+      const yaw = Math.atan2(-(r.bz - r.az), r.bx - r.ax);
+      for (const post of baadPosts(r)) {
+        const gy = heightAt(post.x, post.z);
+        dummy.position.set(post.x, gy + r.topY / 2 - .04, post.z);
+        dummy.rotation.set(0, yaw, post.lean);
+        dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        dressing.push(paintBaad(
+          new THREE.BoxGeometry(.11, r.topY + .08, .11),
+          [.16 * post.tone, .10 * post.tone, .055 * post.tone])
+          .applyMatrix4(dummy.matrix));
+      }
+      const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
+      const gy = heightAt(mx, mz);
+      for (const ry of [r.topY - .045, r.topY * .55]) {
+        dummy.position.set(mx, gy + ry, mz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        dressing.push(paintBaad(
+          new THREE.BoxGeometry(len, .07, .05), [.20, .13, .07])
+          .applyMatrix4(dummy.matrix));
+      }
+      regCapsule(r.id, r.ax, r.az, r.bx, r.bz, .12, 0, r.topY,
+        'hard', 'fence',
+        `baad posts+rails top ${r.topY}m field-${r.field}`,
+        { role: 'baad' });
+    }
+    dummy.rotation.set(0, 0, 0);
   }
   // Drive51 w09: static dressing (breakers+poles+sign posts/
   // backings, baked above) no longer gets its own mesh: its
@@ -2879,6 +3265,7 @@ export function buildWorld(scene: THREE.Scene,
         | { kind: 'capsule'; ax: number; az: number; bx: number; bz: number; r: number };
       y0: number; y1: number; cls: Cls; material: Mat;
       stepUp?: number; entity?: string; vehiclePushable?: boolean;
+      knockable?: boolean;
       role?: string; nonSolidReason?: string;
     };
     const place = (id: string, x: number, z: number, ry: number, s: number,
@@ -2904,8 +3291,8 @@ export function buildWorld(scene: THREE.Scene,
       for (const sp of specs) {
         const [wx, wz] = toWorld(sp.dx ?? 0, sp.dz ?? 0);
         const o: RegOpts = { stepUp: sp.stepUp, entity: sp.entity,
-          vehiclePushable: sp.vehiclePushable, role: sp.role,
-          nonSolidReason: sp.nonSolidReason };
+          vehiclePushable: sp.vehiclePushable, knockable: sp.knockable,
+          role: sp.role, nonSolidReason: sp.nonSolidReason };
         const y0 = y + sp.y0 * s, y1 = y + sp.y1 * s;
         if (sp.shape.kind === 'circle')
           regCircle(`${id}:${sp.name}`, wx, wz, sp.shape.r * s, y0, y1,
@@ -2928,9 +3315,12 @@ export function buildWorld(scene: THREE.Scene,
     const PROP_SPECS: Record<string, LocalSpec[]> = {
       haystack: [{ name: 'stack', shape: { kind: 'circle', r: 1.69 },
         y0: 0, y1: 3.2, cls: 'hard', material: 'straw' }],
+      // Drive62 lane04: knockable = dynamic visual + onPushable
+      // routing (colliders.ts); cls stays climbable/hard so hero
+      // climb/support and NPC laws are unchanged.
       charpai: [{ name: 'bed', shape: { kind: 'obb', hw: .485, hd: .95 },
         y0: 0, y1: .53, cls: 'climbable', material: 'wood', stepUp: .55,
-        vehiclePushable: true }],
+        vehiclePushable: true, knockable: true }],
       handpump: [
         { name: 'body', dx: .15, shape: { kind: 'obb', hw: .57, hd: .42 },
           y0: 0, y1: 1.43, cls: 'hard', material: 'iron', vehiclePushable: true },
@@ -2943,17 +3333,20 @@ export function buildWorld(scene: THREE.Scene,
         y0: 0, y1: 1.2, cls: 'hard', material: 'dung', vehiclePushable: true }],
       crate: [{ name: 'crate', shape: { kind: 'obb', hw: .43, hd: .43 },
         y0: 0, y1: .64, cls: 'climbable', material: 'wood', stepUp: .64,
-        vehiclePushable: true }],
+        vehiclePushable: true, knockable: true }],
       sacks: [{ name: 'sacks', dx: .3, shape: { kind: 'obb', hw: .75, hd: .5 },
-        y0: 0, y1: .85, cls: 'hard', material: 'burlap', vehiclePushable: true }],
+        y0: 0, y1: .85, cls: 'hard', material: 'burlap', vehiclePushable: true,
+        knockable: true }],
       farHaystack: [{ name: 'stack', shape: { kind: 'circle', r: 1.74 },
         y0: 0, y1: 3.1, cls: 'hard', material: 'straw' }],
-      farHut: [
-        { name: 'walls', shape: { kind: 'obb', hw: 2, hd: 1.7 },
-          y0: 0, y1: 2.6, cls: 'hard', material: 'mud' },
-        { name: 'roof', shape: { kind: 'obb', hw: 2.2, hd: 1.9 },
-          y0: 2.6, y1: 4.4, cls: 'nonSolid', material: 'straw',
-          nonSolidReason: 'thatch roof above wall top, eaves overhead' }],
+      // Drive67 lane01: far huts are enterable — wall segments with
+      // a real door gap + floor/furniture (farHuts.ts HUT_COLLIDERS),
+      // was one solid 'walls' OBB sealing a painted door.
+      farHut: HUT_COLLIDERS.map(sp => ({
+        name: sp.name, dx: sp.dx, dz: sp.dz,
+        shape: { kind: 'obb' as const, hw: sp.hw, hd: sp.hd },
+        y0: sp.y0, y1: sp.y1, cls: sp.cls, material: sp.material,
+        stepUp: sp.stepUp, nonSolidReason: sp.nonSolidReason })),
     };
     const wood: RGB = [.20, .12, .06], woodPale: RGB = [.32, .21, .11],
       rope: RGB = [.38, .29, .16], dungC: RGB = [.16, .11, .06];
@@ -3105,13 +3498,9 @@ export function buildWorld(scene: THREE.Scene,
         if (i < 5) add(new THREE.TorusGeometry(1.25, .11, 6, 14, Math.PI),
           lime, M(x + 1.25, 2.42, 4.3));
       }
-      // Centre door OPEN (w06): leaves swung flat inside the front
-      // wall, brass studs on the inner face, toran over the gap.
-      for (const sx of [-1, 1]) {
-        B(.86, 2.78, .09, post, sx * 1.35, 1.73, 3.2);
-        for (let r = 0; r < 4; r++)
-          B(.08, .08, .05, brass, sx * 1.35, .8 + r * .62, 3.14);
-      }
+      // Centre door: real hinged leaves in main.ts (Drive60 w08 B/tap);
+      // Drive63 lane10 removed the static flat leaves that duplicated
+      // them (visible twice open, still flat when shut). Toran stays.
       B(2.5, .3, .18, must, 0, 3.62, 3.56);             // lintel band
       for (let i = 0; i < 9; i++)                        // marigold toran
         add(new THREE.SphereGeometry(.09, 7, 5), i % 2 ? post : must,
@@ -3284,8 +3673,7 @@ export function buildWorld(scene: THREE.Scene,
     // Local frame = world offset from ring (-18,50); door path x -19..-17 clear.
     const forecourt = (add: Add) => {
       const post: RGB = [.48, .12, .08], dark: RGB = [.05, .04, .03],
-        cream: RGB = [.78, .68, .50], parcel: RGB = [.52, .40, .24],
-        bag: RGB = [.42, .36, .22], slab: RGB = [.45, .35, .22];
+        cream: RGB = [.78, .68, .50], slab: RGB = [.45, .35, .22];
       add(new THREE.BoxGeometry(10, .12, 2.6), slab, M(0, .06, -.1)); // apron, front face z=48.48
       add(new THREE.BoxGeometry(3, .09, .55), slab, M(0, .045, 1.45));
       add(new THREE.BoxGeometry(3, .09, .55), slab, M(0, .13, 1.0));
@@ -3295,37 +3683,92 @@ export function buildWorld(scene: THREE.Scene,
       add(new THREE.BoxGeometry(.4, .07, .06), dark, M(3.5, .92, 2.83)); // slot (B11 front 2.86 vs drum 2.80)
       add(new THREE.BoxGeometry(.34, .22, .04), cream, M(3.5, .62, 2.85)); // plate (B11 front 2.87)
       add(new THREE.CylinderGeometry(.38, .42, .12, 14), dark, M(3.5, .06, 2.5));
-      // Parcel stack (-21.5,47.5) + mail bags (-15,47.5), fragile stripe post-red
+      // Drive64 lane18: parcel stack + mail bags are NO LONGER
+      // static soup here — they are dynamic knockable props
+      // (parcelStack/mailBagStack builders below, same geometry
+      // recentred on their collider centres) so the visual moves
+      // when knocked instead of light gaadi wall-stopping on
+      // cardboard/burlap and heavy ones scrubbing through it.
+    };
+    // Local frame = collider centre; world centres (-21.2,49.85)
+    // parcels / (-15.45,49.95) mail bags (forecourt -18,50 + spec
+    // dx/dz). Geometry identical to the old static forecourt.
+    const parcelStack = (add: Add) => {
+      const post: RGB = [.48, .12, .08], parcel: RGB = [.52, .40, .24];
       const parcels: [number, number, number, number][] = [
         [-3.5, .34, -.4, .1], [-2.85, .32, -.3, -.2], [-3.2, .74, -.35, .3],
         [-3.6, .3, .25, .5], [-3.0, .67, .15, -.1], [-3.3, 1.07, -.2, .15]];
       for (const [px, py, pz, ry] of parcels) {
-        add(new THREE.BoxGeometry(.62, .42, .5), parcel, M(px, py, pz, 0, ry, 0));
-        add(new THREE.BoxGeometry(.70, .09, .58), post, M(px, py + .1, pz, 0, ry, 0)); // B11 stripe 4cm proud (was 1cm)
+        add(new THREE.BoxGeometry(.62, .42, .5), parcel,
+          M(px + 3.2, py, pz + .15, 0, ry, 0));
+        add(new THREE.BoxGeometry(.70, .09, .58), post,
+          M(px + 3.2, py + .1, pz + .15, 0, ry, 0)); // B11 stripe 4cm proud
       }
-      // Drive35: bags shifted -.75x/-.15z (visual+collider together):
-      // was pen 0.20m into GLB postbox + 0.32m into kirana post-l.
+    };
+    const mailBagStack = (add: Add) => {
+      const bag: RGB = [.42, .36, .22];
+      // Drive35 positions (shifted -.75x/-.15z vs GLB postbox/kirana).
       for (const [px, pz, ry] of [[2.25, -.55, .4], [2.9, -.35, 1.2], [2.55, .15, 2.1]] as const) {
-        add(new THREE.SphereGeometry(.42, 11, 8), bag, M(px, .34, pz, 0, ry, 0, 1, .82, .88));
-        add(new THREE.CylinderGeometry(.1, .17, .22, 8), bag, M(px, .72, pz, 0, 0, .15));
+        add(new THREE.SphereGeometry(.42, 11, 8), bag,
+          M(px - 2.55, .34, pz + .05, 0, ry, 0, 1, .82, .88));
+        add(new THREE.CylinderGeometry(.1, .17, .22, 8), bag,
+          M(px - 2.55, .72, pz + .05, 0, 0, .15));
       }
     };
     // South village (shop/houses), north + flank houses. All >=6 m from a
     // building centre and well clear of the road band and spawn.
     const builders: Record<string, (add: Add) => void> =
-      { haystack, charpai, handpump, dungStack, crate, sacks };
+      { haystack, charpai, handpump, dungStack, crate, sacks,
+        parcels: parcelStack, mailbags: mailBagStack };
+    // Drive62 lane04: crate/sacks/charpai are dynamic (InstancedMesh
+    // below), not merged soup. Their builders use no rand(), so the
+    // static props' rand sequence is unchanged. Seat charpais reset
+    // home sooner (static seat anchors, seats.ts).
+    const DYN_KINDS: PropKind[] = ['crate', 'sacks', 'charpai',
+      'parcels', 'mailbags']; // Drive64 lane18 +dakghar stacks
+    const dynCount: Record<string, number> = {};
+    propStates.length = 0;
+    const addDynState = (kind: PropKind, id: string, x: number, z: number,
+      ry: number, s: number, y: number, spec: LocalSpec, entity?: string) => {
+      const idx = dynCount[kind] ?? 0; dynCount[kind] = idx + 1;
+      propStates.push(makeProp(kind, id, x, z, { homeY: y, yaw: ry,
+        scale: s, idx,
+        colDx: (spec.dx ?? 0) * s, colDz: (spec.dz ?? 0) * s,
+        colHw: spec.shape.kind === 'obb' ? spec.shape.hw * s : .32,
+        colHd: spec.shape.kind === 'obb' ? spec.shape.hd * s : .32,
+        top: (spec.y1 - spec.y0) * s,
+        resetT: entity?.startsWith('seat:') ? 12 : undefined }));
+    };
     for (const pr of PROP_SPOTS) {
       const specs = PROP_SPECS[pr.kind].map(sp => ({ ...sp,
         entity: pr.kind === 'charpai' && pr.y
           ? (pr.x < 0 ? 'seat:chaupal-west' : 'seat:chaupal-east') : sp.entity }));
+      const dyn = DYN_KINDS.includes(pr.kind as PropKind);
       place(`${pr.kind}@${pr.x},${pr.z}`, pr.x, pr.z, pr.ry, pr.s, specs,
-        builders[pr.kind], pr.y ?? 0);
+        dyn ? () => {} : builders[pr.kind], pr.y ?? 0);
+      if (dyn) addDynState(pr.kind as PropKind,
+        `${pr.kind}@${pr.x},${pr.z}:${specs[0].name}`,
+        pr.x, pr.z, pr.ry, pr.s, pr.y ?? 0, specs[0], specs[0].entity);
+    }
+    // Stacked crate rests on the crate below it: knock the lower
+    // one away (or the upper off) and the upper falls (stepProp).
+    for (const c of propStates) if (c.kind === 'crate' && c.homeY > 0) {
+      const sup = propStates.find(k => k !== c && k.kind === 'crate'
+        && k.homeY === 0
+        && Math.hypot(k.homeX - c.homeX, k.homeZ - c.homeZ) < 1);
+      if (sup) c.supportId = sup.id;
     }
     // Haveli wall-segment colliders mirror the w06 wall boxes; the
     // 1.76m centre gap is a registered opening (probe door row).
     place('haveli', HAVELI.x, HAVELI.z, 0, 1, [
       { name: 'plinth', shape: { kind: 'obb', hw: 8.3, hd: 3.8 },
         y0: 0, y1: .34, cls: 'steppable', material: 'mud', stepUp: .35 },
+      // Drive66 lane04: interior floor slab support (visual top
+      // .40); without it feet sank 6cm to the plinth top .34.
+      { name: 'floor', shape: { kind: 'obb', hw: HAVELI_FLOOR.hw,
+          hd: HAVELI_FLOOR.hd },
+        y0: .34, y1: HAVELI_FLOOR.top, cls: 'steppable',
+        material: 'mud', stepUp: .35 },
       { name: 'wall-front-l', dx: -4.44, dz: 3.325, shape: { kind: 'obb', hw: 3.56, hd: .175 },
         y0: .34, y1: 6.9, cls: 'hard', material: 'brick' },
       { name: 'wall-front-r', dx: 4.44, dz: 3.325, shape: { kind: 'obb', hw: 3.56, hd: .175 },
@@ -3342,10 +3785,8 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'roof', shape: { kind: 'obb', hw: 8.25, hd: 3.75 },
         y0: 6.9, y1: 9.3, cls: 'nonSolid', material: 'brick',
         nonSolidReason: 'cornice/parapet/chhatri roof furniture overhead' },
-      { name: 'door-leaf-l', dx: -1.35, dz: 3.2, shape: { kind: 'obb', hw: .43, hd: .045 },
-        y0: .34, y1: 3.12, cls: 'hard', material: 'wood' },
-      { name: 'door-leaf-r', dx: 1.35, dz: 3.2, shape: { kind: 'obb', hw: .43, hd: .045 },
-        y0: .34, y1: 3.12, cls: 'hard', material: 'wood' },
+      // door leaves: dynamic colliders in main.ts (Drive63 lane10
+      // removed static duplicates; shut leaf blocks, open clears).
       { name: 'door-step', dz: 3.95, shape: { kind: 'obb', hw: 1.1, hd: .35 },
         y0: 0, y1: .17, cls: 'steppable', material: 'mud', stepUp: .35 },
       { name: 'interior', shape: { kind: 'obb', hw: 7.65, hd: 3.15 },
@@ -3366,10 +3807,12 @@ export function buildWorld(scene: THREE.Scene,
         entity: 'chaupal' },
       { name: 'chabutra-steps', dz: 8.75, shape: { kind: 'obb', hw: 1.1, hd: .35 },
         y0: 0, y1: .16, cls: 'steppable', material: 'mud', stepUp: .35 },
+      // Drive67 lane10: thin poles snap for a gaadi (breakaway),
+      // hero/NPC still blocked. Same law as curve signs.
       { name: 'clothesline-pole-l', dx: 9.4, dz: -2, shape: { kind: 'circle', r: .045 },
-        y0: 0, y1: 2.6, cls: 'hard', material: 'wood' },
+        y0: 0, y1: 2.6, cls: 'hard', material: 'wood', role: 'breakaway' },
       { name: 'clothesline-pole-r', dx: 9.4, dz: 2, shape: { kind: 'circle', r: .045 },
-        y0: 0, y1: 2.6, cls: 'hard', material: 'wood' },
+        y0: 0, y1: 2.6, cls: 'hard', material: 'wood', role: 'breakaway' },
       { name: 'clothes', shape: { kind: 'capsule', ax: 9.4, az: -2, bx: 9.4, bz: 2, r: .06 },
         y0: 1.5, y1: 2.5, cls: 'soft', material: 'cloth' },
       // Drive34 interior furniture colliders = visuals above
@@ -3409,15 +3852,82 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'postbox', dx: 3.5, dz: 2.5, shape: { kind: 'circle', r: .42 },
         y0: 0, y1: 1.41, cls: 'hard', material: 'iron',
         entity: 'interact:postbox' },
+      // Drive64 lane18: knockable dynamic (visual = parcelStack/
+      // mailBagStack instanced meshes below, collider follows).
       { name: 'parcels', dx: -3.2, dz: -.15, shape: { kind: 'obb', hw: .75, hd: .6 },
-        y0: 0, y1: 1.28, cls: 'hard', material: 'cardboard', vehiclePushable: true },
+        y0: 0, y1: 1.28, cls: 'hard', material: 'cardboard',
+        vehiclePushable: true, knockable: true },
       { name: 'mail-bags', dx: 2.55, dz: -.05, shape: { kind: 'obb', hw: .85, hd: .55 },
-        y0: 0, y1: .85, cls: 'hard', material: 'burlap', vehiclePushable: true },
+        y0: 0, y1: .85, cls: 'hard', material: 'burlap',
+        vehiclePushable: true, knockable: true },
     ], forecourt);
+    // State origin = collider/visual centre (tip pivot), so the
+    // addDynState spec carries dx/dz 0 unlike the place() spec.
+    addDynState('parcels', 'dakghar-forecourt:parcels', -21.2, 49.85,
+      0, 1, 0, { name: 'parcels', shape: { kind: 'obb', hw: .75, hd: .6 },
+        y0: 0, y1: 1.28, cls: 'hard', material: 'cardboard' });
+    addDynState('mailbags', 'dakghar-forecourt:mail-bags', -15.45, 49.95,
+      0, 1, 0, { name: 'mail-bags', shape: { kind: 'obb', hw: .85, hd: .55 },
+        y0: 0, y1: .85, cls: 'hard', material: 'burlap' });
     // Dadi's charpai: climbable seat entity (was r=0 walk-through).
     // Dialogue walk-to mark must target beside the seat, not through it.
     place('charpai-dadi@-11,54', -11, 54, Math.PI / 2, 1,
-      PROP_SPECS.charpai.map(sp => ({ ...sp, entity: 'seat:dadi' })), charpai);
+      PROP_SPECS.charpai.map(sp => ({ ...sp, entity: 'seat:dadi' })), () => {});
+    addDynState('charpai', 'charpai-dadi@-11,54:bed', -11, 54, Math.PI / 2,
+      1, 0, PROP_SPECS.charpai[0], 'seat:dadi');
+    // Drive62 lane04 dynamic visuals: one InstancedMesh per kind
+    // (crate x6, sacks x3, charpai x4 = +3 draws +3 shadow; their
+    // ~4.5k tris leave the chunked soup). Template = the SAME
+    // builder output baked at origin (colour noise at local coords,
+    // so instances share the tint pattern — per-instance tint
+    // breaks the repetition). Material matches propsMat below.
+    // Initial matrices land via updateRoadProps(0) at the cones.
+    propMeshes.clear();
+    for (const kind of DYN_KINDS) {
+      const parts: THREE.BufferGeometry[] = [];
+      const addLocal: Add = (geo, c, m = new THREE.Matrix4()) => {
+        const g = geo.index ? geo.toNonIndexed() : geo;
+        g.applyMatrix4(m);
+        const pp = g.getAttribute('position'), old = g.getAttribute('color');
+        const col: number[] = [];
+        for (let i = 0; i < pp.count; i++) {
+          const n = .9 + .18 * fbm(pp.getX(i) * 1.7 + pp.getY(i) * 2.3,
+            pp.getZ(i) * 1.7);
+          const b: RGB = old ? [old.getX(i), old.getY(i), old.getZ(i)]
+            : [1, 1, 1];
+          col.push(c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n);
+        }
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+        parts.push(g);
+      };
+      builders[kind](addLocal);
+      const tPos: number[] = [], tNor: number[] = [], tCol: number[] = [];
+      for (const g of parts) {
+        for (const v of g.getAttribute('position').array) tPos.push(v);
+        for (const v of g.getAttribute('normal').array) tNor.push(v);
+        for (const v of g.getAttribute('color').array) tCol.push(v);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(tNor, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
+      const mesh = new THREE.InstancedMesh(geo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }),
+        dynCount[kind] ?? 0);
+      mesh.name = `knockable-${kind}`;
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      // Drive70 lane16: cull via instance-covering boundingSphere
+      // (updateRoadProps refreshes it whenever a prop moves).
+      const tint = new THREE.Color();
+      for (const st of propStates) if (st.kind === kind) {
+        const h = hash2(st.homeX * 3.1, st.homeZ * 2.7);
+        tint.setRGB(.88 + .2 * h, .86 + .18 * h, .84 + .16 * h);
+        mesh.setColorAt(st.idx, tint);
+      }
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      propMeshes.set(kind, mesh);
+      scene.add(mesh);
+    }
 
 
     // Drive32 w70 remaining Haryana detail (w61 audit minus v07 pack:
@@ -3465,7 +3975,8 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'frame', shape: { kind: 'obb', hw: .95, hd: .48 },
         y0: 0, y1: 1.66, cls: 'hard', material: 'iron', entity: 'interact:toka' },
       { name: 'chaff', dx: 1.25, dz: .7, shape: { kind: 'circle', r: .7 },
-        y0: 0, y1: .52, cls: 'climbable', material: 'straw', stepUp: .55 },
+        y0: 0, y1: .52, cls: 'climbable', material: 'straw', stepUp: .55,
+        role: 'smallprop' }, // Drive68 lane10 chaff pile shoves, not a wall
     ], toka);
 
     // Akhara (kushti pit): sunken mud disc, raised rim, mugdar pair,
@@ -3497,9 +4008,10 @@ export function buildWorld(scene: THREE.Scene,
         y0: 0, y1: .16, cls: 'steppable', material: 'mud', stepUp: .2,
         entity: 'akhara' },
       { name: 'mugdar', dx: -1.95, dz: 2.15, shape: { kind: 'obb', hw: .55, hd: .4 },
-        y0: 0, y1: .75, cls: 'hard', material: 'wood' },
+        y0: 0, y1: .75, cls: 'hard', material: 'wood', role: 'smallprop' }, // Drive68 lane10
       { name: 'gada-rope', dx: 2.4, dz: .1, shape: { kind: 'obb', hw: .45, hd: 1.6 },
-        y0: 0, y1: .55, cls: 'climbable', material: 'iron', stepUp: .55 },
+        y0: 0, y1: .55, cls: 'climbable', material: 'iron', stepUp: .55,
+        role: 'smallprop' }, // Drive68 lane10 (footprint cap in obstacle.ts still guards)
     ], akhara);
 
     // Bijuka (scarecrow) x3: pole + crossbar (bird perch, birds.ts),
@@ -3528,7 +4040,8 @@ export function buildWorld(scene: THREE.Scene,
     W70_BIJUKA.forEach((b, i) =>
       place(`bijuka-${i}`, b.x, b.z, b.ry, 1, [
         { name: 'pole', shape: { kind: 'circle', r: .15 },
-          y0: 0, y1: 2.45, cls: 'hard', material: 'wood' },
+          y0: 0, y1: 2.45, cls: 'hard', material: 'wood',
+          role: 'breakaway' }, // Drive67 lane10: scarecrow in the field snaps, not a wall
         { name: 'arms', shape: { kind: 'capsule', ax: -.85, az: 0, bx: .85, bz: 0, r: .2 },
           y0: 1.55, y1: 2.1, cls: 'nonSolid', material: 'cloth',
           nonSolidReason: 'scarecrow sleeves/straw hands above head clearance' },
@@ -3579,9 +4092,9 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'shelves', dz: -.62, shape: { kind: 'obb', hw: 1.32, hd: .27 },
         y0: 0, y1: 1.95, cls: 'hard', material: 'wood' },
       { name: 'post-l', dx: -1.5, dz: -.72, shape: { kind: 'circle', r: .07 },
-        y0: 0, y1: 2.7, cls: 'hard', material: 'wood' },
+        y0: 0, y1: 2.7, cls: 'hard', material: 'wood', role: 'breakaway' },
       { name: 'post-r', dx: 1.5, dz: -.72, shape: { kind: 'circle', r: .07 },
-        y0: 0, y1: 2.7, cls: 'hard', material: 'wood' },
+        y0: 0, y1: 2.7, cls: 'hard', material: 'wood', role: 'breakaway' },
       { name: 'awning', dz: .12, shape: { kind: 'obb', hw: 1.7, hd: 1.0 },
         y0: 2.25, y1: 2.85, cls: 'nonSolid', material: 'iron',
         nonSolidReason: 'tin awning + packet strips overhead, posts block below' },
@@ -3663,6 +4176,53 @@ export function buildWorld(scene: THREE.Scene,
       });
     });
 
+    // Drive61 wE: bamboo seedhi leaning on every registry roof
+    // (ladders.ts owns placement/climb/roof truth). Same merged
+    // props draw (+0 draws): two weathered rails + pale rungs +
+    // rope lashings, rusty village palette. Builder frame: origin
+    // at the ladder foot, +z toward the wall, rails lean by
+    // leanDepth over railTopY (handhold above the parapet/eave).
+    // Collider is nonSolid on purpose: the base must not wall the
+    // yard for hero/vehicle/NPC 2D resolve; the E verb + climb
+    // state machine are the interaction, roof support is the
+    // hero controller's height-gated query (ladders.roofSupportAt).
+    for (const lad of LADDERS) {
+      const base = ladderLocalToWorld(lad, lad.baseL[0], lad.baseL[1]);
+      const lean = leanDepth(lad), railY = railTopY(lad);
+      const railLen = Math.hypot(railY, lean);
+      const tilt = Math.atan2(lean, railY);
+      place(lad.id, base.x, base.z, climbHeading(lad), 1, [
+        // Rails hard+thin (walk-through guard); rungs overhead
+        // nonSolid. Climb verb owns the interaction.
+        { name: 'rail-l', dx: -.26, dz: lean / 2,
+          shape: { kind: 'obb', hw: .055, hd: lean / 2 + .06 },
+          y0: 0, y1: railY, cls: 'hard', material: 'wood',
+          entity: lad.id },
+        { name: 'rail-r', dx: .26, dz: lean / 2,
+          shape: { kind: 'obb', hw: .055, hd: lean / 2 + .06 },
+          y0: 0, y1: railY, cls: 'hard', material: 'wood',
+          entity: lad.id },
+        { name: 'rungs', dz: lean / 2,
+          shape: { kind: 'obb', hw: .32, hd: lean / 2 + .06 },
+          y0: .35, y1: railY, cls: 'nonSolid', material: 'wood',
+          entity: lad.id,
+          nonSolidReason: 'bamboo ladder rungs overhead, climb interactable' },
+      ], (add: Add) => {
+        for (const sx of [-1, 1])
+          add(new THREE.CylinderGeometry(.042, .05, railLen, 7),
+            wood, M(sx * .26, railY / 2, lean / 2, tilt));
+        for (let y = .34; y < lad.topY; y += .32) {
+          const z = lean * y / railY;
+          add(new THREE.CylinderGeometry(.027, .027, .56, 6),
+            woodPale, M(0, y, z, 0, 0, Math.PI / 2));
+          if (Math.round(y / .32) % 3 === 0)
+            for (const sx of [-1, 1])
+              add(new THREE.TorusGeometry(.055, .016, 5, 9),
+                rope, M(sx * .26, y, z, tilt - Math.PI / 2));
+        }
+      });
+    }
+
     // Distant field furniture (same merged draw, ~0.9k tris,
     // colliders = true visual bounds, no rand()): cheap haystacks in the far fields and mud
     // huts near the horizon so the empty field/horizon band has scale
@@ -3681,12 +4241,19 @@ export function buildWorld(scene: THREE.Scene,
       geo.computeVertexNormals();
       add(geo, [1, 1, 1]);
     };
+    // Drive67 lane01: real wall segments + interior (farHuts.ts
+    // HUT_BOXES) in the same merged props draw; thatch cone and
+    // outer silhouette unchanged. Matka pot is the one round piece.
     const farHut = (add: Add) => {
-      add(new THREE.BoxGeometry(4, 2.6, 3.4), [.36, .27, .18], M(0, 1.3, 0));
+      for (const bx of HUT_BOXES)
+        add(new THREE.BoxGeometry(bx.w, bx.h, bx.d), bx.c,
+          M(bx.x, bx.y, bx.z));
       add(new THREE.ConeGeometry(3.15, 1.8, 4), [.32, .22, .12],
         M(0, 3.5, 0, 0, Math.PI / 4, 0, 1, 1, .8)); // thatch pyramid roof
-      add(new THREE.BoxGeometry(.9, 1.7, .1), [.10, .07, .05], M(-.7, .85, 1.72));
-      add(new THREE.BoxGeometry(.8, .8, .1), [.10, .07, .05], M(.9, 1.6, 1.72));
+      add(new THREE.CylinderGeometry(.17, .24, .6, 10), [.45, .25, .14],
+        M(1.5, .42, 1.05)); // matka water pot (= matka collider)
+      add(new THREE.CylinderGeometry(.13, .13, .05, 10), [.30, .20, .11],
+        M(1.5, .745, 1.05)); // matka lid
     };
     // Far furniture measured (was double-scaled r: far haystack
     // blocked r3.83 around a r2.49 visual; far hut was a circle).
@@ -3698,12 +4265,17 @@ export function buildWorld(scene: THREE.Scene,
     place('far-haystack@42,74', 42, 74, .2, 1.2, PROP_SPECS.farHaystack, farHaystack);
     place('far-haystack@-88,52', -88, 52, 2.8, 1.3, PROP_SPECS.farHaystack, farHaystack);
     place('far-haystack@92,-52', 92, -52, 1.6, 1.45, PROP_SPECS.farHaystack, farHaystack);
-    place('far-hut@-128,-62', -128, -62, .5, .95, PROP_SPECS.farHut, farHut);
-    place('far-hut@138,-58', 138, -58, -.4, 1.05, PROP_SPECS.farHut, farHut);
-    place('far-hut@-72,118', -72, 118, .9, .85, PROP_SPECS.farHut, farHut);
-    place('far-hut@96,112', 96, 112, -.8, 1.0, PROP_SPECS.farHut, farHut);
-    place('far-hut@18,-122', 18, -122, .15, .9, PROP_SPECS.farHut, farHut);
-    place('far-hut@-152,44', -152, 44, 1.3, 1.05, PROP_SPECS.farHut, farHut);
+    // Drive67 lane01: seated on terrain (baseY = heightAt centre;
+    // was y=0, floating/buried up to .37m) with a registered door
+    // opening per hut (probe door row + prompt truth, as houses).
+    for (const hut of FAR_HUTS) {
+      place(hut.id, hut.x, hut.z, hut.rotY, hut.s,
+        PROP_SPECS.farHut, farHut, hut.baseY);
+      const door = hutDoorWorld(hut);
+      registerOpening({ id: `${hut.id}-door`, x: door.x, z: door.z,
+        dirX: door.dirX, dirZ: door.dirZ,
+        width: HUT_DOOR.width * hut.s });
+    }
 
     // Drive32 v07 Haryana detail: chaupal life, sacred peepal ring,
     // johad shore, tubewell. Same merged props draw (+0 draws, ~4k
@@ -3930,16 +4502,25 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'reeds-lilies', shape: { kind: 'obb', hw: JOHAD.rx, hd: JOHAD.rz },
         y0: -.35, y1: 1.1, cls: 'nonSolid', material: 'reed',
         nonSolidReason: 'reeds/lilies/wallow on water+clay; wading reads heightfield' },
+      // Drive63 lane06: seat-true span (visual box centre
+      // johadHeight+.10, .13 thick => top +.165, exposed .165);
+      // was y0=-.3/y1=.05 absolute, span .35 with slab-a top 15cm
+      // above its visual — obstacleHeight() reads the span.
       { name: 'wash-slab-a', dx: -8.55, dz: -1.5,
-        shape: { kind: 'obb', hw: .58, hd: .43 }, y0: -.3, y1: .05,
+        shape: { kind: 'obb', hw: .58, hd: .43 },
+        y0: johadHeight(JOHAD.x - 8.55, JOHAD.z - 1.5),
+        y1: johadHeight(JOHAD.x - 8.55, JOHAD.z - 1.5) + .165,
         cls: 'steppable', material: 'stone', stepUp: .35 },
       { name: 'wash-slab-b', dx: -8.8, dz: 1.6,
-        shape: { kind: 'obb', hw: .58, hd: .43 }, y0: -.3, y1: .05,
+        shape: { kind: 'obb', hw: .58, hd: .43 },
+        y0: johadHeight(JOHAD.x - 8.8, JOHAD.z + 1.6),
+        y1: johadHeight(JOHAD.x - 8.8, JOHAD.z + 1.6) + .165,
         cls: 'steppable', material: 'stone', stepUp: .35 },
       { name: 'ghadas', dx: -9.6, dz: 2.85, shape: { kind: 'circle', r: .55 },
-        y0: 0, y1: .75, cls: 'hard', material: 'clay' },
+        y0: 0, y1: .75, cls: 'hard', material: 'clay', role: 'smallprop' }, // Drive68 lane10 pots smash
       { name: 'perch', dx: 8.6, dz: -2.8, shape: { kind: 'circle', r: .09 },
-        y0: -.4, y1: 1.25, cls: 'hard', material: 'wood' },
+        y0: -.4, y1: 1.25, cls: 'hard', material: 'wood',
+        role: 'breakaway' }, // Drive67 lane10: thin perch pole snaps
     ], johadDetail);
 
     // Tubewell at the sarson field corner: brick kotha, motor + pump,
@@ -4029,7 +4610,7 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'starter-pole', dx: -3.1, dz: 1.1, shape: { kind: 'circle', r: .12 },
         y0: 0, y1: 3.5, cls: 'hard', material: 'wood' },
       { name: 'drum', dx: -.35, dz: 1.35, shape: { kind: 'circle', r: .32 },
-        y0: 0, y1: .88, cls: 'hard', material: 'iron' },
+        y0: 0, y1: .88, cls: 'hard', material: 'iron', role: 'smallprop' }, // Drive68 lane10 drum rolls
       { name: 'cable', dx: -1.8, dz: .7, shape: { kind: 'obb', hw: 1.6, hd: .8 },
         y0: 1.8, y1: 3.5, cls: 'nonSolid', material: 'iron',
         nonSolidReason: 'starter cable overhead above head clearance' },
@@ -4087,16 +4668,21 @@ export function buildWorld(scene: THREE.Scene,
     // merged into this props mesh: same transforms, colliders, colours
     // (linear-space equivalents; props roughness .92 vs cone .7 — cones
     // read a touch matter, no shape/placement change).
-    for (let i = 0; i < 8; i++) {
-      const cx = (i % 2 ? 1.9 : -1.9) + (i - 3.5) * 7;
-      place(`cone-${i}`, cx, -LOOP.b, 0, 1,
-        [{ name: 'cone', shape: { kind: 'circle', r: .32 }, y0: 0, y1: .75,
+    // (propStates cleared at the PROP_SPOTS loop above; spots from
+    // coneSpots single source, Drive62 lane05)
+    coneSpots(LOOP.b).forEach((cs, i) => {
+      place(cs.id, cs.x, cs.z, 0, 1,
+        [{ name: 'cone', shape: { kind: 'circle', r: CONE_R }, y0: 0, y1: .75,
            cls: 'pushable', material: 'plastic', vehiclePushable: true }],
-        (add) => {
-          add(new THREE.ConeGeometry(.32, .75, 12), [.48, .11, .03],
-            M(0, .38, 0));
-        });
-    }
+        () => {});
+      propStates.push(makeProp('cone', `${cs.id}:cone`, cs.x, cs.z,
+        { idx: i }));
+    });
+    coneMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(.32, .75, 12),
+      new THREE.MeshStandardMaterial({ color: 0xb84a12, roughness: .7 }), 8);
+    coneMesh.castShadow = true; coneMesh.name = 'knockable-cones';
+    scene.add(coneMesh); updateRoadProps(0);
     // Integrator: w12 merged B11 backing plane DELETED — w08 enterable
     // Dakghar removed it because it blocked the doorway.
 
@@ -4282,8 +4868,10 @@ export function buildWorld(scene: THREE.Scene,
     for (const e of [-1, 1]) for (let off = -4.2; off <= 4.21; off += 1.05) {
       const kx = FORD_X + e * 2.15, kz = bendZ(kx) + off;
       pushBox(kx, canalHeight(kx, off) + .07, kz, .34, .24, .52, [.62, .58, .50]);
+      // Drive63 lane06: y0 = terrain seat, span = visual exposed
+      // .19 (box bottom buried .05); was span .24.
       regObb(`ford-kerb:${e},${off.toFixed(2)}`, kx, kz, .17, .26, 0,
-        canalHeight(kx, off) - .05, canalHeight(kx, off) + .19,
+        canalHeight(kx, off), canalHeight(kx, off) + .19,
         'steppable', 'stone', 'ford kerb stone .34x.52', { stepUp: .35 });
     }
     for (const e of [-1, 1]) for (const zs of [-1, 1]) {
@@ -4292,7 +4880,8 @@ export function buildWorld(scene: THREE.Scene,
       pushBox(px, canalHeight(px, zs * 4.9) + .82, pz, .15, .18, .15, [1.25, .38, .30]);
       regCircle(`ford-post:${e},${zs}`, px, pz, .09,
         canalHeight(px, zs * 4.9), canalHeight(px, zs * 4.9) + .95,
-        'hard', 'concrete', 'ford marker post .13 sq');
+        'hard', 'concrete', 'ford marker post .13 sq',
+        { role: 'breakaway' }); // Drive64 lane18: 9cm marker, not a wall
     }
     // B39 johad basin + ghat (merged into banks draw): radial rings
     // displaced by johadHeight — mesh = physics; clay ring dark,
@@ -4426,8 +5015,22 @@ export function buildWorld(scene: THREE.Scene,
     // up is worth at most ~1.3k tris in a far district. Draws
     // are the binding budget. Same triangles/material.
     {
-      const m = new THREE.Mesh(bankGeo, bankMat);
-      m.name = 'canal-banks'; m.receiveShadow = true; scene.add(m);
+      // Drive63 lane14 x-third split: spawn census still submitted
+      // all 6,364 tris/3 draws (band spheres span the canal bend
+      // and intersect the frustum). Drive64 lane14: 42 m grid
+      // partition + 110/118 m nearest-point distance cull
+      // (perfCull gridCullKey): Node model spawn 6,364/3 ->
+      // 2,614/5, pose mean 1,779. Same triangles/material.
+      for (const chunk of chunkGeometry(bankGeo,
+          (cx, _cy, cz) => gridCullKey(cx, cz))) {
+        const m = new THREE.Mesh(chunk, bankMat);
+        m.name = 'canal-banks'; m.receiveShadow = true; scene.add(m);
+        m.visible = false; // updateWorldInstances owns it
+        distanceCullables.push({ mesh: m,
+          centre: chunk.boundingSphere!.center,
+          radius: chunk.boundingSphere!.radius,
+          nearM: GRID_CULL_NEAR_M, farM: GRID_CULL_FAR_M });
+      }
     }
 
     // Bridges (+2 draws, ~570 tris): both crossings merged into one
@@ -4677,6 +5280,7 @@ export function buildWorld(scene: THREE.Scene,
         CULVERT_X + e * 2.2, .2 + 5.4, .21, .1, .605, 'hard', 'concrete',
         'culvert parapet cap .42 wide', { role: 'parapet' });
   }
+  collectAabbCullables(scene); // Drive68 lane14 AABB cull registry
   halfFloatColourNormal(scene); // Drive49 w14: -2.32MB VRAM (above)
   refreshLegacy(); // Drive29 w06: legacy views truthful from frame 1
 

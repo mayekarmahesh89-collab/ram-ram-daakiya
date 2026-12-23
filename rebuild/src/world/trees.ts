@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LOOP, FIELD_RECTS, heightAt, roadDist, trackDist, johadE } from './height.ts';
 import { FOOTPRINTS, SACRED_PEEPAL, SACRED_PEEPAL_COLLIDER, SACRED_TRUNK_K, visualOBB } from './buildings.ts';
+import { canPlace, loopRoadSegs, type Placed } from './density.ts'; // Drive62 lane05
 
 /**
  * Haryana village trees: neem, peepal, kikar (acacia).
@@ -151,6 +152,7 @@ const SPECIES: Record<Species, SpeciesSpec> = {
 // here had drifted — shop was [-18,55] vs the placed [-18,44], so a
 // tree could legally plant itself beside the real shop).
 const FIELDS = FIELD_RECTS; // rotation ignored for clearance, as before
+const ROAD_SEGS = loopRoadSegs(LOOP.a, LOOP.b, LOOP.roadHalf); // Drive62 lane05
 
 interface Spot { x: number; z: number; species: Species; scale: number; rotY: number }
 
@@ -194,7 +196,24 @@ function placeTrees(count: number, rand: () => number): Spot[] {
     for (const s of spots) {
       if (Math.hypot(x - s.x, z - s.z) < Math.max(minGap, 6.5 * s.scale)) return false;
     }
-    return true;
+    // Drive62 lane05 density wiring: this rejection sampler is the
+    // one authoring site that can gate on canPlace() at runtime
+    // without dropping fixed content (a rejected candidate just
+    // resamples, guard is count*60). Checked LAST, after the
+    // stricter local rules, so it adds only the budget rules the
+    // local checks lack (20m cell count/footprint, 40m open disc)
+    // and cannot move any currently-accepted tree: local tree gap
+    // >=5.6m and road clearance 8.2m both exceed canPlace's need
+    // (trunk r .54-1.49 + MIN_GAP.tree 4; corridor 4+1.2+r<=6.7).
+    // r = nominal trunk collider 0.62*trunkR*scale (girth is drawn
+    // later, in build()). Sacred peepal still bypasses acceptable()
+    // entirely, as before. Buildings/props are NOT in `existing`:
+    // gating trees against building r+6m would re-layout the
+    // village grove — integrator decision, not a silent lane change.
+    const placed: Placed[] = spots.map((s, i) => ({ id: `tree-${i}`,
+      cls: 'tree', x: s.x, z: s.z, r: 0.62 * SPECIES[s.species].trunkR * s.scale }));
+    return canPlace({ id: 'tree-candidate', cls: 'tree', x, z,
+      r: 0.62 * SPECIES[species].trunkR * scale }, placed, ROAD_SEGS).ok;
   };
 
   const add = (x: number, z: number, species: Species): boolean => {

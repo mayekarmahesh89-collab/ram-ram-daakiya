@@ -26,9 +26,9 @@ ok(pen(-18, 48.3, .95) > 0, 'car r=.95 wedges in doorway');
 const solids = interiorColliders();
 ok(solids.length >= 6, 'interior solids registered');
 ok(solids.some(b => Math.abs(b.x + 19.2) < 1e-9 && Math.abs(b.z - 40.25) < 1e-9), 'pigeonhole collider present (GLB COL_pigeonholes)');
-// Drive32 w09: interval test, not centre test — the open door leaf
-// (x[-18.89,-18.83], now solid) sits against the west jamb inside
-// the old centre heuristic but clear of the hero corridor.
+// Drive32 w09: interval test, not centre test — no interior solid
+// intrudes on the hero corridor (lane08: baked leaf solid removed,
+// hinged leaf collider is dynamic in main.ts).
 ok(!solids.some(b => b.x - b.hw < -17.45 && b.x + b.hw > -18.55 &&
   b.z > 44 && b.z < 48), 'door walkway clear');
 // LOD hysteresis: no flicker orbiting 80-90m
@@ -107,7 +107,13 @@ ok(nextTrim(true, 89) && !nextTrim(true, 90) && !nextTrim(false, 85)
   ok(hardPen(2.87, 4.48, 0) > 0, 'w10 front rail hard');
   ok(hardPen(0.85, -4.375, .286) > 0, 'w10 veranda post hard');
   ok(hardPen(2.19, -4.375, .286) === 0, 'w10 between posts clear');
-  ok(hardPen(0, 0, 0) > 0, 'w10 wall interior sealed (non-enterable)');
+  // Drive59 w01: interior is enterable now — centre open, door path
+  // (local x=-2.53, veranda lz=-5 -> inside) clear, walls beside the
+  // gap still hard. Full N/N proof in houseEnter.test.ts.
+  ok(hardPen(0, 0, .29) === 0, 'Drive59 house interior open (enterable)');
+  ok(hardPen(-2.53, -2.6, .286) === 0, 'Drive59 door gap centre clear');
+  ok(hardPen(-3.83, -2.6, .286) > 0 && hardPen(-1.23, -2.6, .286) > 0,
+    'Drive59 back wall either side of door hard');
   ok(hardPen(6.434, 0, 0) === 0 && signedDist2D(old, 6.434, 0) < 0,
     'w10 east wall face reachable (old OBB 0.42m proud)');
   const hardArea = HOUSE_COLLIDERS.filter(s => s.cls === 'hard').reduce(
@@ -223,7 +229,7 @@ if (fail) process.exit(1);
   // w54 box solids must not linger as invisible walls (GLB has no
   // furniture at sack-public/sorting-table/parcel-stack spots).
   const solids34 = interiorColliders();
-  ok(solids34.length === 7 && // 6 GLB COL_* + door leaf
+  ok(solids34.length === 6 && // 6 GLB COL_*; lane08: baked leaf cut, hinged leaf is dynamic
      !solids34.some(b => Math.abs(b.x + 20.95) < .01 && Math.abs(b.z - 45.1) < .01) &&
      !solids34.some(b => Math.abs(b.x + 16.9) < .01 && Math.abs(b.z - 41.85) < .01) &&
      !solids34.some(b => Math.abs(b.x + 14.55) < .01 && Math.abs(b.z - 46.7) < .01),
@@ -273,7 +279,7 @@ if (fail) process.exit(1);
     { x: -20.6, y: .32, z: 46.9, w: 2.2, h: .65, d: .5 },
     { x: -21.9, y: .55, z: 41.2, w: 1.0, h: 1.1, d: 1.8 },
     { x: -15.2, y: .4, z: 41.1, w: 1.1, h: .8, d: .8 },
-    { x: -18.86, y: 1.22, z: 47.6, w: .12, h: 2.15, d: .9 },
+    { x: -19.10, y: 1.24, z: 47.48, w: .47, h: 2.2, d: 1.65 }, // open hinged leaf bbox (lane08)
     { x: -20.95, y: 1.7, z: 48.3, w: 4.1, h: 3.4, d: .36 },
     { x: -15.05, y: 1.7, z: 48.3, w: 4.1, h: 3.4, d: .36 },
   ];
