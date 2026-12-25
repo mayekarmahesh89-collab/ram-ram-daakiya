@@ -543,7 +543,7 @@ ok('gate: over-range/NaN safe',
     && w.thudEndHz < m.thudEndHz && b.thudHz < m.thudHz);
   ok('lane15 impact monotonic in strength, NaN/over-range safe',
     impactPlan('body', 0.2).thudGain < b.thudGain
-    && near(impactPlan('metal', NaN).thudGain, 0.25)
+    && near(impactPlan('metal', NaN).thudGain, 0.0875) // Drive91 tap curve pin (was 0.25 floor)
     && near(impactPlan('metal', 5).thudGain, 0.8)
     && impactPlan('metal', 0.3).ringGain === 0);
   ok('lane15 scrape timbre: masonry grit below metal band, legacy metal exact',

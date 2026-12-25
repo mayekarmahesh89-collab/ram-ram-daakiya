@@ -91,6 +91,12 @@ for (const id of ['tractor', 'truck', 'pickup', 'auto', 'scooter', 'cycle'] as c
       obstacleResponse(id, chabutra).response === 'rollover');
     chk('tractor mounts mud plinth rear-first (Drive72)',
       obstacleResponse(id, plinth).response === 'rollover');
+  } else if (id === 'pickup') {
+    // Drive91 lane-porch: tyre sync .364->.397, rear cap .326
+    // mounts chabutra .32 rear-first; plinth .34 still blocks.
+    chk('pickup mounts mud chabutra rear-first (Drive91)',
+      obstacleResponse(id, chabutra).response === 'rollover');
+    chk('pickup mud plinth blocks', obstacleResponse(id, plinth).response === 'block');
   } else {
     chk(`${id} mud chabutra blocks`, obstacleResponse(id, chabutra).response === 'block');
     chk(`${id} mud plinth blocks`, obstacleResponse(id, plinth).response === 'block');
@@ -206,12 +212,13 @@ for (const h of [.10, .14, .18, .29])
 chk('obstacleHeight stone = span at any datum',
   obstacleHeight({ cls: 'steppable', y0: -.4, y1: -.22, footprintR: .25, material: 'stone' }) === .18
   || Math.abs(obstacleHeight({ cls: 'steppable', y0: -.4, y1: -.22, footprintR: .25, material: 'stone' }) - .18) < 1e-9);
-// Small rock (<~15cm): tractor/pickup roll over, no scrub, any datum.
+// Small rock (<~15cm): tractor/pickup roll over, graded scrub
+// (Drive79 laneN: was scrub 0 = free), any datum.
 for (const id of ['tractor', 'pickup'] as const)
   for (const y0 of [-.4, 0, .4]) {
     const r = obstacleResponse(id, { cls: 'steppable', y0, y1: y0 + .14, footprintR: .16, material: 'stone' });
     chk(`${id} rolls 14cm rock y0=${y0} (no full stop)`,
-      r.response === 'rollover' && r.scrub === 0);
+      r.response === 'rollover' && r.scrub > 0 && r.scrub < .2);
   }
 // Large rock (29cm, biggest scattered): light gaadi blocks,
 // tractor/pickup roll over but pay scrub — honestly, any datum.
@@ -235,7 +242,8 @@ chk('concrete deck below datum still free', obstacleResponse('scooter',
 // (stepOverM + vehicle): stone must reach obstacleResponse, not
 // be pre-skipped as a ground slab on low ground.
 for (const [id, h, y0, wantWall] of [
-  ['scooter', .18, 0, true], ['scooter', .18, .4, true],
+  // Drive79 laneN: scooter h.18 small stone bumps, not wall.
+  ['scooter', .18, 0, false], ['scooter', .18, .4, false],
   ['scooter', .29, -.4, true], ['tractor', .14, 0, false],
   ['tractor', .14, -.4, false], ['pickup', .14, .4, false],
 ] as const) {

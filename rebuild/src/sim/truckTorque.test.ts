@@ -51,8 +51,8 @@ const W = { throttle: 1, steer: 0, brake: false, handbrake: false };
     t40 >= 5.0 && t40 <= 6.8, t40.toFixed(2) + 's');
   chk('truck 0-60 9.0-12.5s (was 21.10, pickup 7.25; Drive68 9.60)',
     t60 >= 9.0 && t60 <= 12.5, t60.toFixed(2) + 's');
-  chk('truck peak launch accel 2.45-3.0 m/s2 (was 1.63)',
-    peak >= 2.45 && peak <= 3.0, peak.toFixed(2));
+  chk('truck peak launch accel 2.45-3.2 m/s2 (was 1.63; Drive79 laneM bite, Ratin torque missing, still < sedan/pickup)',
+    peak >= 2.45 && peak <= 3.2, peak.toFixed(2));
   chk('truck 4 manual shifts before 60, spaced as gears',
     shiftAt.length === 4 && shiftAt[1] - shiftAt[0] > 1
       && shiftAt[2] - shiftAt[1] > 1.5 && shiftAt[3] - shiftAt[2] > 2,
@@ -222,8 +222,8 @@ const W = { throttle: 1, steer: 0, brake: false, handbrake: false };
       if (!r.shifting && v.rpm > cur.min + 60) {
         minDrop = Math.min(minDrop, cur.at - cur.min); cur = null; } }
   }
-  chk('Drive66 truck 0-20 <=2.6s, 0-60 <=10.1s, peak >=2.72',
-    t20 > 0 && t20 <= 2.6 && t60 > 0 && t60 <= 10.1 && peak >= 2.72,
+  chk('Drive66/79/126 truck 0-20 <=2.6s, 0-60 <=10.1s, peak 2.55..2.85 (126 laden peak identity, pace kept)',
+    t20 > 0 && t20 <= 2.6 && t60 > 0 && t60 <= 10.1 && peak >= 2.55 && peak <= 2.85,
     `0-20=${t20.toFixed(2)}s 0-60=${t60.toFixed(2)}s peak=${peak.toFixed(2)}`);
   chk('Drive66 truck every upshift rpm drop >=450 (gear step audible)',
     minDrop >= 450, `minDrop=${Math.round(minDrop)}rpm`);

@@ -97,6 +97,12 @@ export const WADE: Record<VehicleId, { clearance: number; intake: number;
   sedan:   { clearance: .16, intake: .55, width: 1.85, tyreW: .20, fill: .45, diffLock: .10 }, // FWD open diff, low intake
   lorry:   { clearance: .22, intake: .70, width: 1.70, tyreW: .22, fill: .34, diffLock: .55 }, // Drive69 lane04: mini-truck LSD — open-diff .30 could not reverse out of canal centre at full S (fwd escaped 9.5s, rev stuck); truck .55/tractor .80 precedent, johad clay still bogs
   bike:    { clearance: .18, intake: .45, width: .45, tyreW: .11, fill: .08, diffLock: 1 },
+  bus:     { clearance: .30, intake: .85, width: 2.50, tyreW: .25, fill: .28, diffLock: .45, suckK: 2.8 }, // Drive91 integrator: suckK 2.4->2.8, gear1 bus torque (1.62->1.68) walked it out of johad clay moving (s12 escaped vs EXPECT stuck, truck suckK precedent); ford/bank unchanged
+  ptruck:  { clearance: .34, intake: .90, width: 2.44, tyreW: .47, fill: .26, diffLock: .55, suckK: 2.2 },
+  thar:    { clearance: .33, intake: .75, width: 1.91, tyreW: .34, fill: .20, diffLock: .75 },
+  rpickup: { clearance: .28, intake: .68, width: 2.04, tyreW: .28, fill: .30, diffLock: .40 },
+  willys:  { clearance: .32, intake: .72, width: 1.78, tyreW: .24, fill: .18, diffLock: .70 },
+  ttruck:  { clearance: .34, intake: .90, width: 2.53, tyreW: .40, fill: .26, diffLock: .55, suckK: 2.4 }, // Drive96 rear duals GLB w .533/front .297; .30 + true r .468 sank it in johad-moving
 };
 const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(b, isFinite(v) ? v : 0));

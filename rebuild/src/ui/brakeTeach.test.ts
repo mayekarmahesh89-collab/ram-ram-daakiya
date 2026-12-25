@@ -201,7 +201,7 @@ for (const kmh of [80, 90, 100, 120]) {
   console.log('entry sign:', sign);
   assert.match(sign, /mod 66 km\/h tak/);
   assert.match(sign, /S brake, Shift zor \(emergency\) brake/);
-  assert.match(sign, /160 seedhi sadak ke liye hai, mod ke liye nahi/);
+  assert.match(sign, /168 seedhi sadak ke liye hai, mod ke liye nahi/);
   for (let i = 0; i < 60 * 8; i++) b.update(1 / 60, join);
   assert.equal(b.line(join), null); // sign expired, not re-shown
   b.update(1 / 60, { ...join, speedKmh: 30 }); // slow: re-arm

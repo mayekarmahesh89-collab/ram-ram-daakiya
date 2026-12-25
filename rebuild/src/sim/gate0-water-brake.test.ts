@@ -305,7 +305,7 @@ function stallDepth(id: VehicleId, mud: number) {
 // ---------------------------------------------------------------- braking
 const LOAD_KG: Record<VehicleId, number> = { cycle: 45, scooter: 45,
   auto: 150, pickup: 400, tractor: 400, truck: 800,
-  sedan: 200, lorry: 500, bike: 45 };
+  sedan: 200, lorry: 500, bike: 45, bus: 1500, ptruck: 1200, thar: 300, rpickup: 350, willys: 300, ttruck: 1500 }; // Drive95
 function brakeRun(id: VehicleId, fromKmh: number, loadKg: number,
     mode: 'S' | 'Shift', keep?: Vehicle) {
   const v = keep ?? new Vehicle(id);
@@ -434,7 +434,7 @@ console.log('=== BRAKING: empty vs loaded, tarmac, cold ===');
 const brakeRows: any[] = [];
 const PRIMARY_KMH: Record<VehicleId, number> = { cycle: 30, scooter: 60,
   auto: 50, pickup: 60, tractor: 34, truck: 60,
-  sedan: 60, lorry: 50, bike: 60 };
+  sedan: 60, lorry: 50, bike: 60, bus: 50, ptruck: 50, thar: 60, rpickup: 60, willys: 60, ttruck: 50 }; // Drive95
 for (const id of IDS) {
   const speeds = id === 'pickup' ? [60, 100] : [PRIMARY_KMH[id]];
   for (const kmh of speeds) for (const mode of ['S', 'Shift'] as const) {

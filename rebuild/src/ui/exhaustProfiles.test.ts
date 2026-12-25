@@ -67,10 +67,14 @@ for (const [name, input] of Object.entries(regimes)) {
     && ov('cycle').popRate === 0
     && ov('scooter').popGain > ov('pickup').popGain);
   const full = (k: ExhaustKind) => plan(k, { rpmFrac: 0.8, load: 1 });
-  ok('signature: turbo truck > tractor > all others zero',
-    full('truck').turboGain > full('tractor').turboGain
+  ok('signature: turbo truck > ptruck > bus > thar > tractor > others zero (Drive79)',
+    full('truck').turboGain > full('ptruck').turboGain
+    && full('ptruck').turboGain > full('bus').turboGain
+    && full('bus').turboGain > full('thar').turboGain
+    && full('thar').turboGain > full('tractor').turboGain
     && full('tractor').turboGain > 0
-    && EXHAUST_KINDS.filter(k => k !== 'truck' && k !== 'tractor')
+    && full('ptruck').turboGain > full('ttruck').turboGain && full('ttruck').turboGain > full('bus').turboGain /* Drive95 */
+    && EXHAUST_KINDS.filter(k => !['truck', 'ptruck', 'bus', 'thar', 'tractor', 'ttruck'].includes(k))
       .every(k => full(k).turboGain === 0),
     `truck ${full('truck').turboGain.toFixed(3)} tractor ${full('tractor').turboGain.toFixed(3)}`);
   ok('signature: intake bark pickup strongest share, diesels minimal',
@@ -108,7 +112,7 @@ for (const [name, input] of Object.entries(regimes)) {
 for (const k of EXHAUST_KINDS.filter(x => x !== 'cycle')) {
   const i = plan(k), a = plan(k, { rpmFrac: 0.6, load: 1 }),
     o = plan(k, regimes.overrun);
-  const diesel = k === 'tractor' || k === 'truck' || k === 'lorry';
+  const diesel = ['tractor', 'truck', 'lorry', 'bus', 'ptruck', 'ttruck'].includes(k); // Drive95 ttruck diesel
   ok(`regime ${k}: load opens filter + exhaust vs idle`,
     a.filterHz > i.filterHz && a.exhaustGain > i.exhaustGain * 2
     && a.engineLevel > i.engineLevel);
@@ -244,5 +248,20 @@ for (const k of EXHAUST_KINDS) {
       neutral.engineLevel));
 }
 
+{ // Drive183 formants: distinct, f2>f1>0 except cycle; carve=.55
+  const seen = new Set<string>(); let distinct = true;
+  for (const k of EXHAUST_KINDS) { const f = EXHAUST_PROFILES[k].formant;
+    if (k === 'cycle') { if (f[0] !== 0 || f[1] !== 0) distinct = false; }
+    else if (!(f[1] > f[0] && f[0] > 0)) distinct = false;
+    const key = f.join(','); if (k !== 'cycle' && seen.has(key)) distinct = false;
+    seen.add(key); }
+  ok('Drive183 formant pairs distinct f2>f1>0 (cycle none)', distinct);
+  ok('Drive183 formant carve sums .55 exhaustGain, idle floor',
+    EXHAUST_KINDS.every(k => { const pl = plan(k, { rpmFrac: 0, load: 0 });
+      const sum = pl.formantGain[0] + pl.formantGain[1];
+      return k === 'cycle' ? sum === 0
+        : Math.abs(sum - .55 * pl.exhaustGain) < 1e-9
+          && pl.exhaustGain >= .2 * EXHAUST_PROFILES[k].noiseGain; }));
+}
 console.log(fails ? `\n${fails} FAIL` : '\nALL PASS');
 if (fails) process.exit(1);

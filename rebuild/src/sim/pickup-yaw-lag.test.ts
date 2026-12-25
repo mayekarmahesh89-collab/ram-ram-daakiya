@@ -40,7 +40,7 @@ function turnIn(kmh: number, steer: number) {
     over: (Math.max(...rows.map(r => r.yaw)) / steady - 1) * 100 };
 }
 
-chk('Drive35 pickup top speed kept at 160', SPECS.pickup.maxKmh === 160,
+chk('Drive35 pickup top speed kept at 168 (Drive79 laneI cap 160->168)', SPECS.pickup.maxKmh === 168,
   `maxKmh=${SPECS.pickup.maxKmh}`);
 
 // Full lock (binary keyboard hold): t90 ceiling per speed, heading

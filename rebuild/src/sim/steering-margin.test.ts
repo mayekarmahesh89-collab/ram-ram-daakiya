@@ -28,7 +28,9 @@ const IN = (o: any = {}) =>
 const R_MIN = 65 * 65 / 95; // 44.47m
 // Named village curve limits (trace.test.ts CURVE_TOP).
 const CURVE_TOP: Partial<Record<VehicleId, number>> = {
-  pickup: 66, sedan: 66, bike: 64, lorry: 60, scooter: 58 };
+  pickup: 66, sedan: 66, bike: 64, lorry: 60, scooter: 58,
+  bus: 44, ptruck: 48, thar: 60, rpickup: 66,
+  willys: 64, ttruck: 55 }; // Drive79/95 kept-assets (trace CURVE_TOP)
 
 function steady(id: VehicleId, kmh: number, steer: number,
     thr = 1, load = 0) {
@@ -73,9 +75,9 @@ function kbNeed(id: VehicleId, kmh: number) {
 }
 
 for (const id of Object.keys(SPECS) as VehicleId[]) {
-  const cruise = Math.min(50, SPECS[id].maxKmh);
   const top = Math.min(CURVE_TOP[id] ?? SPECS[id].maxKmh,
     SPECS[id].maxKmh);
+  const cruise = Math.min(50, top); // Drive79: bus/ptruck cruise at curve-top, not 50
   const nc = needLock(id, cruise), nt = needLock(id, top);
   const ft = steady(id, top, 1);
   chk(`${id} cruise${cruise} W holds R44.5 at <=65% lock`,

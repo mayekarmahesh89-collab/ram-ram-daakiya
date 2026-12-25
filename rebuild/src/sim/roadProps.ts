@@ -107,11 +107,12 @@ export function knockProp(c: PropState, avx: number, avz: number,
   const spd = Math.hypot(avx, avz);
   if (spd < .2) return;
   const p = PROFILES[c.kind];
-  let dx = avx / spd, dz = avz / spd, cross = 0;
+  let dx = avx / spd, dz = avz / spd, cross = 0, crossKnown = false;
   if (o.ax !== undefined && o.az !== undefined) {
     const nx = c.x - o.ax, nz = c.z - o.az, nd = Math.hypot(nx, nz);
     if (nd > .01) {
       cross = (nx / nd) * dz - (nz / nd) * dx;
+      crossKnown = true;
       dx = dx * .35 + nx / nd * .65; dz = dz * .35 + nz / nd * .65;
       const bd = Math.hypot(dx, dz) || 1; dx /= bd; dz /= bd;
     }
@@ -146,7 +147,14 @@ export function knockProp(c: PropState, avx: number, avz: number,
     if (tot > capTot) { c.vx *= capTot / tot; c.vz *= capTot / tot; }
   }
   if (spd >= p.tipMinSpd) { c.tipDirX = dx; c.tipDirZ = dz; }
+  // Drive80 laneG: spin magnitude follows hit offset. A dead-centre
+  // hit spun a cone/crate exactly as hard as a bumper clip (cross
+  // only chose the sign) — the prop pirouetted while surfing the
+  // bumper. Centre hit now keeps a .15 wobble, full clip (|cross|
+  // ~1) keeps the profile spin. Legacy callers with no actor
+  // centre keep the exact old numbers.
   c.spin = p.spin * (spd > 3 ? 1 : .32)
+    * (crossKnown ? .15 + .85 * Math.min(1, Math.abs(cross)) : 1)
     * (cross !== 0 ? Math.sign(cross)
       : (c.id.charCodeAt(c.id.length - 1) % 2 ? 1 : -1));
   c.restT = 0;
@@ -204,7 +212,17 @@ export function stepProp(c: PropState, dt: number,
     // when no wall was touched: cur === spd).
     const cur = Math.hypot(c.vx, c.vz);
     if (cur > 0) {
-      const k = Math.max(0, cur - p.friction * dt) / cur;
+      // Drive80 laneG tumble dissipation: friction ignored tip, so
+      // a cone on its side slid 20.7m from cap like a puck and a
+      // tumbling crate 5.7m. A tipped body digs in: friction
+      // scales x(1+.6*tip) at speed — cone ~14m, crate ~4.3m,
+      // parcels ~1.7m (inside the roadProps.test travel pins;
+      // upright bulldoze/shove at tip 0 is bit-identical). The
+      // boost fades under ~5m/s: a 1m/s nudge must still topple
+      // and shift the cone (props67 pin moved>.15m; ungated
+      // tumble friction froze it at .1m).
+      const dig = .6 * c.tip * Math.min(1, Math.max(0, (cur - 1) / 4));
+      const k = Math.max(0, cur - p.friction * (1 + dig) * dt) / cur;
       c.vx *= k; c.vz *= k;
     }
     c.yaw += c.spin * dt * Math.min(1, spd / 3);
@@ -214,6 +232,15 @@ export function stepProp(c: PropState, dt: number,
   // finishes the flip even as the slide dies.
   if (((spd >= p.tipMinSpd && spd > 0) || c.tip > .25) && c.tip < p.maxTip) {
     c.tip = Math.min(p.maxTip, c.tip + dt * p.tipRate);
+    dirty = true;
+  } else if (p.maxTip >= 1 && c.tip > 0 && c.tip <= .25) {
+    // Drive80 laneG: below the balance point gravity rights the
+    // prop. Was: a crate clipped at 2.3m/s (tip .087) or charpai
+    // at 2.0 (tip .147) froze leaning 7-12deg in mid-air until
+    // the 25s reset, collider top shrunk the whole time. Rock
+    // back at 1.2/s. Slump kinds (sacks/mailbags, maxTip<1) keep
+    // their settled slump — bags do not spring upright.
+    c.tip = Math.max(0, c.tip - dt * 1.2);
     dirty = true;
   }
   // Vertical: knocked off a stack/chabutra edge = fall; sliding onto

@@ -44,7 +44,7 @@ for (const [duty, maxShifts, maxT40] of
     if (!t60 && v.speed * 3.6 >= 60) t60 = (i + 1) * dt;
   }
   chk('truck full-throttle 0-60/shifts unchanged',
-    t60 > 9.4 && t60 < 10.8 && v.shifts === 4, // 10.47 @9fabe9f, 9.93 Drive66, 9.62 Drive68 thrill (integrator pin widened Drive69, pre-existing FAIL at efeb533)
+    t60 > 9.16 && t60 < 10.56 && v.shifts === 4, // Drive93 integrator NAMED REBASE band shifted -0.12 (width 1.40 unchanged, Drive91 precedent): flatten2 launch .965->.98, truck 0-60 9.33->9.27 (faster, Ratin torque direction); shifts gate unchanged. Was Drive91: 9.42->9.33
     `0-60=${t60.toFixed(2)}s shifts=${v.shifts}`);
 }
 // Cruise feather untouched: walks up to cruise gear, zero

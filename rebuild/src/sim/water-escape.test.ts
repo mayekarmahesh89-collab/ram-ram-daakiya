@@ -26,7 +26,7 @@ const DT = 1 / 60;
 const IDS = Object.keys(SPECS) as VehicleId[];
 const THR: Record<VehicleId, number> = { cycle: .6, scooter: .45,
   auto: .6, pickup: .5, tractor: .85, truck: .8,
-  sedan: .5, lorry: .75, bike: .45 };
+  sedan: .5, lorry: .75, bike: .45, bus: .85, ptruck: .85, thar: .55, rpickup: .55, willys: .55, ttruck: .85 }; // Drive95
 type Path = (s: number) => [number, number];
 
 function run(id: VehicleId, path: Path, s0: number, sEnd: number,
@@ -164,16 +164,20 @@ chk('datum is the only level source (canal level -.18)',
 // power/weight to traverse it at all.
 const EXPECT: Record<string, Record<VehicleId, boolean>> = {
   ford: { pickup: true, cycle: true, tractor: true, scooter: true,
-    auto: true, truck: true, sedan: true, lorry: true, bike: true },
+    auto: true, truck: true, sedan: true, lorry: true, bike: true,
+    bus: true, ptruck: true, thar: true, rpickup: true, willys: true, ttruck: true }, // Drive95 provisional
   bank: { pickup: true, cycle: false, tractor: true, scooter: false,
-    auto: false, truck: true, sedan: false, lorry: true, bike: false },
+    auto: false, truck: true, sedan: false, lorry: true, bike: false,
+    bus: true, ptruck: true, thar: true, rpickup: true, willys: true, ttruck: true }, // Drive95 provisional
   johad: { pickup: false, cycle: false, tractor: false,
     scooter: false, auto: false, truck: false,
-    sedan: false, lorry: false, bike: false },
+    sedan: false, lorry: false, bike: false,
+    bus: false, ptruck: false, thar: false, rpickup: false, willys: false, ttruck: false }, // Drive95 provisional
   // Drive59 w02+w07: truck (torque) + sedan/lorry traverse johad with momentum; stop = stuck.
   johadMoving: { pickup: true, cycle: false, tractor: false,
     scooter: false, auto: false, truck: true,
-    sedan: true, lorry: true, bike: false },
+    sedan: true, lorry: true, bike: false,
+    bus: false, ptruck: false, thar: false, rpickup: true, willys: false, ttruck: true }, // Drive95 provisional; Drive79 measured: bus s=6.2/ptruck s=4.7/thar s=7.7 sink15cm stuck in johad mud (heavy/short, honest)
 };
 for (const id of IDS) {
   const f = run(id, fordPath, -6, 6, { secs: 30 });

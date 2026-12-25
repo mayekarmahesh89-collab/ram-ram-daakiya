@@ -31,7 +31,8 @@
 
 export type StallVehicleId =
   'pickup' | 'cycle' | 'tractor' | 'scooter' | 'auto' | 'truck'
-  | 'sedan' | 'lorry' | 'bike';
+  | 'sedan' | 'lorry' | 'bike' | 'bus' | 'thar' | 'ptruck' | 'rpickup'
+  | 'willys' | 'ttruck';
 
 // L4 §2 wading spec. W4.2 adds these to SPECS in vehicles.ts;
 // duplicated here so B25 is testable before W4.2 lands — the
@@ -49,6 +50,12 @@ export const WADING: Record<StallVehicleId,
   sedan:   { clearance: .16, intake: .55 },
   lorry:   { clearance: .22, intake: .70 },
   bike:    { clearance: .18, intake: .45 },
+  bus:     { clearance: .30, intake: .85 },
+  ptruck:  { clearance: .34, intake: .90 },
+  thar:    { clearance: .33, intake: .75 },
+  rpickup: { clearance: .28, intake: .68 },
+  willys:  { clearance: .32, intake: .72 },
+  ttruck:  { clearance: .34, intake: .90 },
 };
 
 export type StallState =

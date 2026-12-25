@@ -54,8 +54,8 @@ function recover(kmh: number, settleSteer: number, input: any,
     endKmh: v.speed * 3.6 };
 }
 
-chk('Drive36 pickup top speed kept at 160',
-  SPECS.pickup.maxKmh === 160, `maxKmh=${SPECS.pickup.maxKmh}`);
+chk('Drive36/79 pickup top speed kept at 168 (laneI deliberate cap)',
+  SPECS.pickup.maxKmh === 168, `maxKmh=${SPECS.pickup.maxKmh}`);
 for (const [kmh, lo, hi] of [[90, 66, 78], [110, 100, 116],
     [120, 118, 138]] as const) {
   const r = pinnedR(kmh);

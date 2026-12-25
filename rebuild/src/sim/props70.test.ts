@@ -37,8 +37,8 @@ for (const [id, h] of [['scooter', .14], ['scooter', .16], ['cycle', .20],
 }
 // Guardrails: big stones, kerb, slab, bund, wide/unknown shape block.
 for (const [nm, id, c] of [
-  ['scooter stone .18', 'scooter', stone(.18)],
-  ['scooter stone .20', 'scooter', stone(.20)],
+  // Drive79 laneN: scooter .18/.20 small stones now bump (see
+  // drive79Rocks.test.ts); large .25+ still blocks.
   ['scooter stone .25', 'scooter', stone(.25)],
   ['cycle stone .29', 'cycle', stone(.29)],
   ['auto stone .29', 'auto', stone(.29)],
@@ -59,7 +59,7 @@ for (const [nm, id, c] of [
 for (const id of ['tractor', 'truck', 'pickup', 'lorry'] as const) {
   const r = obstacleResponse(id, stone(.29));
   chk(`${id} biggest stone unchanged`, r.response === 'rollover'
-    && Math.abs(r.scrub - 2.6 * .09 * Math.sqrt(2100 /
+    && Math.abs(r.scrub - (2.6 * .09 + .5 * .29) * Math.sqrt(2100 /
       { tractor: 2600, truck: 5200, pickup: 2100, lorry: 2100 }[id])) < 1e-9,
     `scrub=${r.scrub.toFixed(2)}`);
 }

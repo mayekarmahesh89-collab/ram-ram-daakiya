@@ -16,7 +16,7 @@ const chk = (n: string, ok: boolean, d = '') => {
 const DT = 1 / 60;
 const THR: Record<VehicleId, number> = { // driver crawl throttle
   cycle: .5, scooter: .38, auto: .5, pickup: .4, tractor: .7, truck: .65,
-  sedan: .20, lorry: .6, bike: .28 };
+  sedan: .20, lorry: .6, bike: .28, bus: .7, ptruck: .7, thar: .45, rpickup: .45, willys: .45, ttruck: .7 }; // Drive95
 type Zone = { width: number; depth: number; mud: number; ramp: number };
 const FORD: Zone = { width: 7, depth: .22, mud: .03, ramp: 1.5 };
 const CANAL: Zone = { width: 6, depth: .65, mud: .12, ramp: 1.2 };
@@ -109,7 +109,9 @@ for (const id of Object.keys(SPECS) as VehicleId[]) {
   console.log(`  canal crawl ${id}: x=${r.x.toFixed(2)} vx=${r.vx.toFixed(2)} `
     + `sink=${(r.out.sinkage * 100).toFixed(0)}cm belly=${r.out.bellyK.toFixed(2)} `
     + `buoy=${r.out.buoyFrac.toFixed(2)} bogged=${r.out.bogged}`);
-  const shouldCross = id === 'pickup' || id === 'tractor' || id === 'truck' || id === 'lorry' || id === 'sedan'; // lorry intake .70 > canal .65; sedan crosses water-model only — stall.ts intake .55 drowns it in game
+  const shouldCross = id === 'pickup' || id === 'tractor' || id === 'truck' || id === 'lorry' || id === 'sedan'
+    || id === 'bus' || id === 'ptruck' || id === 'thar' || id === 'rpickup'
+    || id === 'willys' || id === 'ttruck'; // Drive95 measured willys vx2.30 / ttruck vx3.88 cross, sink0 // lorry intake .70 > canal .65; sedan crosses water-model only — stall.ts intake .55 drowns it in game; Drive79 heavy/high-intake class crosses like truck (measured vx 2.7-3.5)
   chk(`canal crawl ${id} ${shouldCross ? 'crosses' : 'bogs'}`,
     shouldCross ? r.crossed : !r.crossed && r.out.bogged);
 }

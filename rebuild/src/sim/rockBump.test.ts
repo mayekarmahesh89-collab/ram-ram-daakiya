@@ -81,10 +81,16 @@ for (const h of [.14, .18, .29])
       Math.max(...lifts) - Math.min(...lifts) < 1e-9,
       `lifts=[${lifts.map(v => (v * 1000).toFixed(0)).join(',')}]mm`);
   }
-chk('scooter 18cm rock: no launch at any datum',
+// Drive79 laneN: 18cm is a SMALL rock — scooter bumps it with
+// per-tyre lift at any datum (was wall+0); 29cm boulder still
+// blocks with zero levitation.
+chk('scooter 18cm small rock: lift at any datum, 29cm none',
   [-.4, 0, .4].every(y0 => rockLiftAt('scooter',
-    [{ x: 0, z: 0, r: .25, y0, y1: y0 + .18, material: 'stone', cls: 'steppable' }],
-    0, 0, SPECS.scooter.wheelR) === 0));
+    [{ x: 0, z: 0, r: .21, y0, y1: y0 + .18, material: 'stone', cls: 'steppable' }],
+    0, 0, SPECS.scooter.wheelR) > .03)
+  && rockLiftAt('scooter',
+    [{ x: 0, z: 0, r: .33, y0: 0, y1: .29, material: 'stone', cls: 'steppable' }],
+    0, 0, SPECS.scooter.wheelR) === 0);
 chk('tractor 14cm rock: per-tyre lift, not a stop',
   rockLiftAt('tractor',
     [{ x: 0, z: 0, r: .16, y0: -.4, y1: -.26, material: 'stone', cls: 'steppable' }],

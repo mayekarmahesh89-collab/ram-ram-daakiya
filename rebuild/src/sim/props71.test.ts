@@ -6,7 +6,7 @@
 declare const process: any;
 import { obstacleResponse, knockScrub } from './obstacle.ts';
 import { wheelRockBumps } from './rockBump.ts';
-import { Suspension } from './suspension.ts';
+import { Suspension, SUSP_PROFILES } from './suspension.ts';
 import { SPECS, type VehicleId } from './vehicles.ts';
 let fails = 0;
 const chk = (n: string, ok: boolean, e = '') => {
@@ -92,7 +92,9 @@ for (const [id, h] of [['cycle', .20], ['lorry', .29], ['sedan', .20]] as const)
     }
   }
   console.log(`  susp ${id} rock h${h} @5 travel=${(maxTr*1000).toFixed(0)}mm loss=${loss}`);
-  chk(`${id} rock h${h} travel within spec`, maxTr <= sp.suspTravel + 1e-9);
+  // Drive79 laneR: travel spec is per-axle (travF/travR split).
+  chk(`${id} rock h${h} travel within spec`,
+    maxTr <= sp.suspTravel * Math.max(SUSP_PROFILES[id].travF, SUSP_PROFILES[id].travR) + 1e-9);
 }
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

@@ -94,7 +94,7 @@ for (const steer of [1, -1]) {
         pending = null; } }
     preRpm = r.rpm; }
   chk('truck 0-60 + 4 upshifts each with >=15% rpm drop',
-    t60 > 9.0 && t60 < 10.0 // Drive68 lane05: 9.93->9.50 && drops.length === 4
+    t60 > 9.0 && t60 < 9.7 // Drive79 laneI: 9.62->9.37 (4th/5th pull, cap kept) && drops.length === 4
       && drops.every(d => d >= .15),
     `0-60=${t60.toFixed(2)}s drops=${drops.map(d => (d * 100).toFixed(0) + '%').join('/')}`);
   const b = new Vehicle('truck'); b.speed = 60 / 3.6; let peak = 0;

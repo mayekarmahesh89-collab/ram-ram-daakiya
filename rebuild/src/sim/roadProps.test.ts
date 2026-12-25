@@ -1,5 +1,5 @@
 import { makeCone, knockCone, stepCone, makeProp, knockProp, stepProp } from './roadProps.ts';
-let fail = 0; const chk = (n: string, ok: boolean) => { console.log(ok ? 'ok' : 'FAIL', n); if (!ok) fail++; };
+let fail = 0; const chk = (n: string, ok: boolean, d = '') => { console.log(ok ? 'ok' : 'FAIL', n, d); if (!ok) fail++; };
 // truck at 15 m/s: cone flies, tips, slides to rest metres away
 const c = makeCone('cone-0:cone', 0, 0); knockCone(c, 0, 15);
 chk('cone takes velocity capped', Math.hypot(c.vx, c.vz) <= 12.01 && c.vz > 10);
@@ -78,4 +78,38 @@ chk('mailbags slump-roll <1.5m', mb.tip <= .35 && mb.x > .4 && mb.x < 1.5);
 const mbShove = makeProp('mailbags', 'dakghar-forecourt:mail-bags', 0, 0);
 for (let i = 0; i < 120; i++) { knockProp(mbShove, 1.4, 0, { shove: true }); stepProp(mbShove, 1 / 60, 0); }
 chk('hero shove carries mailbags', mbShove.x > 2.2 && mbShove.x < 3.2);
+// Drive80 laneG: partial tip rights itself (was frozen lean till
+// reset), centre hit barely spins vs bumper clip, tipped cone
+// digs in instead of puck-sliding 20m. Slump kinds keep slump.
+{
+  const lean = makeProp('crate', 'crate@9,0:crate', 0, 0);
+  knockProp(lean, 2.3, 0);
+  for (let i = 0; i < 300; i++) stepProp(lean, 1 / 60, 0);
+  chk('laneG clipped crate rights itself, no frozen lean',
+    lean.tip === 0 && lean.x > .3 && lean.x < 1,
+    `tip=${lean.tip} x=${lean.x.toFixed(2)}`);
+  const leanCh = makeProp('charpai', 'charpai@9,0:bed', 0, 0);
+  knockProp(leanCh, 2.0, 0);
+  for (let i = 0; i < 300; i++) stepProp(leanCh, 1 / 60, 0);
+  chk('laneG clipped charpai rights itself', leanCh.tip === 0,
+    `tip=${leanCh.tip}`);
+  const centre = makeProp('crate', 'crate@8,0:crate', 0, 0);
+  knockProp(centre, 10, 0, { ax: -2, az: 0 });
+  const clip = makeProp('crate', 'crate@7,0:crate', 0, 0);
+  knockProp(clip, 10, 0, { ax: -2, az: .8 });
+  chk('laneG centre hit spins << bumper clip',
+    Math.abs(centre.spin) < Math.abs(clip.spin) * .4
+    && Math.abs(clip.spin) > .6,
+    `centre=${centre.spin.toFixed(3)} clip=${clip.spin.toFixed(3)}`);
+  const puck = makeCone('cone-9:cone', 0, 0); knockCone(puck, 0, 15);
+  for (let i = 0; i < 600; i++) stepCone(puck, 1 / 60);
+  chk('laneG tipped cone digs in (8m pin kept, <16m)',
+    puck.z > 8 && puck.z < 16 && puck.tip === 1,
+    `z=${puck.z.toFixed(2)} tip=${puck.tip}`);
+  const slump = makeProp('sacks', 'sacks@9,0:sacks', 0, 0);
+  knockProp(slump, 0, 15);
+  for (let i = 0; i < 300; i++) stepProp(slump, 1 / 60, 0);
+  chk('laneG sacks keep settled slump', slump.tip > .02 && slump.tip <= .12,
+    `tip=${slump.tip.toFixed(3)}`);
+}
 if (fail) throw new Error('roadProps FAIL'); console.log('roadProps ALL PASS');

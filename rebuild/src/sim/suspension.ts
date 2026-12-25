@@ -54,6 +54,8 @@ export const STATIC_SQUASH: Record<string, [number, number]> = {
   pickup: [.012, .012], truck: [.013, .013], tractor: [.009, .016],
   auto: [.008, .008], scooter: [.006, .006], cycle: [.004, .004],
   sedan: [.011, .010], lorry: [.012, .013], bike: [.006, .007],
+  bus: [.016, .018], ptruck: [.015, .017], thar: [.013, .013], rpickup: [.012, .012],
+  willys: [.013, .013], ttruck: [.016, .018],
 };
 export const squashDelta = (load: number, id = 'pickup', corner = 0) =>
   (STATIC_SQUASH[id] ?? STATIC_SQUASH.pickup)[corner < 2 ? 0 : 1]
@@ -72,7 +74,7 @@ export const squashDelta = (load: number, id = 'pickup', corner = 0) =>
 // (patch-centre height moves r(1-cos) < 0.5mm, inside squash noise).
 export const CAMBER_K: Record<string, number> = {
   pickup: 1, truck: .25, tractor: .15, auto: .6, scooter: 0, cycle: 0,
-  sedan: 1, lorry: .4, bike: 0,
+  sedan: 1, lorry: .4, bike: 0, bus: .2, ptruck: .25, thar: .8, rpickup: .9, willys: .35, ttruck: .25,
 };
 export const camberDelta = (travel: number, id = 'pickup', corner = 0,
   centre = false) => centre ? 0
@@ -104,6 +106,162 @@ export const cornerTravelLoad = (travel: number[], loads: number[],
 export const cornerSpeed = (fwd: number, yawRate: number, track: number,
   corner: number, centre: boolean) =>
   fwd - (centre ? 0 : yawRate * (corner % 2 === 0 ? track / 2 : -track / 2));
+// Drive96: rendered wheel-node Y. basePosY is in model-local
+// units; travel/dq are world metres. A visually scaled model
+// (Tacoma x1.09) must divide travel/dq by the scale (yScale =
+// 1/scale, stamped on wheelInfo by assets.ts) or the patch
+// over-travels by the scale factor against the body heave.
+export const wheelNodeY = (basePosY: number, travel: number,
+  dq: number, yScale = 1) => basePosY + (travel - dq) * yScale;
+// Drive96: traffic/parked front-wheel steer visual. poseWheels
+// spun traffic tyres but never steered them (straight wheels
+// through every loop turn). Bicycle delta from yaw rate / speed,
+// + = left (same convention as readout.wheelDeg), gated off at
+// parking creep and clamped to the vehicle's rack.
+export const trafficSteerRad = (wheelbase: number, steerDeg: number,
+  fwd: number, yawRate: number) => {
+  if (!isFinite(fwd) || !isFinite(yawRate) || Math.abs(fwd) < .5) return 0;
+  const cap = steerDeg * Math.PI / 180;
+  return Math.max(-cap, Math.min(cap,
+    Math.atan(wheelbase * yawRate / fwd)));
+};
+
+// Drive79 laneR: per-vehicle suspension character. Until now only
+// hz/travel/wheelHz differed — damper zeta, dive/roll gains, slope
+// compliance, bump-stop onset, ground-velocity shove and load-
+// transfer trim were one-size formulas, so scooter and bike dived
+// identically (2.36deg @-6), sedan matched pickup, lorry rolled
+// 7.8deg/g and every vehicle settled on a porch at heave 143mm.
+// Each profile is the vehicle's spring/damper/attitude identity:
+// zetaC/R/F = wheel damper compression/rebound/falling-edge,
+// bodyZ/attZ = heave and pitch/roll damping, pitchK/rollK = rad
+// per m/s2 / per g of load transfer (caps alongside), comp =
+// fraction of ground slope the body takes, bumpOn = bump-stop
+// onset as a fraction of travel, gvK = ground-velocity shove
+// scale (mass), loadLong/loadLat = per-wheel load trim gains
+// (~cgH/wheelbase, cgH/track), bodyHzK = body rate vs spec hz,
+// travF/travR = front/rear travel split vs spec suspTravel.
+// Pickup values reproduce the Drive75 baseline exactly.
+export interface SuspProfile {
+  zetaC: number; zetaR: number; zetaF: number;
+  bodyZ: number; attZ: number;
+  pitchK: number; pitchCap: number; rollK: number; rollCap: number;
+  comp: number; bumpOn: number; gvK: number;
+  loadLong: number; loadLat: number; bodyHzK: number;
+  travF: number; travR: number;
+}
+export const SUSP_PROFILES: Record<string, SuspProfile> = {
+  // Tacoma: baseline, soft long-travel, rolls ~5.9deg/g.
+  pickup: { zetaC: .55, zetaR: .65, zetaF: .45, bodyZ: .50, attZ: .65,
+    pitchK: .0084, pitchCap: .068, rollK: .098, rollCap: .140, // Drive90: Drive87 /1.09 cut dive 2.89->2.65 + roll 2.95->2.71 (=thar); pitch restored (angle is felt), roll part-restored: .103 lifts inside-rear (comb load 0.00, trace), .098 keeps 0.40
+    comp: .85, bumpOn: .80, gvK: 1.00, loadLong: .025, loadLat: .120,
+    bodyHzK: .90, travF: 1.00, travR: 1.00 },
+  // Cycle: tyre flex only, underdamped buzz, rider mass high
+  // (big load transfer, little body pitch), short front travel.
+  cycle: { zetaC: .38, zetaR: .48, zetaF: .35, bodyZ: .45, attZ: .55,
+    pitchK: .0050, pitchCap: .045, rollK: 0, rollCap: 0,
+    comp: .85, bumpOn: .75, gvK: .90, loadLong: .040, loadLat: 0,
+    bodyHzK: .95, travF: 1.00, travR: 1.00 },
+  // Tractor: rigid front pivot, rear tyre is the spring — dead
+  // damping, almost no dive/roll, long rear travel, mass shrugs
+  // off ground shove.
+  tractor: { zetaC: .70, zetaR: .80, zetaF: .45, bodyZ: .65, attZ: .80,
+    pitchK: .0036, pitchCap: .035, rollK: .044, rollCap: .070,
+    comp: .97, bumpOn: .90, gvK: .80, loadLong: .034, loadLat: .130,
+    bodyHzK: 1.25, travF: .70, travR: 1.15 },
+  // Scooter: twitchy — short wheelbase fork dive, underdamped
+  // patter, bottoms early, quick body rate.
+  scooter: { zetaC: .42, zetaR: .55, zetaF: .38, bodyZ: .45, attZ: .55,
+    pitchK: .0095, pitchCap: .075, rollK: 0, rollCap: 0,
+    comp: .88, bumpOn: .70, gvK: .95, loadLong: .034, loadLat: 0,
+    bodyHzK: 1.00, travF: .95, travR: 1.10 },
+  // Auto: narrow 3-wheeler, tippy roll, rear pair carries the
+  // load split, soft wallow.
+  auto: { zetaC: .50, zetaR: .60, zetaF: .42, bodyZ: .45, attZ: .58,
+    pitchK: .0085, pitchCap: .070, rollK: .135, rollCap: .170,
+    comp: .86, bumpOn: .75, gvK: .90, loadLong: .030, loadLat: .230, // Drive95/96 tuk track .875 (was 1.15): loadLat up, rear split kept
+    bodyHzK: .92, travF: 1.10, travR: 1.05 }, // Drive95 travF .90->1.10 rock h.20 contact; Drive96 tyre r .234
+  // Truck: laden leaf springs — slow wallow, strong dive under
+  // its own brake, tall-body roll (Drive59 >=3deg @.5g pin),
+  // late bump stop, long rear travel.
+  truck: { zetaC: .50, zetaR: .70, zetaF: .45, bodyZ: .42, attZ: .70,
+    pitchK: .0095, pitchCap: .075, rollK: .105, rollCap: .130,
+    comp: .88, bumpOn: .85, gvK: .70, loadLong: .032, loadLat: .140,
+    bodyHzK: .85, travF: .95, travR: 1.10 },
+  // Sedan: firmest car — least dive/roll, best damped, settles
+  // in one bounce, early progressive bump stop.
+  sedan: { zetaC: .60, zetaR: .75, zetaF: .50, bodyZ: .62, attZ: .75,
+    pitchK: .0068, pitchCap: .055, rollK: .072, rollCap: .100,
+    comp: .82, bumpOn: .70, gvK: .85, loadLong: .020, loadLat: .095,
+    bodyHzK: .95, travF: 1.05, travR: .95 },
+  // Lorry: mini-truck, tall and narrow — rolls more than the
+  // truck, strong load transfer, soft leaf settle.
+  lorry: { zetaC: .48, zetaR: .68, zetaF: .42, bodyZ: .45, attZ: .62,
+    pitchK: .0090, pitchCap: .072, rollK: .110, rollCap: .145,
+    comp: .87, bumpOn: .82, gvK: .80, loadLong: .036, loadLat: .160,
+    bodyHzK: .87, travF: .95, travR: 1.08 },
+  // Bike: longer travel and real damping vs the scooter at the
+  // same hz — controlled dive, settles, front travel longest.
+  bike: { zetaC: .55, zetaR: .70, zetaF: .48, bodyZ: .55, attZ: .65,
+    pitchK: .0080, pitchCap: .065, rollK: 0, rollCap: 0,
+    comp: .86, bumpOn: .75, gvK: 1.05, loadLong: .030, loadLat: 0,
+    bodyHzK: .95, travF: 1.10, travR: 1.00 },
+  // Drive79 kept-assets: bus/ptruck leaf-spring heavy, thar soft 4x4.
+  bus: { zetaC: .46, zetaR: .66, zetaF: .40, bodyZ: .40, attZ: .68,
+    pitchK: .010, pitchCap: .070, rollK: .115, rollCap: .135,
+    comp: .90, bumpOn: .86, gvK: .68, loadLong: .034, loadLat: .150,
+    bodyHzK: .82, travF: .92, travR: 1.12 },
+  ptruck: { zetaC: .48, zetaR: .68, zetaF: .42, bodyZ: .42, attZ: .68,
+    pitchK: .0098, pitchCap: .074, rollK: .110, rollCap: .138,
+    comp: .89, bumpOn: .85, gvK: .70, loadLong: .033, loadLat: .145,
+    bodyHzK: .84, travF: .94, travR: 1.10 },
+  thar: { zetaC: .52, zetaR: .68, zetaF: .46, bodyZ: .52, attZ: .66,
+    pitchK: .0085, pitchCap: .068, rollK: .095, rollCap: .125,
+    comp: .86, bumpOn: .80, gvK: .88, loadLong: .028, loadLat: .120,
+    bodyHzK: .90, travF: 1.08, travR: 1.05 },
+  rpickup: { zetaC: .55, zetaR: .70, zetaF: .48, bodyZ: .56, attZ: .70,
+    pitchK: .0075, pitchCap: .060, rollK: .082, rollCap: .112,
+    comp: .84, bumpOn: .76, gvK: .90, loadLong: .024, loadLat: .105,
+    bodyHzK: .92, travF: 1.04, travR: 1.0 },
+  willys: { zetaC: .50, zetaR: .66, zetaF: .44, bodyZ: .48, attZ: .64,
+    pitchK: .0090, pitchCap: .072, rollK: .105, rollCap: .135,
+    comp: .87, bumpOn: .82, gvK: .85, loadLong: .030, loadLat: .130,
+    bodyHzK: .88, travF: 1.08, travR: 1.05 },
+  ttruck: { zetaC: .47, zetaR: .67, zetaF: .41, bodyZ: .41, attZ: .69,
+    pitchK: .010, pitchCap: .072, rollK: .112, rollCap: .136,
+    comp: .90, bumpOn: .86, gvK: .68, loadLong: .034, loadLat: .148,
+    bodyHzK: .95, travF: .93, travR: 1.11 },
+};
+// Signature fallback so existing main.ts construction (hz/travel/
+// track/rigid/centreFront, no id) resolves the right profile;
+// drive79Suspension.test pins every SPECS signature to its id, so
+// a spec retune fails loudly instead of silently going generic.
+const SUSP_SIGNATURES: [string, number, number, number, boolean, boolean][] = [
+  // id, hz, travel, track, rigid, centreFront (SPECS f62b966)
+  ['pickup', 1.44, .13, 1.59, false, false], // Drive86 x1.09 track
+  ['cycle', 2.2, .05, 0, false, false],
+  ['tractor', 1.1, .16, 1.43, true, false], // Drive96 contact track
+  ['scooter', 2.0, .07, 0, false, false],
+  ['auto', 1.7, .10, .875, false, true], // Drive96 shipped tuk-tuk track
+  ['truck', 1.2, .16, 1.69, false, false],
+  ['sedan', 1.6, .11, 1.53, false, false],
+  ['lorry', 1.3, .13, 1.22, false, false],
+  ['bike', 2.0, .09, 0, false, false],
+  ['bus', 1.1, .18, 2.06, false, false],
+  ['ptruck', 1.2, .17, 1.72, false, false],
+  ['thar', 1.7, .16, 1.54, false, false],
+  ['rpickup', 1.6, .14, 1.55, false, false],
+  ['willys', 1.5, .15, 1.30, false, false],
+  ['ttruck', 1.1, .17, 1.95, false, false],
+];
+export const suspProfileFor = (hz: number, travel: number, track: number,
+    rigid: boolean, centreFront: boolean, id?: string): SuspProfile => {
+  if (id && SUSP_PROFILES[id]) return SUSP_PROFILES[id];
+  const hit = SUSP_SIGNATURES.find(([, h, t, tr, r, c]) =>
+    Math.abs(h - hz) < .01 && Math.abs(t - travel) < .001
+    && Math.abs(tr - track) < .01 && r === rigid && c === centreFront);
+  return SUSP_PROFILES[hit ? hit[0] : 'pickup'];
+};
 
 export class Suspension {
   wheels: WheelState[] = [0, 1, 2, 3].map(() =>
@@ -124,15 +282,13 @@ export class Suspension {
   private loadSag: [number, number] = [0, 0];
   private airborne = false; // drive15 ballistic heave (jump/crest/gap)
   private hz: number; private maxTravel: number;
+  private prof: SuspProfile = SUSP_PROFILES.pickup; // Drive79 laneR
+  private tm = (i: number) => this.maxTravel * (i < 2 ? this.prof.travF : this.prof.travR);
   private rigid = false; // v04b tractor rigid axle
   private centreFront = false; // X06 auto: front tyre is on the centreline
   private wheelbase: number; private track: number;
-  // Drive32 v05: roll stiffness ~track^2, so a narrow auto
-  // (1.15m) rolls ~30% more per g than the 1.5m reference and
-  // its inside rear visibly lightens; wide truck rolls less.
-  private get rollTrackK() {
-    return this.track > .2 ? Math.min(1.45, Math.max(.9, 1.5 / this.track)) : 1;
-  }
+  // Drive79 laneR: roll gain is per-vehicle (prof.rollK); the
+  // Drive32 track^2 formula is superseded by the profile table.
   private axleF: number; private axleR: number;
   // Drive8: wheel (unsprung) spring Hz per vehicle — cycle 14, pickup
   // 11, tractor 8 (spec.wheelHz). Optional param; when omitted it is
@@ -145,8 +301,9 @@ export class Suspension {
   }
   constructor(hz: number, maxTravel: number, wheelbase: number, track: number,
               axleF = wheelbase / 2, axleR = -wheelbase / 2, wheelHz?: number,
-              rigid = false, centreFront = false) {
+              rigid = false, centreFront = false, id?: string) {
     this.hz = hz; this.maxTravel = maxTravel; this.rigid = rigid;
+    this.prof = suspProfileFor(hz, maxTravel, track, rigid, centreFront, id);
     this.centreFront = centreFront;
     this.wheelbase = wheelbase; this.track = track;
     this.axleF = axleF; this.axleR = axleR;
@@ -154,8 +311,9 @@ export class Suspension {
   }
   reset(hz: number, maxTravel: number, wheelbase: number, track: number,
         axleF = wheelbase / 2, axleR = -wheelbase / 2, wheelHz?: number,
-        rigid = false, centreFront = false) {
+        rigid = false, centreFront = false, id?: string) {
     this.hz = hz; this.maxTravel = maxTravel; this.rigid = rigid;
+    this.prof = suspProfileFor(hz, maxTravel, track, rigid, centreFront, id);
     this.centreFront = centreFront;
     this.wheelbase = wheelbase; this.track = track;
     this.axleF = axleF; this.axleR = axleR;
@@ -239,7 +397,7 @@ export class Suspension {
     if (!this.primed) {
       this.primed = true;
       this.heave = (grounds[0] + grounds[1] + grounds[2] + grounds[3]) / 4;
-      const comp0 = this.rigid ? .97 : .85; // Drive32 v04
+      const comp0 = this.prof.comp; // Drive79 laneR (tractor .97 rigid)
       this.pitch = -comp0 * Math.atan2(
         (grounds[0] + grounds[1] - grounds[2] - grounds[3]) / 2, this.wheelbase);
       this.roll = this.track > .2 ? comp0 * Math.atan2(
@@ -250,7 +408,7 @@ export class Suspension {
         const [ox, oz] = offs[i];
         const raw = grounds[i] - (this.heave - this.pitch * oz + this.roll * ox);
         this.wheels[i].travel =
-          Math.max(-this.maxTravel, Math.min(this.maxTravel, raw));
+          Math.max(-this.tm(i), Math.min(this.tm(i), raw));
         this.wheels[i].vel = 0;
       }
     }
@@ -295,8 +453,8 @@ export class Suspension {
       // every patch stays on its ground.
       const axleH = this.heave - this.pitch * oz + this.roll * ox;
       const raw = g - axleH; raws[i] = raw;
-      if (raw > -this.maxTravel) support++;
-      let target = Math.max(-this.maxTravel, Math.min(this.maxTravel, raw));
+      if (raw > -this.tm(i)) support++;
+      let target = Math.max(-this.tm(i), Math.min(this.tm(i), raw));
       // Drive25 target lead (drive24/w07 §2.2): anticipate falling
       // ground so the tyre droops with the falling edge instead of
       // floating off it. Rising/step faces get 0 (min(0,...));
@@ -313,7 +471,7 @@ export class Suspension {
       // on falling ground and floated the patch instead).
       const sub = dt / 4;
       for (let k = 0; k < 4; k++) {
-        const zeta = w.vel > 0 ? .55 : (raw < w.travel - .02 ? .45 : .65); // Drive21 falling-edge float
+        const zeta = w.vel > 0 ? this.prof.zetaC : (raw < w.travel - .02 ? this.prof.zetaF : this.prof.zetaR); // Drive79 laneR per-vehicle damper (Drive21 falling-edge)
         const a = omega * omega * (target - w.travel) - 2 * zeta * omega * w.vel;
         w.vel += a * sub;
         w.travel += w.vel * sub;
@@ -323,8 +481,8 @@ export class Suspension {
       // arch, and droop -149mm hung below the droop limit). Kill the
       // outward velocity at the stop; the bump-stop feed below shoves
       // the body instead, which is what a real stop does.
-      if (w.travel > this.maxTravel) { w.travel = this.maxTravel; if (w.vel > 0) w.vel = 0; }
-      if (w.travel < -this.maxTravel) { w.travel = -this.maxTravel; if (w.vel < 0) w.vel = 0; }
+      if (w.travel > this.tm(i)) { w.travel = this.tm(i); if (w.vel > 0) w.vel = 0; }
+      if (w.travel < -this.tm(i)) { w.travel = -this.tm(i); if (w.vel < 0) w.vel = 0; }
       // Drive18 tyre contact constraint: the patch cannot penetrate
       // the ground. Travel is a spring state, so on touchdown (wheel
       // at full droop, body falling) and at a step face the spring
@@ -337,11 +495,11 @@ export class Suspension {
       // which the spring above still owns. Float (travel above
       // raw) is NOT clamped: droop lag off a crest/breaker is a
       // genuinely airborne tyre.
-      if (raw <= this.maxTravel && w.travel < raw - .005) {
+      if (raw <= this.tm(i) && w.travel < raw - .005) {
         w.travel = raw - .005;
         if (w.vel < 0) w.vel = 0;
       }
-      w.contact = w.travel > -this.maxTravel * .92 && raw > -this.maxTravel;
+      w.contact = w.travel > -this.tm(i) * .92 && raw > -this.tm(i);
       sum += w.travel;
       // Drive15 pose ground: only supported tyres pose the body. Raw
       // avg made the body sink 556mm into a 500mm gap and pitch
@@ -352,8 +510,8 @@ export class Suspension {
       // Supported ground is still capped at axle-plane+maxTravel so a
       // step wall cannot teleport heaveT (cap vs heave alone clipped
       // the front axle on a 10% slope: heave bias -2.7cm).
-      const pg = Math.min(axleH + this.maxTravel, g); pgs[i] = pg;
-      const sup = raw > -this.maxTravel;
+      const pg = Math.min(axleH + this.tm(i), g); pgs[i] = pg;
+      const sup = raw > -this.tm(i);
       if (sup) {
         if (oz > 0) { frontG += pg; frontN++; } else { rearG += pg; rearN++; }
         // X06: centre corners (ox=0) carry no roll information; the
@@ -385,13 +543,13 @@ export class Suspension {
     // heave/pitch/roll with a quadratic excess, so a wheel slamming
     // its stop shoves the body instead of the travel just clamping
     // silently. Zero in normal travel — statics patch error stays ~0.
-    const bump = this.wheels.map(w => {
-      const ex = Math.abs(w.travel) - .8 * this.maxTravel;
+    const bump = this.wheels.map((w, i) => {
+      const ex = Math.abs(w.travel) - this.prof.bumpOn * this.tm(i);
       // Drive15 denominator .2->.1 maxTravel: travel now hard-stops at
       // spec, so the old gain lost the overshoot travel it fed on
       // (150mm slam gave 81mm feed; capped 130mm gave 26mm). The stop
       // must shove the body up on landing, not swallow the hit.
-      return ex > 0 ? Math.sign(w.travel) * ex * ex / (.1 * this.maxTravel) : 0;
+      return ex > 0 ? Math.sign(w.travel) * ex * ex / (.1 * this.tm(i)) : 0;
     });
     const bumpHeave = (bump[0] + bump[1] + bump[2] + bump[3]) / 4;
     const bumpPitch = -Math.atan2(((bump[0] + bump[1]) - (bump[2] + bump[3])) / 2,
@@ -409,7 +567,7 @@ export class Suspension {
     // patch -61mm pickup / -102 cycle / -89 scooter / -73 auto,
     // ramp-drop landing -86..-162mm). Zero whenever every tyre is
     // within its travel, so normal driving is untouched.
-    const pen = raws.map(r => Math.max(0, r - this.maxTravel));
+    const pen = raws.map((r, i) => Math.max(0, r - this.tm(i)));
     const penHeave = (pen[0] + pen[1] + pen[2] + pen[3]) / 4;
     const penPitch = -Math.atan2(((pen[0] + pen[1]) - (pen[2] + pen[3])) / 2,
       this.wheelbase);
@@ -427,8 +585,9 @@ export class Suspension {
     // travel absorbs the rest (canal bank was a rigid 15.3deg tilt).
     // Load-transfer gains scale with softness: tall/soft tractor/truck
     // read stiffest with one-size gains (tractor dive was 1.49deg).
-    const soft = Math.pow(1.5 / this.hz, .7) * (this.rigid ? .35 : 1);
-    const comp = this.rigid ? .97 : .85;
+    // Drive79 laneR: gains/caps/compliance are the profile's, not
+    // a softness formula (pickup reproduces Drive75 numbers).
+    const comp = this.prof.comp;
     // DRIVE5: compliance .7->.85, roll 3.55->~5.4deg/g (real Tacoma
     // 5-7), pitch gain up — body motion was too small/fast to read.
     // Drive59 w02: pitch .0075->.0084 (cap .06->.068 soft-scaled),
@@ -447,7 +606,7 @@ export class Suspension {
     let pitchT = (frontN && rearN
         ? -comp * Math.atan2(frontG / frontN - rearG / rearN, this.wheelbase) : 0)
       + bumpPitch + penPitch
-      + Math.max(-.068 * soft, Math.min(.068 * soft, -accel * .0084 * soft))
+      + Math.max(-this.prof.pitchCap, Math.min(this.prof.pitchCap, -accel * this.prof.pitchK))
       // Drive16: gv differential only when both axles are supported —
       // an unsupported axle reads gv=0 against the supported axle's
       // climb rate, a phantom nose-down torque at a crest exit.
@@ -456,7 +615,7 @@ export class Suspension {
       ? comp * Math.atan2(this.rigid && rearN === 2 ? pgs[2] - pgs[3] : leftG / leftN - rightG / rightN, this.track) : 0)
       + (bumpRoll + penRoll) * (this.rigid ? .5 : 1)
       + (this.track > .2
-        ? Math.max(-.14 * soft, Math.min(.14 * soft, latG * .100 * soft * this.rollTrackK)) : 0); // Drive32 v05 narrow-track roll (auto)
+        ? Math.max(-this.prof.rollCap, Math.min(this.prof.rollCap, latG * this.prof.rollK)) : 0); // Drive79 laneR (was Drive32 track formula)
     // Drive28 B32 load sag: smooth toward target, then drop heave
     // and pitch nose-up by the rear-front differential (pitch
     // rotation.x negative = nose up). Travel targets above were
@@ -521,11 +680,11 @@ export class Suspension {
       const heaveG = (hg[0] + hg[1] + hg[2] + hg[3]) / 4 + bumpHeave + penHeave;
       const pitchG = -comp * Math.atan2((hg[0] + hg[1] - hg[2] - hg[3]) / 2,
         this.wheelbase)
-        + Math.max(-.068 * soft, Math.min(.068 * soft, -accel * .0084 * soft));
+        + Math.max(-this.prof.pitchCap, Math.min(this.prof.pitchCap, -accel * this.prof.pitchK));
       const rollG = (this.track > .2
         ? comp * Math.atan2(this.rigid || this.centreFront ? hg[2] - hg[3] : (hg[0] + hg[2] - hg[1] - hg[3]) / 2, this.track) : 0)
         + (this.track > .2
-          ? Math.max(-.14 * soft, Math.min(.14 * soft, latG * .100 * soft * this.rollTrackK)) : 0);
+          ? Math.max(-this.prof.rollCap, Math.min(this.prof.rollCap, latG * this.prof.rollK)) : 0);
       heaveT += this.sag * cap(heaveG - heaveT, .40);
       pitchT += this.sag * cap(pitchG - pitchT, .32);
       rollT += this.sag * cap(rollG - rollT, .36);
@@ -574,7 +733,7 @@ export class Suspension {
       // Drive25 (drive24/w07 §2.2): heave gv gain 2.2->1.0 — body
       // launch, not pitch/roll, was floating tyres off the breaker
       // falling edge.
-      this.heaveVel += avgGV * dt * 1.0 * vScale;
+      this.heaveVel += avgGV * dt * 1.0 * vScale * this.prof.gvK; // Drive79 laneR mass
       // Drive16: pitch/roll gv forcing gated on both axles/sides
       // supported (see pitchT): a tyre in the air exerts no torque.
       // Ungated, crest exit fed pitchVel to its 1 rad/s cap every
@@ -590,10 +749,10 @@ export class Suspension {
       // 40km/h (11m/s), mirrors the Drive21 village roll term
       // below; @20/@60 nearly untouched. Closes the @40 pitch dip
       // (pickup 1.52->1.96deg probed) without a vScale exponent cut.
-      if (frontN && rearN) this.pitchVel -= (fGV - rGV) * dt * 1.5 * vScale
+      if (frontN && rearN) this.pitchVel -= (fGV - rGV) * dt * 1.5 * vScale * this.prof.gvK
         * (1 + .6 * Math.exp(-(((spd - 11) / 4.5) ** 2)));
       if (this.track > .2 && leftN && rightN)
-        this.rollVel += (lGV - rgtGV) * dt * 2.6 * vScale
+        this.rollVel += (lGV - rgtGV) * dt * 2.6 * vScale * this.prof.gvK
           * (this.rigid ? .5 : 1) // Drive32 v04 front pivot
           * (1 + .6 * Math.max(0, 1 - spd / 16)); // Drive21 village roll answer
       // Drive15 velocity caps: sustained steep climb fed the forcing
@@ -625,16 +784,16 @@ export class Suspension {
       // rises with penetration depth (x3 at 40mm) and damping with
       // it; zero penetration = normal rate, untouched.
       const maxPen = Math.max(pen[0], pen[1], pen[2], pen[3]);
-      const bodyHz = this.hz * (this.rigid ? 1.25 : .9) // Drive32 v04
+      const bodyHz = this.hz * this.prof.bodyHzK // Drive79 laneR (tractor 1.25 rigid)
         * (1 + Math.min(2, maxPen / .04));
       const heaveZeta = landing || this.heaveVel < -1 ? .95
-        : maxPen > 0 ? .8 : this.rigid ? .65 : .5;
+        : maxPen > 0 ? .8 : this.prof.bodyZ; // Drive79 laneR
       [this.heave, this.heaveVel] = body(this.heave, this.heaveVel, heaveT, bodyHz, heaveZeta);
       // Drive9: pitch/roll springs hz x0.9 (was x0.65, peak ~0.55s late
       // over a breaker) with zeta .65 so the faster response settles
       // without ringing.
       const attZeta = landing ? .85 : maxPen > 0 ? .8
-        : this.rigid ? .8 : .65; // Drive32 v04 no spring ring
+        : this.prof.attZ; // Drive79 laneR (tractor .8 no spring ring)
       [this.pitch, this.pitchVel] = body(this.pitch, this.pitchVel, pitchT, bodyHz, attZeta);
       [this.roll, this.rollVel] = body(this.roll, this.rollVel, rollT, bodyHz, attZeta);
     }
@@ -648,8 +807,8 @@ export class Suspension {
     for (let i = 0; i < 4; i++) {
       const [ox, oz] = offs[i], w = this.wheels[i];
       const raw = w.ground - (this.heave - this.pitch * oz + this.roll * ox);
-      if (raw <= this.maxTravel && w.travel < raw - .005) {
-        w.travel = Math.min(this.maxTravel, raw - .005);
+      if (raw <= this.tm(i) && w.travel < raw - .005) {
+        w.travel = Math.min(this.tm(i), raw - .005);
         if (w.vel < 0) w.vel = 0;
       }
       // Drive50 w16: contact was decided in the wheel loop against
@@ -657,8 +816,8 @@ export class Suspension {
       // pen/bump shove) a tyre past full droop still reported
       // contact + load .65, feeding grip/skid slip for a tyre in
       // the air. Re-decide against the final plane, same rule.
-      w.contact = w.travel > -this.maxTravel * .92
-        && raw > -this.maxTravel;
+      w.contact = w.travel > -this.tm(i) * .92
+        && raw > -this.tm(i);
     }
     // Per-wheel load (drive8 feedback): compression + load transfer.
     // Braking (accel<0) loads the front, cornering loads the outside.
@@ -673,10 +832,10 @@ export class Suspension {
     // it again before setWheelLoads).
     const loads = this.wheels.map((w, i) => {
       const front = i < 2, left = i % 2 === 0;
-      const transfer = (front ? -accel : accel) * .025
-        + (this.track > .2 ? (left ? -latG : latG) * .12 : 0);
+      const transfer = (front ? -accel : accel) * this.prof.loadLong
+        + (this.track > .2 ? (left ? -latG : latG) * this.prof.loadLat : 0);
       w.load = w.contact
-        ? Math.max(.05, Math.min(2, 1 + w.travel / (this.maxTravel * 2.6) + transfer))
+        ? Math.max(.05, Math.min(2, 1 + w.travel / (this.tm(i) * 2.6) + transfer))
         : 0;
       return w.load;
     });
