@@ -51,6 +51,22 @@ export const RUSTY_HOUSE_TINT: NonNullable<BuildingPlacement['tint']> = {
 export const RUSTY_HOUSE_TINT_B: NonNullable<BuildingPlacement['tint']> = {
   wall: [.82*.74,.62*.90,.47*.78], roof: [.62*1,.38*.70,.28*.55],
   trim: [.48*.55,.30*.85,.22*.80], curtain: [.70/.62,.60/.58,.42/.46] };
+// Drive81 lane14: per-house tint variants. Six houses shared one
+// geometry AND only two tints (3+3 exact clones) — Ratin's "houses
+// same colours" (78/15 named this the follow-up cell). Each house
+// now scales its family tint by a small authored multiplier
+// (sun-bleached / dustier / redder plaster), bounded so wall
+// luminance stays <= the A-family .652 cap and r>g>b warm order
+// holds; curtain ratio untouched. Data-only: tint already flows
+// to instanced mesh, placeholder and silhouette in testLoop.
+type HouseTint = NonNullable<BuildingPlacement['tint']>;
+const houseTint = (base: HouseTint,
+    m: [number, number, number]): HouseTint => ({
+  wall: [base.wall[0] * m[0], base.wall[1] * m[1], base.wall[2] * m[2]],
+  roof: [base.roof[0] * m[0], base.roof[1] * m[1], base.roof[2] * m[2]],
+  trim: [base.trim[0] * m[0], base.trim[1] * m[1], base.trim[2] * m[2]],
+  ...(base.curtain ? { curtain: base.curtain } : {}),
+});
 export const BUILDINGS: BuildingPlacement[] = [
   // Drive34 (w71/w88 rebase): original procedural Dakghar GLB
   // (authored 1:1, front +Z, origin building centre at floor)
@@ -66,21 +82,25 @@ export const BUILDINGS: BuildingPlacement[] = [
   { id: 'house-b-nw', url: 'assets/house-a.glb', x: -34, z: 47, rotY: Math.PI - .3, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
     tint: RUSTY_HOUSE_TINT_B },
   { id: 'house-b-ne', url: 'assets/house-a.glb', x: 38, z: 45, rotY: Math.PI + .4, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: RUSTY_HOUSE_TINT_B },
+    tint: houseTint(RUSTY_HOUSE_TINT_B, [.97, 1.0, 1.10]) },
   { id: 'house-a-sw', url: 'assets/house-a.glb', x: -58, z: -34, rotY: .7, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: RUSTY_HOUSE_TINT },
+    tint: houseTint(RUSTY_HOUSE_TINT, [.93, .97, 1.05]) },
   { id: 'house-a-se', url: 'assets/house-a.glb', x: 60, z: -36, rotY: -.7, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: RUSTY_HOUSE_TINT },
+    tint: houseTint(RUSTY_HOUSE_TINT, [1.0, .94, .88]) },
   { id: 'house-b-s', url: 'assets/house-a.glb', x: 0, z: -53, rotY: 0, hw: 6.5, hd: 4.742, h: 5.27, cx: 0, cz: 0, landmark: false, enterable: true, cull: 'padded-sphere', lods: ['full', 'silhouette'],
-    tint: RUSTY_HOUSE_TINT_B },
+    tint: houseTint(RUSTY_HOUSE_TINT_B, [1.06, .96, .90]) },
 ];
-/** Drive25 haveli: procedural (testLoop merged props draw, no GLB, merged
- *  props mesh is frustumCulled=false so cull:'never' is already true).
- *  Front=+z. Visual = main block incl. cornice (16.5 wide, z -3.8..3.75,
- *  chhatri top ~8.4m); veranda/chabutra/clothesline sub-OBBs are L2 T3. */
+/** Drive25 haveli, Drive126 compound: procedural (testLoop merged
+ *  props draw, no GLB, merged props mesh is frustumCulled=false so
+ *  cull:'never' is already true). Front=+z. Footprint is the whole
+ *  darwaza-courtyard compound (haveli2 COMPOUND local z[-9.5,3.5],
+ *  centre cz=-3, hd=6.5; visual incl. cornice z[-9.8,3.75] cz=-3.025
+ *  hd=6.775, chhatri top ~8.4m). Height pads + tree pruning read
+ *  this, so the north range gets a flattened pad and no tree spawns
+ *  in the courtyard. Veranda/chabutra/clothesline sub-OBBs are L2 T3. */
 export const HAVELI: RegistryEntry = {
-  id: 'haveli', url: null, x: -2, z: 38, rotY: 0, hw: 8, hd: 3.5,
-  h: 8.4, cx: 0, cz: 0, visualHw: 8.25, visualHd: 3.78,
+  id: 'haveli', url: null, x: -2, z: 38, rotY: 0, hw: 8, hd: 6.5,
+  h: 8.4, cx: 0, cz: -3, visualHw: 8.25, visualHd: 6.775,
   landmark: true, enterable: true, cull: 'never', lods: ['merged'], // w06: door opening + wall segments
 };
 /** Every building in the village, GLB and procedural (L2 T2 registry). */
@@ -109,16 +129,26 @@ export const FOOTPRINTS = BUILDING_REGISTRY;
 export interface HouseColliderSpec {
   name: string; cx: number; cz: number; hw?: number; hd?: number; r?: number;
   y0: number; y1: number; cls: 'hard' | 'steppable' | 'climbable' | 'nonSolid';
-  material: string; stepUp?: number; nonSolidReason?: string;
+  material: string; stepUp?: number; nonSolidReason?: string; role?: string;
 }
 export const HOUSE_COLLIDERS: HouseColliderSpec[] = [
   // Drive59 w01: solid 'wall' OBB replaced by perimeter segments with
   // a real door gap in the veranda (-z) wall at the measured GLB door
-  // x[-3.15,-1.91] (houseInterior.ts HOUSE_DOOR). Interior floor is
-  // steppable at plinth top .29; furniture/west GLB interior block
-  // hard/climbable matching HOUSE_INTERIOR_BOXES visuals.
-  { name: 'wall-front', cx: -0.1755, cz: 3.456, hw: 6.2595, hd: 0.086,
+  // x[-3.15,-1.91] (houseInterior.ts HOUSE_DOOR). Drive126: the +z
+  // front wall gets the same treatment — a real front door gap
+  // x[-2.79,-1.55] under the porch (houseInterior HOUSE_FRONT_DOOR;
+  // testLoop cuts the GLB wall tris in the bay + splits the liner),
+  // so the obvious porch entry works and the veranda door is the
+  // second way in, not a secret. Interior floor is steppable at
+  // plinth top .29; per-house variant partition/furniture colliders
+  // live in houseInterior.houseVariantColliders (houses differ now).
+  { name: 'wall-front-w', cx: -4.6125, cz: 3.456, hw: 1.8225, hd: 0.086,
     y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'wall-front-e', cx: 2.267, cz: 3.456, hw: 3.817, hd: 0.086,
+    y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
+  { name: 'front-door-lintel', cx: -2.17, cz: 3.456, hw: 0.62, hd: 0.086,
+    y0: 2.24, y1: 2.838, cls: 'nonSolid', material: 'brick',
+    nonSolidReason: 'front door lintel above 2.24m head clearance' },
   { name: 'wall-back-w', cx: -4.7925, cz: -2.46, hw: 1.6425, hd: 0.14,
     y0: 0, y1: 2.838, cls: 'hard', material: 'brick' },
   { name: 'wall-back-e', cx: 2.087, cz: -2.46, hw: 3.997, hd: 0.14,
@@ -134,29 +164,52 @@ export const HOUSE_COLLIDERS: HouseColliderSpec[] = [
     y0: 0, y1: 0.29, cls: 'steppable', material: 'concrete', stepUp: 0.35 },
   { name: 'interior-west', cx: -4.35, cz: 0.35, hw: 1.0, hd: 0.7,
     y0: 0.29, y1: 2.2, cls: 'hard', material: 'wood' },
-  { name: 'almari', cx: 4.8, cz: 3.02, hw: 0.9, hd: 0.3,
-    y0: 0.29, y1: 2.29, cls: 'hard', material: 'wood' },
-  { name: 'shelf', cx: -5.78, cz: -0.6, hw: 0.3, hd: 0.98,
-    y0: 0.29, y1: 2.14, cls: 'hard', material: 'wood' },
-  { name: 'charpai', cx: 2.6, cz: -1.55, hw: 1.0, hd: 0.5,
-    y0: 0.29, y1: 0.73, cls: 'climbable', material: 'wood', stepUp: 0.55 },
-  { name: 'trunk', cx: 0.25, cz: 3.0, hw: 0.76, hd: 0.34,
-    y0: 0.29, y1: 0.97, cls: 'hard', material: 'wood' },
-  { name: 'chauki', cx: 1.6, cz: 0.6, hw: 0.52, hd: 0.4,
-    y0: 0.29, y1: 0.86, cls: 'hard', material: 'wood' },
-  { name: 'porch', cx: -2.1735, cz: 4.142, hw: 0.8825, hd: 0.60,
+  // Drive126 porch: the trim porch mass splits into hard cheeks +
+  // a steppable platform bay at the front door, with two authored
+  // step tiers proud of it (tops .095/.19/.286, riser .096). The
+  // 'porch-ramp' role tells obstacle.ts/rockBump.ts to judge the
+  // tier riser, not the absolute top, so light gaadi (scooter/auto/
+  // sedan/cycle) mount the porch bay step by step instead of
+  // wall-stopping on a .286 square riser their tyre cannot climb.
+  // Away from the bay the porch/veranda edge stays the Drive72 law.
+  { name: 'porch-cheek-w', cx: -2.923, cz: 4.142, hw: 0.133, hd: 0.60,
     y0: 0, y1: 1.56, cls: 'hard', material: 'brick' },
+  { name: 'porch-cheek-e', cx: -1.4205, cz: 4.142, hw: 0.1295, hd: 0.60,
+    y0: 0, y1: 1.56, cls: 'hard', material: 'brick' },
+  { name: 'porch-platform', cx: -2.17, cz: 4.142, hw: 0.62, hd: 0.60,
+    y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete',
+    stepUp: 0.35, role: 'porch-ramp' },
+  { name: 'porch-step-2', cx: -2.17, cz: 4.942, hw: 0.85, hd: 0.20,
+    y0: 0, y1: 0.19, cls: 'steppable', material: 'concrete',
+    stepUp: 0.35, role: 'porch-ramp' },
+  { name: 'porch-step-1', cx: -2.17, cz: 5.342, hw: 1.05, hd: 0.20,
+    y0: 0, y1: 0.095, cls: 'steppable', material: 'concrete',
+    stepUp: 0.35, role: 'porch-ramp' },
   { name: 'front-rail', cx: 2.8665, cz: 4.48, hw: 0.2565, hd: 0.14,
-    y0: 0, y1: 1.2, cls: 'hard', material: 'wood' },
-  { name: 'veranda', cx: 0.655, cz: -3.56, hw: 5.535, hd: 0.96,
+    y0: 0, y1: 1.2, cls: 'hard', material: 'wood', role: 'porchpost' },
+  // Veranda: east segment keeps the 'veranda' name/support; the door
+  // bay (x[-3.9,-1.16]) is porch-ramp tiers like the front porch, so
+  // Ratin's rear-tyres-onto-porch works for light gaadi at the bay.
+  { name: 'veranda', cx: 2.515, cz: -3.56, hw: 3.675, hd: 0.96,
     y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete', stepUp: 0.35 },
+  { name: 'veranda-w', cx: -4.39, cz: -3.56, hw: 0.49, hd: 0.96,
+    y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete', stepUp: 0.35 },
+  { name: 'veranda-bay', cx: -2.53, cz: -3.56, hw: 1.37, hd: 0.96,
+    y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete',
+    stepUp: 0.35, role: 'porch-ramp' },
+  { name: 'veranda-step-2', cx: -2.53, cz: -4.72, hw: 1.55, hd: 0.20,
+    y0: 0, y1: 0.19, cls: 'steppable', material: 'concrete',
+    stepUp: 0.35, role: 'porch-ramp' },
+  { name: 'veranda-step-1', cx: -2.53, cz: -5.12, hw: 1.75, hd: 0.20,
+    y0: 0, y1: 0.095, cls: 'steppable', material: 'concrete',
+    stepUp: 0.35, role: 'porch-ramp' },
   { name: 'plinth', cx: 0.655, cz: 3.5935, hw: 5.535, hd: 0.0515,
     y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete', stepUp: 0.35 },
   { name: 'veranda-stair', cx: -3.35, cz: -2.88, hw: 0.24, hd: 0.17,
     y0: 0.286, y1: 0.50, cls: 'climbable', material: 'brick', stepUp: 0.55 },
   ...[0.85, 3.53, 5.97].map((cx, i): HouseColliderSpec => ({
     name: `veranda-post-${i}`, cx, cz: -4.375, r: 0.06,
-    y0: 0.286, y1: 2.407, cls: 'hard', material: 'wood' })),
+    y0: 0.286, y1: 2.407, cls: 'hard', material: 'wood', role: 'porchpost' })),
   { name: 'roof', cx: 0, cz: -0.3985, hw: 6.499, hd: 4.3435,
     y0: 2.407, y1: 5.272, cls: 'nonSolid', material: 'brick',
     nonSolidReason: 'house roof/eaves overhead; wall/porch/posts block below' },

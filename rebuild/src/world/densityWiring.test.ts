@@ -15,11 +15,11 @@ let n = 0; const ok = (c: boolean, m: string) => {
 // Adapter shape: single sources, expected cardinalities.
 ok(buildingPlaced().length === 8, '8 registry buildings');
 ok(propPlaced().length === 22, '22 ground props (stacked crate excluded)');
-ok(parkedPlaced().length === 9, '9 parked seeds');
+ok(parkedPlaced().length === 15, '15 parked seeds (Drive95 fleet)');
 ok(signPlaced().length === 16, '24 boards deduped to 16 posts');
 ok(conePlaced().length === 8, '8 cones');
-ok(authoredPlaced().length === 63, '63 authored placements adapted');
-ok(new Set(authoredPlaced().map(p => p.id)).size === 63, 'ids unique');
+ok(authoredPlaced().length === 69, '69 authored placements adapted (Drive95 fleet)');
+ok(new Set(authoredPlaced().map(p => p.id)).size === 69, 'ids unique');
 
 // Road approximation: closed ellipse polyline at LOOP halfWidth.
 ok(ROAD_SEGS.length === 128, '128 road segments');

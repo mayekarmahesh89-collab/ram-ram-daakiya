@@ -12,6 +12,7 @@ import { Animals, grassBundleGeometry, GRASS_CARRIERS,
   gaitBob, gaitAmpStep, gaitRateScale, herdSeparation,
   herdShare, separationCapSpeed, gripTurnCap, hornFleeDir, TURN_GRIP,
   smallStockAccel, SMALL_STOCK_DECEL, temperament, scrubClosing,
+  horseBarrelShrink, saddleBlanketMotif, SADDLE_BLANKET, hairStrandShade,
   ANIMAL_HOMES }
   from './animals.ts';
 import { insideHaveli, insideDakghar } from './dakghar.ts';
@@ -813,7 +814,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
   // bound/pronk blend + swing fold envelopes (shader mirrors)
   ok('A03 trot at walk amp, bound at flee amp',
     boundBlend(.42) === 0 && boundBlend(.62) === 1 &&
-    boundBlend(.52) > .3 && boundBlend(.52) < .7);
+    boundBlend(.56) > .3 && boundBlend(.56) < .7); // Drive93 bound retimed .44->.50 start (trot pairs were smeared)
   ok('A03 knee fold zero in stance, peak mid-swing',
     swingLift(0) === 0 && swingLift(Math.PI / 2) === 0 &&
     Math.abs(swingLift(Math.PI) - 1) < 1e-9 &&
@@ -1729,7 +1730,7 @@ ok('release resumes wander', c.release('buffalo-0') &&
     let badNormal = 0;
     for (let i = 0; i < pos.count; i++) {
       if (part.getX(i) !== 0) continue;
-      if (tone.getX(i) === 5) continue; // Drive60 tack is not barrel
+      if (tone.getX(i) > 4.5) continue; // Drive60/91 tack (tone>=5, blanket 6) is not barrel
       const x = Math.abs(pos.getX(i)), y = pos.getY(i),
         z = pos.getZ(i), t = (y - cy) / ry, zn = z / hl;
       barrelW = Math.max(barrelW, x * 2);
@@ -2149,6 +2150,72 @@ ok('release resumes wander', c.release('buffalo-0') &&
     pen70 <= .01 && rg1.x < rb1.x
       && Math.hypot(rb1.x - rb0.x, rb1.z - rb0.z) < .7,
     `pen=${pen70.toFixed(3)} goatX=${rg1.x.toFixed(2)} bufX=${rb1.x.toFixed(2)} bufDisp=${Math.hypot(rb1.x - rb0.x, rb1.z - rb0.z).toFixed(2)}`);
+}
+
+// --- Drive91 lane-animals ---
+{
+  // Gallop shrink: barrel-only mirror values (was part>8.5 legs/disc,
+  // fore hoof dragged ~10cm). Walk/trot and wrong half-cycle = 1.
+  ok('Drive91 barrel shrink gallop peak .88',
+    Math.abs(horseBarrelShrink(.65, Math.PI * 1.5) - .88) < 1e-9,
+    `sc=${horseBarrelShrink(.65, Math.PI * 1.5).toFixed(3)}`);
+  ok('Drive91 barrel shrink off at walk + fore-swing half',
+    horseBarrelShrink(.46, Math.PI * 1.5) === 1
+    && horseBarrelShrink(.65, Math.PI / 2) === 1);
+  // Blanket motif samples on the side face (x=.30).
+  ok('Drive91 blanket border/trim/diamond/field',
+    saddleBlanketMotif(.30, 1.20, -.02) === 'border'
+    && saddleBlanketMotif(.30, 1.25, -.02) === 'trim'
+    && saddleBlanketMotif(.30, 1.36, -.02) === 'trim'
+    && saddleBlanketMotif(.30, 1.36, .05) === 'diamond'
+    && saddleBlanketMotif(.30, 1.47, -.14) === 'field'
+    && saddleBlanketMotif(.30, 1.36, .35) === 'border');
+  // Built geometry: tone-6 blanket exists, bottom tapered to flank,
+  // top unchanged, tris unchanged (1292, cap 1300).
+  const g = animalGeometry('horse');
+  const pos = g.attributes.position, tone = g.attributes.aTone;
+  let n6 = 0, botX = 0, topX = 0;
+  for (let i = 0; i < pos.count; i++) {
+    if (tone.getX(i) !== 6) continue;
+    n6++;
+    if (pos.getY(i) < 1.30) botX = Math.max(botX, Math.abs(pos.getX(i)));
+    if (pos.getY(i) > 1.50) topX = Math.max(topX, Math.abs(pos.getX(i))); }
+  ok('Drive91 blanket tone6 + drape taper, zero tris',
+    n6 > 0 && Math.abs(botX - SADDLE_BLANKET.bottomHalfW) < .002
+    && Math.abs(topX - SADDLE_BLANKET.halfW) < .002
+    && pos.count / 3 === 1292,
+    `n6=${n6} botX=${botX.toFixed(3)} topX=${topX.toFixed(3)} tris=${pos.count / 3}`);
+  // Shader generation (onBeforeCompile never runs headless):
+  // build horse+cow programs by hand, assert pattern/strand GLSL
+  // is emitted fully interpolated (no leftover template holes).
+  const mk = (name: string) => {
+    const m = new Animals({ seed: 7 }).group.children
+      .find(c => c.name === name) as unknown as
+      { material: { onBeforeCompile: (s: object) => void } };
+    const sh = { vertexShader: '#include <begin_vertex>',
+      fragmentShader: '#include <color_fragment>\n'
+        + '#include <emissivemap_fragment>' };
+    m.material.onBeforeCompile(sh); return sh; };
+  const hs = mk('animals-horse'), cs = mk('animals-cow');
+  ok('Drive91 horse GLSL blanket+strand+barrel-shrink emitted',
+    hs.fragmentShader.includes('tone > 5.5')
+    && hs.fragmentShader.includes('sin(vCoatLocal.z * 110.')
+    && hs.vertexShader.includes('part < .5 && aTone < 4.5')
+    && !hs.fragmentShader.includes('${')
+    && !hs.vertexShader.includes('part > 8.5) { float sc'),
+    `frag=${hs.fragmentShader.length}B`);
+  ok('Drive91 cow GLSL strand only, no blanket',
+    cs.fragmentShader.includes('sin(vCoatLocal.z * 110.')
+    && !cs.fragmentShader.includes('tone > 5.5')
+    && !cs.fragmentShader.includes('${'));
+  // Strand shade bounded + actually varies along the fall.
+  let mn = 9, mx = -9;
+  for (let i = 0; i <= 40; i++) {
+    const v = hairStrandShade(.4 + i * .017, -1 + i * .011); // non-aliasing steps
+    mn = Math.min(mn, v); mx = Math.max(mx, v); }
+  ok('Drive91 hair strand shade .86..1.0 varying',
+    mn >= .86 && mx <= 1.0 && mx - mn > .08,
+    `range=${mn.toFixed(3)}..${mx.toFixed(3)}`);
 }
 
 console.log(fails ? `${fails} FAIL` : 'ALL PASS');

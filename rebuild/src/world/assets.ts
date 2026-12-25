@@ -1,24 +1,30 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'; // Drive95: 7 Sketchfab GLBs ship EXT_meshopt_compression (bundle fit)
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clothPack, clothTargetZone, clothStepK, windGust, windTarget,
   heroFallbackColour,
   gaitKick, rippleAmp, ZONE_SPRING, CLOTH_ZONE } from './heroCloth.ts'; // w56 + Drive37 X05
 import { createPlant, stepPlant } from './heroFootplant.ts'; // Drive37 W01
-import { breathScaleFor, counterYawPhase, heroArmBoost, heroArmWidth, heroCounterRoll, heroCounterYaw, heroFootDorsiflex, heroHipYaw, heroKneeDrive, heroLean, heroRunArmBoost, heroStanceNarrow, heroPelvisDamp, heroBobDamp, heroFlightWarp, heroElbowFlex, heroCrouchPose, heroAirPose, heroGaitWeights } from './heroGait.ts'; // Drive37 W02 + Drive43/44 walk life + Drive49 run arms + Drive56 w05 arm width + Drive58 w06 duck-walk laws + Drive60 w01 pelvis/flight/elbow/jump-crouch
+import { breathScaleFor, counterYawPhase, heroArmBoost, heroArmWidth, heroCounterRoll, heroCounterYaw, heroFootDorsiflex, heroHipYaw, heroKneeDrive, heroRunStance, heroLean, heroRunArmBoost, heroStanceNarrow, heroPelvisDamp, heroBobDamp, heroFlightWarp, RUN_WARP_TAU_S, heroElbowFlex, heroCrouchPose, heroAirPose, heroGaitWeights, GAIT_FADE_S, gaitFadePhaseOffsetS, gaitRate as heroGaitRate, runWarpAtSpeed } from './heroGait.ts'; // Drive89 fade/phase law // Drive37 W02 + Drive43/44 walk life + Drive49 run arms + Drive56 w05 arm width + Drive58 w06 duck-walk laws + Drive60 w01 pelvis/flight/elbow/jump-crouch
 import { handFrameQuat, palmAngleDeg } from './palmFrame.ts'; // Drive37 S01
 import { carryBlend, type CarryPose } from './carryPose.ts'; // Drive38 P02 setCarry
+import type { PunchPose, HitReactPose } from './punch.ts'; // Drive79 laneP punches
 import { npcArmSwing, npcCounterPose, npcVariant, npcLean, npcBank,
   npcFootDorsiflex, npcKneeDrive, type NpcVariant } from './npcGait.ts'; // +Drive61 wA
-import { VEHICLE_FAR_CULL_M, VEHICLE_DETAIL_CULL_M, isVehicleFarDetail } from './perfCull.ts';
-import { themeGradeRGB, themeMaterial, attachThemeDetail,
-  npcFallbackColour, unifyPersonMaterials } from './theme.ts';
+import { VEHICLE_FAR_CULL_M, VEHICLE_DETAIL_CULL_M, PARKED_PROXY_CULL_M,
+  PARKED_FAR_CULL_M, SHADOW_PROXY_LAYER, isVehicleFarDetail } from './perfCull.ts';
+import { themeGradeRGB, themeMaterial, attachNpcDetail,
+  npcFallbackColour,
+  unifyPersonMaterials } from './theme.ts';
+import { attachTruckPaint } from './truckPaint.ts'; // Drive80 laneJ truck art decals
 
 // Salvage GLBs (deploy set, 2026-12-14): real-world metres, ground origin y=0,
 // nose -Z for every vehicle. We wrap each in a group rotated PI so the game
 // convention holds: forward = +Z local, heading 0 = +Z world.
 const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder); // Drive95 meshopt GLBs; plain GLBs unaffected
 const cache = new Map<string, Promise<GLTF>>();
 
 /** Drive8: every GLB load failure (vehicle/person/building) lands here
@@ -202,7 +208,7 @@ async function embeddedBytesAsync(b64: string): Promise<Uint8Array> {
 // preserveHeroTextures, never white.
 export interface GlbTexSlot { material: string;
   slot: 'map' | 'normalMap'; image: string; mime: string;
-  bytes: Uint8Array }
+  wrapS: number; wrapT: number; bytes: Uint8Array }
 /** Material -> embedded image plan from raw GLB bytes. Only
  *  uniquely-named materials (a name collision cannot be mapped
  *  back to scene materials safely). Pure; unit-tested on hero.glb. */
@@ -228,9 +234,11 @@ export function glbTexturePlan(bytes: Uint8Array): GlbTexSlot[] {
         const bv = img && j.bufferViews?.[img.bufferView];
         if (!img || !bv?.byteLength) continue;
         const off = binOff + (bv.byteOffset ?? 0);
+        const samp = tex.sampler !== undefined ? j.samplers?.[tex.sampler] : undefined;
         out.push({ material: mat.name, slot,
           image: img.name ?? String(tex.source),
           mime: img.mimeType ?? 'image/jpeg',
+          wrapS: samp?.wrapS ?? 10497, wrapT: samp?.wrapT ?? 10497,
           bytes: bytes.subarray(off, off + bv.byteLength) });
       }
     }
@@ -282,7 +290,8 @@ export async function recoverEmbeddedTextures(
         tex.name = slot.image;
         tex.colorSpace = slot.slot === 'map'
           ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        tex.wrapS = slot.wrapS === 33071 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+        tex.wrapT = slot.wrapT === 33071 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
         tex.anisotropy = 4; tex.needsUpdate = true;
         std[slot.slot] = tex; std.needsUpdate = true; recovered++;
       }
@@ -314,7 +323,8 @@ export function loadGLTF(url: string): Promise<GLTF> {
       // surface the error (vehicleMesh sets userData.loadError -> HUD).
       p = loader.loadAsync(url).catch(() => loader.loadAsync(url));
     }
-    p = p.then(gltf => { canonicaliseSharedTextures(gltf.scene); return gltf; });
+    p = p.then(gltf => { canonicaliseSharedTextures(gltf.scene);
+      capVehicleTextures(gltf.scene); return gltf; });
     cache.set(url, p);
     p.catch(() => { if (cache.get(url) === p) cache.delete(url); });
   }
@@ -347,6 +357,98 @@ function canonicaliseSharedTextures(root: THREE.Object3D) {
       }
     }
   });
+}
+
+// Drive87 lane-perf VRAM: Mint bus/ptruck/thar each ship 8.00MB of
+// textures (1024 diffuse 5.33MB w/ mips + 512 normal + 512 orm at
+// 1.33MB each; tools/vram-measure.mjs). Cap ptruck/thar diffuse to
+// 512 and all three normal/orm data maps to 256 at load: -14.0MB
+// resident. Bus diffuse stays 1024 (Haryana livery text is the
+// identity read) and dakghar fascia are not in the allowlist.
+// Drive126 lane-perf H3 (VRAM Option A): hero basecolor
+// 1024->512 (-4.00MiB resident; screenshot gate hero close-up).
+// capVehicleTextures runs on every loadGLTF, hero included;
+// key is the GLB image name (verified in hero.glb header). Canvas redraw of the decoded image; texture params
+// (flipY/wrap/colourSpace) are untouched, mips regenerate. No
+// document (Node tests) = no-op. Visual softness A/B owed.
+const TEX_CAP: Record<string, number> = {
+  baloch_basecolor_1024: 512, // Drive126 hero diffuse cap
+  tex_truck_diffuse: 512, tex_thar_diffuse: 512,
+  normal: 256, tex_truck_normal: 256, tex_thar_normal: 256,
+  orm: 256, tex_truck_orm: 256, tex_thar_orm: 256,
+};
+const cappedTex = new Set<string>();
+function capVehicleTextures(root: THREE.Object3D) {
+  if (typeof document === 'undefined') return;
+  root.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      const std = mat as THREE.MeshStandardMaterial;
+      for (const slot of ['map', 'normalMap', 'roughnessMap',
+        'metalnessMap'] as const) {
+        const tex = std[slot];
+        const cap = tex && TEX_CAP[tex.name];
+        if (!tex || !cap || cappedTex.has(tex.uuid)) continue;
+        const img = tex.image as { width?: number; height?: number };
+        if (!img?.width || !img.height
+          || Math.max(img.width, img.height) <= cap) continue;
+        const k = cap / Math.max(img.width, img.height);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k));
+        c.height = Math.max(1, Math.round(img.height * k));
+        const g = c.getContext('2d');
+        if (!g) continue;
+        g.drawImage(img as CanvasImageSource, 0, 0, c.width, c.height);
+        tex.image = c; tex.needsUpdate = true;
+        cappedTex.add(tex.uuid);
+      }
+    }
+  });
+}
+
+/** Drive87: position-only vertex-cluster decimation for shadow
+ *  proxies (indexed or soup input). Depth pass reads position
+ *  only, so normal/uv/color would be pure VRAM waste. Cluster
+ *  centroid like decimateCluster; degenerate tris dropped. */
+export function decimateShadowGeometry(geo: THREE.BufferGeometry,
+    cell: number): THREE.BufferGeometry {
+  const pos = geo.getAttribute('position');
+  const clusters = new Map<string, number>();
+  const outPos: number[] = [], counts: number[] = [];
+  const remap = new Uint32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const key = Math.round(x / cell) + ',' + Math.round(y / cell)
+      + ',' + Math.round(z / cell);
+    let idx = clusters.get(key);
+    if (idx === undefined) {
+      idx = counts.length; clusters.set(key, idx); counts.push(0);
+      outPos.push(0, 0, 0);
+    }
+    remap[i] = idx; counts[idx]++;
+    outPos[idx * 3] += x; outPos[idx * 3 + 1] += y;
+    outPos[idx * 3 + 2] += z;
+  }
+  for (let i = 0; i < counts.length; i++) {
+    outPos[i * 3] /= counts[i]; outPos[i * 3 + 1] /= counts[i];
+    outPos[i * 3 + 2] /= counts[i];
+  }
+  const idxArr: number[] = [];
+  const src = geo.index;
+  const n = src ? src.count : pos.count;
+  for (let t = 0; t + 2 < n; t += 3) {
+    const a = remap[src ? src.getX(t) : t];
+    const b = remap[src ? src.getX(t + 1) : t + 1];
+    const c = remap[src ? src.getX(t + 2) : t + 2];
+    if (a !== b && b !== c && a !== c) idxArr.push(a, b, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position',
+    new THREE.Float32BufferAttribute(outPos, 3));
+  g.setIndex(idxArr);
+  g.computeBoundingSphere();
+  return g;
 }
 
 function prep(root: THREE.Object3D) {
@@ -507,7 +609,7 @@ function castColour(key: string, bone: string,
 // one flat material each) = ~212 draws for 5 NPCs. Bake material colour into
 // vertex colours and merge all prims sharing a skeleton into ONE SkinnedMesh.
 function mergeSkinned(model: THREE.Object3D, url: string,
-    variant?: NpcVariant) {
+    variant?: NpcVariant, name = '') {
   const key = castKey(url);
   const meshes: THREE.SkinnedMesh[] = [];
   model.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) meshes.push(m); });
@@ -540,6 +642,7 @@ function mergeSkinned(model: THREE.Object3D, url: string,
     const colors = new Float32Array(n * 3);
     const bones = m.skeleton?.bones ?? [];
     const plain = /eye|face_features/i.test(mat?.name ?? '');
+    const zones = new Float32Array(n); // Drive126 aZone bake
     // Drive60 w06 white fallback: white material + no COLOR_0 + no
     // map is the hero white-bug shape; it used to bake a white
     // villager. Dress it by person+bone instead (theme.ts).
@@ -549,11 +652,23 @@ function mergeSkinned(model: THREE.Object3D, url: string,
       let r = (existing ? existing.getX(i) : 1) * col.r;
       let g = (existing ? existing.getY(i) : 1) * col.g;
       let b = (existing ? existing.getZ(i) : 1) * col.b;
+      const r0 = r, g0 = g, b0 = b; // pre-dye, for zone bands
       if (!plain && bones.length) {
         let k = 0;
         for (let j = 1; j < 4; j++)
           if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j;
         const bone = bones[si.getComponent(i, k)]?.name ?? '';
+        // Drive126 lane-npc zone: same bone+hue bands castColour
+        // trusts (skin test / near-black head hair / light cloth);
+        // everything else cloth. Plain eye/face prims = skin.
+        const skinBand = r0 > g0 && g0 > b0 && r0 < .55
+          && g0 / r0 > .28 && g0 / r0 < .5
+          && b0 / r0 > .06 && b0 / r0 < .32;
+        zones[i] = bone === 'Head' && Math.max(r0, g0, b0) < .07
+            && r0 > 0 && b0 / r0 < .5 ? 2
+          : skinBand && (bone === 'Head' || /^(hand|index|middle|pinky|ring|thumb|lowerarm|neck_01|clavicle)/.test(bone)) ? 1
+          : r0 > .3 && Math.min(r0, g0, b0) > .12 && b0 / r0 > .235 ? 3
+          : 0;
         if (whitePrim) [r, g, b] = npcFallbackColour(key, bone);
         else [r, g, b] = castColour(key, bone, r, g, b);
         // Drive61 wA per-instance colour variant: same-GLB villagers
@@ -576,7 +691,20 @@ function mergeSkinned(model: THREE.Object3D, url: string,
             [r, g, b] = fromHSV((h + variant.hueShift + 360) % 360,
               Math.min(1, s * variant.satMul), v * variant.valMul);
         }
-      } else if (whitePrim) {
+        // Drive126: per-person skin/hair (was GLB-identical).
+        // Bounded in npcGait; grade below still caps albedo.
+        if (variant && zones[i] === 1) {
+          r *= variant.skinMul; g *= variant.skinMul;
+          b *= variant.skinMul;
+        } else if (variant && zones[i] === 2
+            && variant.hairGrey > 0) {
+          const grey = Math.max(r, g, b) * 1.9 + .02;
+          const t = variant.hairGrey;
+          r += (grey * 1.02 - r) * t; g += (grey - g) * t;
+          b += (grey * .94 - b) * t;
+        }
+      } else if (plain) zones[i] = 1;
+      else if (whitePrim) {
         [r, g, b] = npcFallbackColour(key, 'spine_02');
       }
       // The flat per-prim colours read washed/toy under the sun: a touch of
@@ -594,6 +722,7 @@ function mergeSkinned(model: THREE.Object3D, url: string,
       colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
     }
     part.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    part.setAttribute('aZone', new THREE.BufferAttribute(zones, 1));
     if (!part.attributes.uv) part.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
     parts.push(part);
   }
@@ -610,9 +739,22 @@ function mergeSkinned(model: THREE.Object3D, url: string,
   // hero's envMapIntensity .10 (was default 1.0, 10x hero env),
   // and attachThemeDetail adds the weave grain the hero atlas
   // has and flat NPC vertex colours lacked. Same one draw.
+  // Drive126 lane-npc: zone-aware detail + per-person wear
+  // jitter inside law (rough .93-.98 / sheen .12-.20 / spec
+  // .18-.26; env pinned .10 = hero cloth, never above). Seth
+  // crisp, carriers dusty. Same one draw, same census name/kind.
+  const wear = variant?.clothWear ?? .5;
+  const personMat = themeMaterial('cloth',
+    { side: THREE.DoubleSide, name: `theme-cloth-${key}` });
+  personMat.roughness = .93 + .05 * wear;
+  personMat.sheen = .20 - .08 * wear;
+  personMat.specularIntensity = .26 - .08 * wear;
+  let seed = 0;
+  for (let i = 0; i < name.length; i++)
+    seed = (seed * 31 + name.charCodeAt(i)) % 997;
   const single = new THREE.SkinnedMesh(merged,
-    attachThemeDetail(themeMaterial('cloth',
-      { side: THREE.DoubleSide, name: `theme-cloth-${key}` }), 110));
+    attachNpcDetail(personMat, { seed,
+      pattern: variant?.pattern ?? 0, wear }));
   single.bind(first.skeleton, first.bindMatrix);
   first.parent?.add(single);
   for (const m of meshes) m.parent?.remove(m);
@@ -646,7 +788,7 @@ interface PaintSpec {
 // toward brick/dust, roughness up, clearcoat down and rougher: sun-faded
 // paint with a worn sheen, baked rust/dust in the atlases left to show.
 const PAINT: Record<string, PaintSpec> = {
-  pickup:  { tint: 0xd6c4bc, bedTint: 0xd6c4bc, metalness: .04, roughness: .52, clearcoat: .30, clearcoatRoughness: .42, fallback: 0x74302c },
+  pickup:  { tint: 0xd6c4bc, bedTint: 0xd6c4bc, metalness: .04, roughness: .60, clearcoat: .15, clearcoatRoughness: .55, fallback: 0x74302c }, // Drive177: was glossiest large body (.52/.30/.42) on textureless maroon; rusty fleet .58-.66 / clearcoat <=.16
   tractor: { tint: 0xe88a7e, metalness: .04, roughness: .60, clearcoat: .16, clearcoatRoughness: .55, fallback: 0x9c4034 },
   cycle:   { tint: 0xf2ede2, metalness: .18, roughness: .44, clearcoat: .45, clearcoatRoughness: .30, fallback: 0x35604e },
   scooter: { tint: 0xe8a89c, metalness: .04, roughness: .50, clearcoat: .42, clearcoatRoughness: .36, fallback: 0x9c463c },
@@ -660,6 +802,12 @@ const PAINT: Record<string, PaintSpec> = {
   sedan:   { tint: 0xf5efe6, metalness: .04, roughness: .58, clearcoat: .22, clearcoatRoughness: .5, fallback: 0xd8d2c4 },
   lorry:   { tint: 0xf2e8d8, metalness: .03, roughness: .66, clearcoat: .10, clearcoatRoughness: .6, fallback: 0xc7b299 },
   bike:    { tint: 0xf0e9e2, metalness: .06, roughness: .55, clearcoat: .25, clearcoatRoughness: .45, fallback: 0x5a4a42 },
+  bus: { tint: 0xf2e8d8, metalness: .03, roughness: .68, clearcoat: .08, clearcoatRoughness: .65, fallback: 0x8a7a5c },
+  ptruck: { tint: 0xf5efe4, metalness: .03, roughness: .58, clearcoat: .20, clearcoatRoughness: .5, fallback: 0x9c6a4a },
+  thar: { tint: 0xe8e2d2, metalness: .04, roughness: .62, clearcoat: .14, clearcoatRoughness: .55, fallback: 0x6a6a52 },
+  rpickup: { tint: 0xf0e4d4, metalness: .03, roughness: .68, clearcoat: .10, clearcoatRoughness: .6, fallback: 0x8a5a44 },
+  willys: { tint: 0xe6dcc4, metalness: .03, roughness: .68, clearcoat: .08, clearcoatRoughness: .65, fallback: 0x5c5a42 }, // Drive95 olive jeep, dusty
+  ttruck: { tint: 0xf2e6d2, metalness: .03, roughness: .58, clearcoat: .20, clearcoatRoughness: .5, fallback: 0x8a6a3a },
 };
 const PAINT_DEFAULT: PaintSpec = { tint: 0xf5efe4, metalness: .04, roughness: .56, clearcoat: .28, clearcoatRoughness: .45, fallback: 0x7a4a3a };
 
@@ -684,6 +832,12 @@ export const PAINT_VARIANTS: Record<string, [number, number, number][]> = {
   sedan:   [[1, 1, 1], [.88, .92, .80], [1.06, .92, .74]],   // taxi / sage / warm cream
   lorry:   [[1, 1, 1], [.86, .90, .78], [1.08, .86, .68]],
   bike:    [[1, 1, 1], [1.14, .78, .70], [.90, .96, .80]],
+  bus:     [[1, 1, 1], [1.05, .92, .74], [.92, .98, .80]],
+  ptruck:  [[1, 1, 1], [1.08, .88, .68], [.95, 1.0, .78]],
+  thar:    [[1, 1, 1], [.88, .96, .72], [1.10, .84, .64]],
+  rpickup: [[1, 1, 1], [1.06, .86, .66], [.90, .94, .76]],
+  willys:  [[1, 1, 1], [1.08, .92, .70], [.92, .98, .78]],
+  ttruck:  [[1, 1, 1], [1.06, .88, .68], [.94, 1.0, .80]],
 };
 /** Drive72 lane04 Digiboy paint rescue (measured on the GLBs, UV-
  *  sampled palette texel medians x baseColorFactor x COLOR_0):
@@ -706,6 +860,62 @@ export function paintFix(id: string, meshName: string):
     return { mul: [1.20, .64, .135] };
   if (id === 'bike' && /body_paint/.test(meshName))
     return { set: 0x8a3b2a };
+  // Drive96 lane-vehB census: thar atlas body texel median sRGB
+  // (38,38,38), p90 (66,85,53) -- near-black olive that merged
+  // with its own tyres (median 28) into one blob (Ratin: vehicles
+  // not rendered). Paint-only lift (tyre clone untouched) to a
+  // dusty olive read; variants still multiply on top.
+  if (id === 'thar') return { mul: [1.55, 1.48, 1.32] };
+  if (id === 'ptruck') return { mul: [1.12, 1.02, .88] }; // #11
+  if (id === 'ttruck') return { mul: [1.10, 1.00, .86] }; // Drive125 truckpaint
+  return null;
+}
+/** Drive78 lane11 Digiboy dark-cell rescue (Ratin: sedan "very
+ *  shit/boxy", bike "not proper", white tyres historically).
+ *  Measured on the shipped GLBs (base x COLOR_0 median x palette
+ *  texel median, linear): sedan trim (5,016 tris: bumpers/grille/
+ *  arches/interior) eff (.009,.006,.004) ~sRGB(30,25,20), bike
+ *  trim+fork_trim (11,318 of 18,382 tris: engine/frame/exhaust/
+ *  fork) the same near-black, sedan/lorry rim eff (.008,.005,.003)
+ *  — DARKER than the tyre (.021 after treatment), so each wheel
+ *  read as one black disc with no hub, and the bike as a black
+ *  blob around the maroon tank. A multiply cannot lift a
+ *  near-black texel (the bike-paint lesson above), and the same
+ *  prims flipped pale greige if the palette map died (base
+ *  .66/.62/.56, census whiteRisk only gates min>=.80). Drop the
+ *  map and set a dusty warm dark that separates from tyre black
+ *  and shadow while staying under the ochre/maroon paint;
+ *  COLOR_0 (.86-1.0) keeps the baked shading. Trade-off: the
+ *  ~10% bright palette cell in trim (chrome/mirror accents,
+ *  texel p90 sRGB 128-172) is lost to uniform dusty trim.
+ *  Bike rim texel is the bright cell (median sRGB 128, eff
+ *  ~.061) and already reads — untouched. */
+export function darkCellFix(id: string,
+    kind: 'trim' | 'rim' | 'seat' | 'glass'): number | null {
+  if (kind === 'trim' && (id === 'sedan' || id === 'bike'
+      || id === 'lorry')) return 0x453d33;
+  if (kind === 'rim' && (id === 'sedan' || id === 'lorry'))
+    return 0x5c554b;
+  // Drive79 laneH: seat is the same near-black palette cell
+  // (UV-sampled texel median sRGB(32,27,22) sedan+bike, base
+  // .88/.84/.78, COLOR_0 ~.97: eff linear ~.011, blacker than
+  // trim) — sedan cabin/bike saddle read as one black mass with
+  // trim/tyres. Worse, the seat dead-map fallback below is
+  // gated !vertexColors and Digiboy prims HAVE COLOR_0, so a
+  // dead palette map shipped base .88 x COLOR .97 = white seat.
+  // Set worn brown-black (separates from trim 0x453d33 + tyre,
+  // warm leather/vinyl), map dropped in every load state.
+  if (kind === 'seat' && (id === 'sedan' || id === 'bike'
+      || id === 'lorry')) return 0x4a3828;
+  // Drive79 laneH: sedan/lorry glass base (.094,.158,.179) x
+  // pale-greige texel x the 0x8fa5ad multiply = eff linear
+  // ~(.012,.026,.033): glasshouse blacker than trim, merging
+  // roof/pillars/interior into the slab Ratin called boxy.
+  // Set dusty blue-grey directly, map dropped (dead map would
+  // flip it pale); opacity/env glint unchanged, so the pane
+  // still reads as tinted glass over the cabin, not paint.
+  if (kind === 'glass' && (id === 'sedan' || id === 'lorry'))
+    return 0x66787e;
   return null;
 }
 /** Drive72 lane04 lamp lens colour by material name. Digiboy lamp
@@ -720,8 +930,43 @@ export function lampColour(name: string):
   if (/turnsignal|indicator/.test(n))
     return { color: 0x8a4a08, emissive: 0xe07a10 };
   if (/reverse/.test(n)) return { color: 0xd8d4c8, emissive: 0xf0ead8 };
-  if (/head|front/.test(n)) return { color: 0xd8d0b8, emissive: 0xffe9b8 };
+  // Drive86 lane-truck: Tacoma front_lights is the lamp HOUSING/DRL
+  // shell (x +-.47-.76, y .90-1.01, 112mm tall) around the 42mm
+  // headlights projector strip (y .93-.97). Both took the same cream
+  // diffuse+emissive, so the whole cluster read as one flat cream
+  // slab -- Ratin's "headlights wrong/different". Real Tacoma: dark
+  // smoked housing, bright projector. front_lights exists only on
+  // pickup.glb (fleet census), so no other gaadi moves.
+  if (/front/.test(n)) return { color: 0x1c1a17, emissive: 0xffd9a0 };
+  // Drive97: projector diffuse was cream 0xe8e2d0 = white slab in
+  // daylight; smoked chrome diffuse, emissive carries the lit read.
+  if (/head/.test(n)) return { color: 0x8f979c, emissive: 0xffe9b8 };
   return null;
+}
+/** Drive91 lane-vehicles: per-lamp FINISH, not just hue. The
+ *  merged-lamp material shipped one roughness .22 / metalness .1 /
+ *  envMapIntensity 1.0 (boot cap never sees GLB loads) for every
+ *  channel, so the Tacoma's dark housing glinted like polished
+ *  lens and the projector read as flat cream plastic -- part of
+ *  Ratin's "headlights wrong/different". Real cluster: matte
+ *  textured housing, chrome reflector/projector, glossy coloured
+ *  lenses. Baked per-vertex (aLampFinish) into the lamp merge. */
+export function lampFinish(name: string):
+    { roughness: number; metalness: number; env: number } {
+  const n = name.toLowerCase();
+  if (/front/.test(n)) return { roughness: .62, metalness: 0, env: .25 };
+  if (/head/.test(n)) return { roughness: .25, metalness: .35, env: .45 }; // Drive177: was glossiest finish on vehicle (chrome slab, no reflector read)
+  if (/reverse/.test(n)) return { roughness: .16, metalness: .05, env: .5 };
+  return { roughness: .2, metalness: .05, env: .45 };
+}
+/** Drive91: road-dust / sun-fade bands for body paint (rusty
+ *  theme). Twin of the aPaintDust bake in treatVehicle: dust
+ *  strongest at sill height, gone by waist; fade only on
+ *  roof-height panels. y = model-root metres. */
+export function paintDustMix(y: number): [number, number] {
+  const dust = Math.min(1, Math.max(0, (.85 - y) / .65));
+  const fade = Math.min(1, Math.max(0, (y - 1.25) / .55));
+  return [dust * dust, fade * .5];
 }
 export function paintVariantMul(id: string, variant: number): [number, number, number] {
   const list = PAINT_VARIANTS[id] ?? [[1, 1, 1]];
@@ -760,6 +1005,157 @@ export function truckRearWindowDiscard(
     && p.z >= w.z0 && p.z <= w.z1;
 }
 
+/** Drive93 lane-seated: rear-window openings, generalised from
+ *  the Drive52 truck discard. Seated hero was dead-rear invisible
+ *  in auto/bus/ptruck at every pitch and every chase-plausible
+ *  yaw bias (GLB triangle raycast, head grid seat+.62..+.92:
+ *  auto first light 32deg bias, ptruck 42deg, torso 0/9 at every
+ *  angle) because the GLBs paint solid wall where the real
+ *  gaadi has a window — auto canopy rear, bus rear wall, ptruck
+ *  cargo-rear doors + cab rear wall, lorry/rpickup cab rear wall
+ *  behind their glass prims. Discard body fragments inside each
+ *  rect (game coords, forward +Z, driver -X; shader reads the
+ *  baked aModelPos varying, so scaled-node prims like Digiboy
+ *  lorry cut in the same rect) and seated.ts dressVehicle lays
+ *  a clear glass pane in the aperture. Raycast with rects
+ *  applied, dead-rear rest head/torso: auto 0/0->9/12+6/9 @pitch
+ *  .08, bus 0/0->12/12+9/9, ptruck 0/0->12/12+6/9, lorry
+ *  3/0->12/0 @.12, rpickup 4/4->12/5 @.12 (chase.ts pitches).
+ *  Rects are window-sized, not body-sized: auto x+-.38/y1.18-
+ *  1.72 on the sloped canopy rear (tilt = pane slope dz/dy),
+ *  bus rear window offset to the driver half, ptruck cargo
+ *  window + cab window aligned on the driver sightline (cargo
+ *  interior is empty shell; a loaded cargo would block this —
+ *  named trade, Ratin verdict owed), lorry/rpickup cab rear
+ *  windows. Shadow stays solid (depth material has no discard,
+ *  Drive52 precedent). Fallback bodies need none: their cab box
+ *  is named glass and ensureCabGlass clears it. */
+export interface RearWindow {
+  x0: number; x1: number; y0: number; y1: number;
+  z0: number; z1: number;
+  /** Pane slope dz/dy for sloped apertures (auto canopy). */
+  tilt?: number;
+  /** Pane plane z at rect centre height (default rect centre;
+   *  auto canopy surface sits behind its discard-rect centre). */
+  paneZ?: number;
+}
+export const REAR_WINDOWS: Record<string, RearWindow[]> = {
+  truck: [{ x0: -TRUCK_REAR_WINDOW.halfW, x1: TRUCK_REAR_WINDOW.halfW,
+    y0: TRUCK_REAR_WINDOW.y0, y1: TRUCK_REAR_WINDOW.y1,
+    z0: TRUCK_REAR_WINDOW.z0, z1: TRUCK_REAR_WINDOW.z1 }],
+  // Drive94: z1 -.70->-.60 + y1 1.72->1.78 — the canopy crown
+  // strip (y1.75-1.76, z-.83..-.72) still hid the pagdi row
+  // dead-rear (head 9/12); rect now covers it, head 12/12 rest
+  // and fast, torso 6/9 stands (canopy sides/seat).
+  auto: [{ x0: -.38, x1: .38, y0: 1.18, y1: 1.78,
+    z0: -1.35, z1: -.60, tilt: .74, paneZ: -1.27 }],
+  bus: [{ x0: -1.0, x1: .4, y0: 1.95, y1: 2.65, z0: -4.60, z1: -4.28 }],
+  ptruck: [
+    { x0: -.95, x1: .35, y0: 1.85, y1: 2.60, z0: -3.75, z1: -3.30 },
+    // Drive94 cab y0 1.85->1.70: torso ray crosses the cab rear
+    // wall at y1.70-1.85 and the grip ray at y1.75-1.77, so the
+    // Drive93 window showed head only (torso 6/9, grip hidden);
+    // now torso 9/9 + hands on the wheel dead-rear. Taller than
+    // the other rects (.90) — a truck cab rear window, measured.
+    { x0: -.95, x1: .05, y0: 1.70, y1: 2.60, z0: .95, z1: 1.50 }],
+  lorry: [{ x0: -.75, x1: 0, y0: 1.25, y1: 1.70, z0: .35, z1: .60 }],
+  rpickup: [{ x0: -.80, x1: -.10, y0: 1.55, y1: 1.95,
+    z0: -.55, z1: -.15 }],
+  // Drive94: sedan/pickup rear glass is painted body_paint/body
+  // in the GLBs (no glass prim there), so the crown/head rows
+  // were roof/deck-hidden dead-rear (sedan head 8/12, pickup
+  // 9/12 at chase pitch .08). Rects sit on the real rear-glass
+  // slope (sedan blockers y1.51/z-.95 body_paint, pickup crown
+  // blocker y1.70/z-.90 body): sedan head 8->11/12 rest (12/12
+  // fast; last point is roof-edge, honest), pickup 9->12/12,
+  // torso stands (sedan 0/9 = driver seat back, pickup 6/9).
+  sedan: [{ x0: -.80, x1: -.05, y0: 1.22, y1: 1.55,
+    z0: -1.40, z1: -.80, tilt: .88, paneZ: -1.12 }],
+  pickup: [{ x0: -.75, x1: -.10, y0: 1.35, y1: 1.70,
+    z0: -1.00, z1: -.80 }],
+};
+/** Game-coords twin of the shader discard (test gate). */
+export function rearWindowDiscard(id: string,
+    p: { x: number; y: number; z: number }): boolean {
+  return (REAR_WINDOWS[id] ?? []).some(w =>
+    p.x >= w.x0 && p.x <= w.x1 && p.y >= w.y0 && p.y <= w.y1
+    && p.z >= w.z0 && p.z <= w.z1);
+}
+/** Drive97 lane-bus: door apertures. The code door leaves
+ *  (seated.ts ensureBusDoorPanel) swing, but the Mint shell wall
+ *  and cab_glass band behind them are continuous — without a
+ *  cut, opening the leaf reveals painted wall and entry still
+ *  clips through shell+glass. Discard shell/glass fragments in
+ *  the door sector on BOTH sides (passenger boarding +X,
+ *  driver cab -X; entry is either-side, Drive59). Rects hug
+ *  the side wall (|x|1.0-1.30: wall 1.145-1.169 lower tapering
+ *  to 1.043@y2.25, front corner x1.253 only z>3.95) and match
+ *  the leaf coverage: main leaf z3.38-3.92 full height, rear
+ *  panel z3.18-3.38 above the arch (y.90). The shut leaf +
+ *  fixed jamb seals cover the cut; the door window stays open
+ *  (framed by leaf stiles/head/glazing bar). NOT in
+ *  REAR_WINDOWS: ensureRearWindowPanes must not lay a rear
+ *  pane across the doorway. Shadow stays solid (depth material
+ *  has no discard, rear-window precedent). */
+export const BUS_DOOR_APERTURES: RearWindow[] = [
+  { x0: 1.0, x1: 1.30, y0: .40, y1: 2.20, z0: 3.36, z1: 3.94 },
+  { x0: 1.0, x1: 1.30, y0: .88, y1: 2.20, z0: 3.16, z1: 3.36 },
+  { x0: -1.30, x1: -1.0, y0: .40, y1: 2.20, z0: 3.36, z1: 3.94 },
+  { x0: -1.30, x1: -1.0, y0: .88, y1: 2.20, z0: 3.16, z1: 3.36 },
+];
+/** Game-coords twin of the door-aperture discard (test gate). */
+export function busDoorDiscard(
+    p: { x: number; y: number; z: number }): boolean {
+  return BUS_DOOR_APERTURES.some(w =>
+    p.x >= w.x0 && p.x <= w.x1 && p.y >= w.y0 && p.y <= w.y1
+    && p.z >= w.z0 && p.z <= w.z1);
+}
+/** Drive126 lane-seats: door apertures for thar/rpickup/ptruck/
+ *  ttruck, BUS_DOOR_APERTURES generalised. Rects hug the ENTRY
+ *  door sector (x band halfWidth-.18..halfWidth+.12, z doorZ+-.45,
+ *  y step-.08..seat+.90) both sides; seated.ts CODE_DOORS leaves
+ *  cover the cut shut and swing on entry. [proposed] sockets, so
+ *  rect-vs-wall/arch fit is probe/screenshot-gated (REPORT.md);
+ *  tyre/rim/lamp kinds never discard, shadow stays solid. */
+export const DOOR_APERTURES: Record<string, RearWindow[]> = {
+  thar: [
+    { x0: .78, x1: 1.08, y0: .42, y1: 1.72, z0: -.35, z1: .55 },
+    { x0: -1.08, x1: -.78, y0: .42, y1: 1.72, z0: -.35, z1: .55 }],
+  rpickup: [
+    { x0: .84, x1: 1.14, y0: .44, y1: 1.78, z0: -.15, z1: .75 },
+    { x0: -1.14, x1: -.84, y0: .44, y1: 1.78, z0: -.15, z1: .75 }],
+  ptruck: [
+    { x0: 1.04, x1: 1.34, y0: .52, y1: 2.32, z0: 1.95, z1: 2.85 },
+    { x0: -1.34, x1: -1.04, y0: .52, y1: 2.32, z0: 1.95, z1: 2.85 }],
+  ttruck: [
+    { x0: 1.09, x1: 1.39, y0: .52, y1: 2.45, z0: 2.45, z1: 3.35 },
+    { x0: -1.39, x1: -1.09, y0: .52, y1: 2.45, z0: 2.45, z1: 3.35 }],
+};
+/** Game-coords twin of the door-aperture discard (test gate). */
+export function doorApertureDiscard(id: string,
+    p: { x: number; y: number; z: number }): boolean {
+  return (DOOR_APERTURES[id] ?? []).some(w =>
+    p.x >= w.x0 && p.x <= w.x1 && p.y >= w.y0 && p.y <= w.y1
+    && p.z >= w.z0 && p.z <= w.z1);
+}
+/** GLSL discard clause for one vehicle's rects. aModelPos is
+ *  baked in MODEL-ROOT space (GLB local: nose -Z, driver +X);
+ *  game x/z are its negation (rotY PI wrap), so each rect maps
+ *  to x[-x1,-x0] z[-z1,-z0]. Empty string = no windows. */
+function rearWindowGlsl(id: string): string {
+  const rects = [...(REAR_WINDOWS[id] ?? []),
+    ...(id === 'bus' ? BUS_DOOR_APERTURES : []),
+    ...(DOOR_APERTURES[id] ?? [])]; // Drive126 code doors
+  if (!rects?.length) return '';
+  const f = (n: number) => n.toFixed(4); // GLSL: float<=int is a compile error
+  const clause = rects.map(w =>
+    `(vModelPos.x >= ${f(-w.x1)} && vModelPos.x <= ${f(-w.x0)}`
+    + ` && vModelPos.y >= ${f(w.y0)} && vModelPos.y <= ${f(w.y1)}`
+    + ` && vModelPos.z >= ${f(-w.z1)} && vModelPos.z <= ${f(-w.z0)})`)
+    .join(' || ');
+  return `\n if (${clause}) discard;`;
+}
+
 // Never recoloured: plates, cargo, dash/interior, mirrors, grille.
 const NEVER_PAINT = /plate|crate|sack|mirror|grille|dash|interior/i;
 const GLASS_NAME = /glass|window|windshield/i;
@@ -775,16 +1171,47 @@ const TRIM = /bumper|misc|pipe|iron|chrome|exhaust|^trim$/i; // Drive59 w07: Dig
 // Body-paint-sounding names. `bed` gets the darker bedTint; mudguards
 // (tractor daak_wheelFlapM) are paint despite the "wheel" in the name.
 const PAINT_NAME = /body|hull|paint|frame|flap|fender|mudguard|bed/i;
-const TYRE_NAME = /tire|tyre/i;
+const TYRE_NAME = /tire|tyre|wheelo/i; // Drive96: willys wheelo=outer tyre prim (whiln=inner rim, below)
+// Drive96 TYRE-MATERIAL-LAW (Ratin: "tyres not rendered properly,
+// all vehicles"). Census of all 15 fleet GLBs (lane-tyre REPORT):
+// effective tyre albedo spanned ~10x across the fleet (pickup map
+// median sRGB 24 / thar 28 / ttruck 29x.80 base vs truck atlas
+// 77-85 / tractor 58), so under one sun (3.45) + hemi (.58) +
+// PMREM env + ACES some tyres vanished black and others read pale
+// brown-grey. TYRE_MUL normalises the decoded-map / vertex-colour
+// diffuse multiplier per gaadi toward eff. linear albedo ~.025-.035
+// (dusty rubber), from measured wheel-UV texel medians x base x
+// COLOR_0. It is a multiplier on authored colour only: tread/hub
+// detail in the map is preserved, hue ratios are preserved, and
+// the dead-map branch still drops to fallback rubber (never white
+// in any load state). auto/scooter measured ~.03 already: .88 kept.
+export const TYRE_MUL: Record<string, number> = {
+  pickup: 2.5, cycle: .88, tractor: .75, scooter: .88, auto: .88,
+  truck: .45, sedan: 1.35, lorry: 1.35, bike: 1.35, bus: 1.5,
+  ptruck: 1.35, rpickup: .9, thar: 2.5, willys: .8, ttruck: 2.5,
+};
 
 type Treatment = 'paint' | 'bed' | 'tyre' | 'rim' | 'trim' | 'glass' | 'lamp' | 'lampLens' | 'seat' | 'cloth';
 
 // MeshPhysicalMaterial with the source's maps/flags carried over (its .copy()
 // chokes on a plain MeshStandardMaterial source, so copy by hand).
 function physicalFrom(src: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial {
+  // Drive96 lane-vehB census: Mint bus/ptruck/thar/rpickup ship ONE
+  // Material_0 with a packed ORM texture as metallicRoughnessTexture
+  // and NO occlusionTexture, so the baked AO in the R channel was
+  // never sampled (flat/washed arches, cab, bed) while the G channel
+  // multiplied the paint-spec roughness down to ~.48-.71 (glossier
+  // than spec, toy read). Restore AO from the ORM R channel and
+  // drop the roughness/metalness slots: PAINT spec roughness/
+  // metalness (set by caller) is the finish truth, diffuse+normal+
+  // AO carry the authored variation.
+  const orm = !src.aoMap && src.roughnessMap
+    && /orm/i.test(src.roughnessMap.name || '') ? src.roughnessMap : null;
   const mat = new THREE.MeshPhysicalMaterial({
-    map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap,
-    metalnessMap: src.metalnessMap, aoMap: src.aoMap, alphaMap: src.alphaMap,
+    map: src.map, normalMap: src.normalMap,
+    roughnessMap: orm ? null : src.roughnessMap,
+    metalnessMap: orm ? null : src.metalnessMap,
+    aoMap: src.aoMap ?? orm, alphaMap: src.alphaMap,
     emissiveMap: src.emissiveMap, vertexColors: src.vertexColors,
     flatShading: src.flatShading, side: src.side, transparent: src.transparent,
     opacity: src.opacity, alphaTest: src.alphaTest,
@@ -796,7 +1223,7 @@ function physicalFrom(src: THREE.MeshStandardMaterial): THREE.MeshPhysicalMateri
   mat.roughness = src.roughness;
   mat.metalness = src.metalness;
   mat.normalScale.copy(src.normalScale);
-  mat.aoMapIntensity = src.aoMapIntensity;
+  mat.aoMapIntensity = orm ? .85 : src.aoMapIntensity;
   sharpen(mat.map);
   return mat;
 }
@@ -839,6 +1266,11 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
     const std = src as THREE.MeshStandardMaterial;
     if (kind === 'paint' || kind === 'bed') {
       const phys = physicalFrom(std);
+      if (phys.map && !mapDecoded(phys.map)) {
+        phys.map = null; phys.color.setHex(spec.fallback);
+        phys.userData.paintFallback = true;
+      }
+      phys.alphaTest = 0; phys.transparent = false;
       phys.color.multiply(new THREE.Color(kind === 'bed' ? (spec.bedTint ?? spec.tint) : spec.tint));
       phys.color.multiply(new THREE.Color(vmul[0], vmul[1], vmul[2])); // B33 variant tint-multiply
       if (fix?.mul) phys.color.multiply(new THREE.Color(...fix.mul)); // Drive72 lane04 sedan shell->door ochre
@@ -846,76 +1278,143 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
         phys.map = null; phys.color.setHex(fix.set);
         phys.color.multiply(new THREE.Color(vmul[0], vmul[1], vmul[2]));
       }
+      // Drive94 lane-bus (Ratin live Drive91: "bus not rendered,
+      // literally empty, see the environment through it"): the
+      // Mint bus is ONE hollow shell (body 14,949 tris, single
+      // Material_0, doubleSided absent) with the window band
+      // (glass y1.30-2.15, both sides + front) split into a
+      // clear cab_glass prim. Looking through that glass, the
+      // far wall's inner faces are backfaces and culled, so the
+      // bus read as a see-through shell with no interior at all
+      // (ensureContactProps never built one for bus). DoubleSide
+      // paint makes every wall solid from every angle; seated.ts
+      // ensureBusInterior builds the real interior inside it, so
+      // the mirrored-atlas inner face is only a backstop behind
+      // panels/seats, never the visible surface. Same hollow-
+      // shell class likely on ptruck/rpickup/thar — bus only
+      // here, Ratin's named vehicle; extend on his verdict.
+      if (id === 'bus') phys.side = THREE.DoubleSide;
+      // B1: willys basemat BLEND at alpha 1 -> opaque body.
+      if (id === 'willys' && std.name === 'basemat'
+          && phys.opacity >= .99) {
+        phys.transparent = false; phys.alphaTest = 0; phys.depthWrite = true;
+      }
       phys.metalness = spec.metalness;
       phys.roughness = kind === 'bed' ? Math.min(.68, spec.roughness + .18) : spec.roughness;
       phys.clearcoat = kind === 'bed' ? spec.clearcoat * .35 : spec.clearcoat;
       phys.clearcoatRoughness = spec.clearcoatRoughness;
-      if (id === 'truck' && kind === 'paint') {
-        // Drive52 w02 rear-window discard (see TRUCK_REAR_WINDOW).
-        // Shader position is GLB-local (nose -Z, model wrapped
-        // rotY PI), so game z .88-1.02 is local z -1.02..-.88;
-        // x is symmetric, y unchanged. Shadow depth material is
-        // not patched: the wall still casts as solid (a window-
-        // shaped light leak in the shadow would be wronger).
-        const w = TRUCK_REAR_WINDOW;
+      { // Drive91: dust/fade shader on every paint/bed material.
+        // aPaintDust (dust,fade) baked per-vertex in model-root
+        // space below (local position unusable: Digiboy prims are
+        // unit cubes under scaled nodes, doors offset -1m).
+        // Missing attribute reads 0 in WebGL = clean paint.
+        // Drive52 w02 rear-window discard (truck) generalised
+        // Drive93 to REAR_WINDOWS gaadis; aModelPos baked in
+        // model-root space below (prim-local position is a unit
+        // cube on Digiboy lorry). Shadow stays solid.
+        // Drive94: bed boards too (rpickup/pickup bed prim in a
+        // rect would veil the aperture paint-only left open).
+        const winGlsl = rearWindowGlsl(id);
+        // Drive177 tacoma: textureless body (no map/normal/AO)
+        // swept sun glint as one clean sheet; height-only dust
+        // gave no lateral variation. Pickup-only low-freq value
+        // noise on aModelPos.xz (already declared+baked for the
+        // rear-window discard, carried by merge/far-proxy):
+        // diffuse +-.12 centred, roughness +0..+.15. No texture.
+        const tacNoise = id === 'pickup';
+        const needMpos = !!winGlsl || tacNoise;
         phys.onBeforeCompile = sh => {
-          sh.vertexShader = 'varying vec3 vTruckLocal;\n'
+          sh.vertexShader = 'attribute vec2 aPaintDust;\n'
+            + 'varying vec2 vPaintDust;\n'
+            + (needMpos ? 'attribute vec3 aModelPos;\n'
+              + 'varying vec3 vModelPos;\n' : '')
             + sh.vertexShader.replace('#include <begin_vertex>',
-              '#include <begin_vertex>\n vTruckLocal = position;');
-          sh.fragmentShader = 'varying vec3 vTruckLocal;\n'
-            + sh.fragmentShader.replace(
-              '#include <clipping_planes_fragment>',
-              '#include <clipping_planes_fragment>\n'
-              + ` if (abs(vTruckLocal.x) <= ${w.halfW}`
-              + ` && vTruckLocal.y >= ${w.y0}`
-              + ` && vTruckLocal.y <= ${w.y1}`
-              + ` && vTruckLocal.z >= ${-w.z1}`
-              + ` && vTruckLocal.z <= ${-w.z0}) discard;`);
+              '#include <begin_vertex>\n vPaintDust = aPaintDust;'
+              + (needMpos ? '\n vModelPos = aModelPos;' : ''));
+          sh.fragmentShader = 'varying vec2 vPaintDust;\n'
+            + (needMpos ? 'varying vec3 vModelPos;\n' : '')
+            + (tacNoise
+              ? 'float tacHash(vec2 p) { return fract(sin(dot(p,'
+                + ' vec2(127.1, 311.7))) * 43758.5453); }\n'
+                + 'float tacVal(vec2 p) { vec2 i = floor(p);'
+                + ' vec2 f = fract(p); f = f * f * (3. - 2. * f);'
+                + ' return mix(mix(tacHash(i),'
+                + ' tacHash(i + vec2(1., 0.)), f.x),'
+                + ' mix(tacHash(i + vec2(0., 1.)),'
+                + ' tacHash(i + vec2(1., 1.)), f.x), f.y); }\n'
+              : '')
+            + sh.fragmentShader
+            .replace('#include <map_fragment>',
+              `#include <map_fragment>
+              ${tacNoise ? `float tacN = .65 * tacVal(vModelPos.xz
+                  * vec2(1.6, .75))
+                + .35 * tacVal(vModelPos.xz * vec2(4.3, 2.)
+                  + 13.1);
+              diffuseColor.rgb *= vec3(
+                1. + (tacN - .5) * .24,
+                1. + (tacN - .5) * .18,
+                1. + (tacN - .5) * .12);` : ''}
+              diffuseColor.rgb = mix(diffuseColor.rgb,
+                vec3(.145, .098, .052), vPaintDust.x * .38);
+              diffuseColor.rgb = mix(diffuseColor.rgb,
+                diffuseColor.rgb * vec3(1.06, 1.0, .9) + .018,
+                vPaintDust.y);`)
+            .replace('#include <roughnessmap_fragment>',
+              `#include <roughnessmap_fragment>
+              roughnessFactor = clamp(roughnessFactor
+                + vPaintDust.x * .28${tacNoise
+                  ? ' + max(tacN - .5, 0.) * .3' : ''}, .05, .95);`)
+            .replace('#include <clipping_planes_fragment>',
+              '#include <clipping_planes_fragment>' + winGlsl);
         };
-        phys.customProgramCacheKey = () => 'drive52-w02-truck-rear-window';
+        phys.customProgramCacheKey = () => winGlsl
+          ? `drive93-paint-dust+rear-window-${id}`
+            + (tacNoise ? '+drive177-tacoma-noise' : '')
+          : 'drive91-paint-dust';
       }
       mat = phys;
     } else {
       mat = std.clone();
       sharpen(mat.map);
+      if (kind !== 'glass' && kind !== 'lampLens') {
+        mat.alphaTest = 0; mat.transparent = false;
+      }
       if (kind === 'tyre') {
-        // Drive59 w04 WHITE TYRES (Ratin 2026-12-22: "vehicles still
-        // white tyres / not rendering properly"). The Drive3 lighten
-        // multiply (1.45,1.35,1.22) assumed a dark base colour; the
-        // Drive58 w11 GLB audit of all six vehicles proves the
-        // opposite: no COLOR_0 on any wheel prim, textured tyres
-        // have white/absent baseColorFactor (pickup Tires, tractor
-        // daak_*TireM absent; scooter/auto/truck atlas (1,1,1)) —
-        // darkness lives only in the map (wheel-UV medians sRGB
-        // 24-77). So the lift paled decoded rubber and a dead map
-        // (panel blob/CSP decode failure, the hero-white hole;
-        // vehicles had no dead-map fallback) shipped white x1.45,
-        // clipping to pure white under sun+hemi+env+ACES. Cycle's
-        // flat iron (.16,.17,.19 linear) lifted to mid-grey 132.
-        // Rubber is now never brighter than its source and never
-        // white in any load state: decoded map (or vertex colours)
-        // gets a dusty darken, clamped <=1 per channel first;
-        // no/dead map drops the map for fallback rubber (same
-        // 0x2e2a26 as fallbackTyreMat). Darken .88/.84/.78 is the
-        // w11collider value, picked over w11-white-tyres
-        // .72/.70/.66: authored medians are already dark (pickup
-        // 24 -> 19 under .72 re-creates the Drive3 "box without
-        // tyres" vanishing sidewall; .88 lands ~22-72, tread/hub
-        // detail kept) while the white failure was the >1 lift +
-        // dead map, both removed either way. Census gate:
-        // tyreWhite.test.ts (white-base + dead map fails census
-        // untreated, passes treated).
-        if (mapDecoded(mat.map) || mat.vertexColors)
-          mat.color.setRGB(Math.min(mat.color.r, 1) * .88,
-            Math.min(mat.color.g, 1) * .84,
-            Math.min(mat.color.b, 1) * .78);
-        else {
+        // Drive96 TYRE-MATERIAL-LAW composed over vehB (Drive125):
+        // TYRE_MUL albedo normalisation, opaque DoubleSide rubber,
+        // rough .88 dielectric, MR dropped AFTER vehB ORM->aoMap
+        // capture (aoMap kept, intensity .8), normal .6.
+        const mul = TYRE_MUL[id] ?? .88;
+        if (mapDecoded(mat.map) || mat.vertexColors) {
+          mat.color.setRGB(Math.min(mat.color.r, 1) * mul * .96,
+            Math.min(mat.color.g, 1) * mul * .92,
+            Math.min(mat.color.b, 1) * mul * .86);
+          if (!mapDecoded(mat.map)) {
+            const mx = Math.max(mat.color.r, mat.color.g, mat.color.b);
+            if (mx > .05) mat.color.multiplyScalar(.05 / mx);
+            mat.map = null;
+          }
+        } else {
           mat.map = null;
           mat.color.setHex(0x2e2a26);
-          mat.userData.tyreFallback = true; // qa-hook: dead-map rubber marker for census/QA
+          mat.userData.tyreFallback = true;
         }
-        mat.metalness = 0; // B33/L5: rubber is dielectric (was .10)
-        mat.roughness = .86; // >= .85 standard
+        if (!mat.aoMap && mat.roughnessMap
+            && /orm/i.test(mat.roughnessMap.name || '')) {
+          mat.aoMap = mat.roughnessMap; mat.aoMapIntensity = .8;
+        }
+        mat.metalness = 0; mat.roughness = .88;
+        mat.metalnessMap = null; mat.roughnessMap = null;
+        if (mat.normalMap) { sharpen(mat.normalMap);
+          mat.normalScale.multiplyScalar(.6); }
+        mat.transparent = false; mat.alphaTest = 0;
+        mat.opacity = 1; mat.depthWrite = true;
+        mat.side = THREE.DoubleSide;
+        mat.emissive.setRGB(0, 0, 0); mat.emissiveIntensity = 0;
+        const physT = mat as THREE.MeshPhysicalMaterial;
+        if (physT.isMeshPhysicalMaterial && physT.specularIntensity > .4)
+          physT.specularIntensity = .4;
+        mat.userData.treatment = 'tyre';
       } else if (kind === 'rim') {
         // Tacoma rim_main bakes near-black (.02) — pull rims toward dusty
         // steel so the hub reads from behind; rim_color (.3 grey) lands
@@ -928,34 +1427,85 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
         // dusty-steel .30; pickup rims (.25/.11) untouched.
         const rimMax = Math.max(mat.color.r, mat.color.g, mat.color.b);
         if (rimMax > .30) mat.color.multiplyScalar(.30 / rimMax);
+        // Drive78 lane11: sedan/lorry rim palette cell is
+        // near-black (see darkCellFix) — the cap above still
+        // left eff ~.004, blacker than the tyre. Set dusty
+        // steel directly, map dropped (dead-map pale disc too).
+        const rimFix = darkCellFix(id, 'rim');
+        if (rimFix !== null) { mat.map = null; mat.color.setHex(rimFix); }
         mat.metalness = .45;
-        mat.roughness = .42;
+        // Drive96: cycle spokes are rusty matte (.70, matte merge
+        // band) so tyre+spokes merge back to ONE draw per wheel
+        // with colours baked per-vertex — the tyre/rim split must
+        // not cost +2 near draws (fleet ceiling 148). Other rims
+        // keep the .42 alloy glint.
+        mat.roughness = id === 'cycle' ? .70 : .42;
+        // Drive96 lane-tacoma (Ratin Drive95: Tacoma/tyres not
+        // rendered properly): rim_color still landed .247 linear
+        // at metal .45/env .55 — a pale alloy disc that reads as
+        // the white part of the wheel against the dark tyre and
+        // black arch (ortho census). Dusty steel, not showroom
+        // alloy: darken + matter, pickup only (Digiboy rims keep
+        // their Drive64/78 values).
+        if (id === 'pickup') {
+          mat.color.multiplyScalar(.62);
+          mat.metalness = .35; mat.roughness = .5;
+        }
+        // Drive96: hub/rim is solid metal — same alpha/side law
+        // as the tyre (no BLEND/MASK holes, no culled inner hub).
+        mat.transparent = false; mat.alphaTest = 0;
+        mat.opacity = 1; mat.depthWrite = true;
+        mat.side = THREE.DoubleSide;
       } else if (kind === 'glass') {
         // prep() turned BLEND glass into alphaTest cutout: alpha .38 < .45
         // discarded every fragment (auto had no windshield). Restore real
         // glass: dark blue-grey, sharp sun glint, see-through, no depth write.
-        mat.color.multiply(new THREE.Color(0x8fa5ad));
+        const glassFix = darkCellFix(id, 'glass'); // Drive79 laneH
+        if (glassFix !== null) {
+          mat.map = null; mat.color.setHex(glassFix);
+        } else if (id === 'pickup' || id === 'ttruck') {
+          // Drive126: ttruck truckmat1 atlas map would paint the
+          // pane; dusty blue-grey direct, as pickup. Player cab
+          // clears to .07 in seated.ts ensureCabGlass.
+          // Drive96 lane-tacoma: Tacoma glass base (.008,.013,
+          // .018) x the 0x8fa5ad multiply = (.002,.005,.008) at
+          // opacity .55 — parked/traffic cab is a black hole
+          // merging with plastic/arch/tyre (player glass is
+          // cleared separately in seated.ts). Set dusty
+          // blue-grey directly, like the Drive79 sedan fix.
+          mat.map = null; mat.color.setHex(0x46565c);
+        } else mat.color.multiply(new THREE.Color(0x8fa5ad));
         mat.transparent = true;
-        mat.opacity = Math.min(.55, Math.max(.42, mat.opacity));
+        mat.opacity = id === 'pickup' ? .42
+          : Math.min(.55, Math.max(.42, mat.opacity));
         mat.alphaTest = 0;
         mat.depthWrite = false;
         mat.side = THREE.DoubleSide;
         mat.metalness = .1;
-        mat.roughness = .07;
+        // Drive177: Tacoma glass .07 was sharper than its lamp
+        // lens (hard sun streak over hollow cab); pickup only --
+        // fleet glass keeps .07 (drive79LaneH sedan pin).
+        mat.roughness = id === 'pickup' ? .16 : .07;
       } else if (kind === 'lamp') {
         // Dark by default (tail dim .18): state drives emissiveIntensity
         // via userData.lamps; colour kept as the emissive colour.
-        mat.metalness = .1;
-        mat.roughness = .22;
+        const fin = lampFinish(mat.name); // Drive91 per-lamp finish
+        mat.metalness = fin.metalness;
+        mat.roughness = fin.roughness;
         const lc = lampColour(mat.name); // Drive72 lane04 grey-lens fix
         if (lc) { mat.color.setHex(lc.color); mat.emissive.setHex(lc.emissive); }
         else mat.emissive.copy(mat.color);
         mat.emissiveIntensity = /rear_lights/i.test(mat.name) ? .18 : 0;
       } else if (kind === 'lampLens') {
+        // Drive79 laneI: Tacoma headlights_glass ships near-black
+        // (.071 linear) at alpha .83; opacity .35 still veiled the
+        // lens dark/different from every other lamp. Clear cover:
+        // pale tint, .16 opacity — reflector + DRL read through it.
+        mat.color.setHex(0x9fb4ba); // Drive97 smoked cover
         mat.metalness = .1;
-        mat.roughness = .12;
+        mat.roughness = .22; // Drive177: glossy veil over chrome slab -> matte cover
         mat.transparent = true;
-        mat.opacity = .35;
+        mat.opacity = .10;
         mat.alphaTest = 0;
         mat.depthWrite = false;
         mat.emissiveIntensity = 0;
@@ -967,7 +1517,12 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
         // base) as a white saddle/seat/canopy in the sun. Decoded
         // map or vertex colours keep their authored colour; dead
         // map drops to worn leather / dusty canvas.
-        if (!mat.vertexColors
+        const seatFix = kind === 'seat'
+          ? darkCellFix(id, 'seat') : null; // Drive79 laneH
+        if (seatFix !== null) {
+          mat.map = null; mat.color.setHex(seatFix);
+          mat.userData.seatFallback = true;
+        } else if (!mat.vertexColors
             && ((mat.map && !mapDecoded(mat.map))
               || (!mat.map
                 && Math.min(mat.color.r, mat.color.g, mat.color.b) > .8))) {
@@ -995,7 +1550,34 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
           // Drive59 Digiboy trim = interior plastic/cargo/chrome
           // folded into one dusty matte material in preprocess
           // (rough .85 authored): keep it, no metal sheen.
+          // Drive78 lane11: its palette cell is near-black
+          // (darkCellFix) — set dusty warm dark, map dropped,
+          // so bumpers/arches/engine/fork separate from the
+          // tyre/shadow black in every load state.
+          const trimFix = darkCellFix(id, 'trim');
+          if (trimFix !== null) {
+            mat.map = null; mat.color.setHex(trimFix);
+          }
           mat.metalness = 0; mat.roughness = Math.max(.8, mat.roughness);
+        } else if (id === 'pickup' && /plastic|^dark$|mirror/i.test(name)) {
+          // Drive96 lane-tacoma (Ratin Drive95): Tacoma plastic
+          // (2,413 tris: arches/bumpers/bed/grille surround) +
+          // dark (467 tris, base 0,0,0) matched no name rule and
+          // fell into the shared-material paint fallback — clear-
+          // coat paint at roughness .52/env .55, specular reset
+          // to 1.0 (authored KHR specular 0/.22), merged into
+          // the body soup. Glossy black arches merged with the
+          // tyre; pure-black dark was a lightless hole. Mirrors
+          // were NEVER_PAINT-untreated: base .35 grey-blue,
+          // metal .7, env 1.0 = white slabs. Matte dusty trim
+          // for all three (names exist only on pickup.glb in
+          // the fleet census); clone keeps authored specular.
+          mat.map = null;
+          mat.color.setHex(/mirror/i.test(name) ? 0x6a6e70
+            : /plastic/i.test(name) ? 0x453c33 : 0x2b251f); // Drive177: was near-black void merging with tyre/arch
+          mat.metalness = /mirror/i.test(name) ? .3 : 0; // Drive177: mirror was bright slab beside matte trim
+          mat.roughness = /mirror/i.test(name) ? .4
+            : /plastic/i.test(name) ? .92 : .95;
         } else {
           mat.metalness = .22; mat.roughness = .55;
         }
@@ -1024,18 +1606,139 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
     // windshield glint (opacity .2 player cab still reads clear).
     mat.envMapIntensity = kind === 'tyre' ? .25
       : kind === 'seat' || kind === 'cloth' ? .3
-      : kind === 'glass' || kind === 'lampLens' ? .8
-      : kind === 'lamp' ? .4 : .55;
+      // Drive96: Tacoma matte trim + glass env caps (above).
+      : kind === 'trim' && id === 'pickup' && /plastic|^dark$/i.test(mat.name) ? .3
+      : kind === 'trim' && id === 'pickup' && /mirror/i.test(mat.name) ? .35
+      : kind === 'glass' && id === 'pickup' ? .4 // Drive177: was .5
+      : kind === 'lampLens' ? .25 // Drive177: lens veil env cap (was .35)
+      : kind === 'rim' && id === 'pickup' ? .4 // Drive177: rim env was default .55 (pale disc in black arch)
+      : kind === 'glass' ? .8
+      : kind === 'lamp' ? lampFinish(mat.name).env : .55;
+    // Drive97 lane-bus: the cab_glass band crosses the door
+    // sector; discard it there or the open leaf still has a
+    // pane across the doorway. Paint/trim already discard via
+    // rearWindowGlsl (now incl. BUS_DOOR_APERTURES). Glass on
+    // every other gaadi is untouched. ensureCabGlass preserves
+    // onBeforeCompile across its clone (seated.ts).
+    if ((id === 'bus' || DOOR_APERTURES[id]) && kind === 'glass') {
+      const winGlsl = rearWindowGlsl(id);
+      mat.onBeforeCompile = sh => {
+        sh.vertexShader = 'attribute vec3 aModelPos;\n'
+          + 'varying vec3 vModelPos;\n'
+          + sh.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\n vModelPos = aModelPos;');
+        sh.fragmentShader = 'varying vec3 vModelPos;\n'
+          + sh.fragmentShader.replace(
+            '#include <clipping_planes_fragment>',
+            '#include <clipping_planes_fragment>' + winGlsl);
+      };
+      mat.customProgramCacheKey = () => `drive126-door-glass-${id}`;
+    }
+    // Drive93: rear-window discard on the non-paint body kinds
+    // too (lorry cab rear wall is body_paint AND trim prims;
+    // paint alone would leave a trim veil over the aperture).
+    // Glass/lamp/tyre/rim never sit in a window rect.
+    if (kind === 'trim' || kind === 'cloth' || kind === 'seat') {
+      const winGlsl = rearWindowGlsl(id);
+      if (winGlsl) {
+        mat.onBeforeCompile = sh => {
+          sh.vertexShader = 'attribute vec3 aModelPos;\n'
+            + 'varying vec3 vModelPos;\n'
+            + sh.vertexShader.replace('#include <begin_vertex>',
+              '#include <begin_vertex>\n vModelPos = aModelPos;');
+          sh.fragmentShader = 'varying vec3 vModelPos;\n'
+            + sh.fragmentShader.replace(
+              '#include <clipping_planes_fragment>',
+              '#include <clipping_planes_fragment>' + winGlsl);
+        };
+        mat.customProgramCacheKey = () =>
+          `drive93-rear-window-${id}-${kind}`;
+      }
+    }
+    // Drive94: bus/ptruck/rpickup/thar ship a single-sided atlas
+    // (Material_0 doubleSided=false); through the rear window /
+    // thar's open rear glass the interior walls were backface-
+    // culled, so the cab read as a hollow shell around the hero
+    // (see-through far wall). Body kinds render both faces on
+    // window gaadis + thar; tyres/glass/lamps untouched. Fill
+    // cost only, no new draws; shadow depth stays solid.
+    if ((REAR_WINDOWS[id]?.length || DOOR_APERTURES[id]?.length)
+        && (kind === 'paint' || kind === 'bed' || kind === 'trim'
+          || kind === 'cloth' || kind === 'seat'))
+      mat.side = THREE.DoubleSide;
     mat.userData.treatment = kind; // Drive69 lane07: merge/proxy anti-white caps read this
     clones.set(key, mat);
     return mat;
   };
+  const untreatedClones = new Map<string, THREE.MeshStandardMaterial>();
+  const untreatedClone = (src: THREE.MeshStandardMaterial) => {
+    const hit = untreatedClones.get(src.uuid);
+    if (hit) return hit;
+    const mat = src.clone(); sharpen(mat.map);
+    mat.envMapIntensity = Math.min(mat.envMapIntensity ?? 1, .55);
+    if (mat.map && !mapDecoded(mat.map) && !mat.vertexColors
+        && Math.min(mat.color.r, mat.color.g, mat.color.b) > .8) {
+      mat.map = null; mat.color.setHex(0x8a7a5c);
+    }
+    untreatedClones.set(src.uuid, mat); return mat;
+  };
+  // Drive96 classification law: a wheel is identified by ANY
+  // ancestor name, not mesh.name alone. GLTFLoader names multi-prim
+  // children after the meshDef (cycle wheel prims ship as mesh_2 /
+  // mesh_2_1 under wheel_F_mesh, so the old /wheel/ mesh-name test
+  // classified cycle tyres as metallic 'iron' trim), and single-
+  // prim children after the node (Mint wheel_FL). Ancestor walk
+  // covers both. Within one wheel group, unnamed prims split by
+  // radial extent: the full-diameter prim is tyre, a prim under
+  // .92x that diameter is rim/hub (cycle tyre .60/.66 m vs
+  // spokes .50/.56 m; willys wheelo vs whiln .68x). Named
+  // tyre/rim materials always win over the geometry split.
+  const wheelAncestor = (o: THREE.Object3D): THREE.Object3D | null => {
+    for (let a: THREE.Object3D | null = o; a && a !== model;
+        a = a.parent)
+      if (/wheel/i.test(a.name)
+          && !/flap|fender|mudguard/i.test(a.name)) return a;
+    return null;
+  };
+  const geoKind = new Map<string, 'tyre' | 'rim'>();
+  {
+    const groups = new Map<string, THREE.Mesh[]>();
+    model.traverse(o => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const anc = wheelAncestor(m);
+      if (!anc) return;
+      const list = groups.get(anc.uuid) ?? [];
+      list.push(m); groups.set(anc.uuid, list);
+    });
+    const radial = (m: THREE.Mesh) => {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const sz = new THREE.Vector3();
+      m.geometry.boundingBox!.getSize(sz);
+      const ws = new THREE.Vector3();
+      m.getWorldScale(ws);
+      return Math.max(sz.x * Math.abs(ws.x), sz.y * Math.abs(ws.y),
+        sz.z * Math.abs(ws.z));
+    };
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const maxR = Math.max(...list.map(radial));
+      if (!(maxR > 0)) continue;
+      for (const m of list)
+        geoKind.set(m.uuid, radial(m) < .92 * maxR ? 'rim' : 'tyre');
+    }
+  }
   model.traverse(o => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
-    const isWheelMesh = /wheel/i.test(mesh.name);
+    const isWheelMesh = !!wheelAncestor(mesh);
     const classify = (mat: THREE.Material): Treatment | null => {
       const name = mat.name || '';
+      // Drive125 B1 willys: basemat body paint (scoped), spare
+      // whiln rim / wheelo tyre law, never paint.
+      if (id === 'willys' && name === 'basemat') return 'paint';
+      if (id === 'willys' && name === 'whiln') return 'rim';
+      if (id === 'willys' && name === 'wheelo') return 'tyre';
       if (LAMP_LENS.test(name)) return 'lampLens';
       if (GLASS_NAME.test(name)) return 'glass';
       if (LAMP_NAME.test(name)) return 'lamp';
@@ -1046,11 +1749,31 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
       // dead-map fallback only, never a repaint.
       if (SEAT_NAME.test(name)) return 'seat'; // before wheel: daak_wheelSitM is a seat
       if (CLOTH_NAME.test(name)) return 'cloth';
-      if (NEVER_PAINT.test(name)) return null;
-      if (/rim/i.test(name)) return 'rim'; // before wheel: pickup wheel_FL_rim_* are hubs, not rubber
+      // Drive78 lane11: 'trim' contains 'rim' — exact trim first.
+      if (/^trim$/i.test(name)) return 'trim';
+      // Drive96: rim/tyre identity BEFORE never-paint — a wheel
+      // prim must never bypass rubber law because its atlas
+      // material name happens to contain mirror/interior/etc.
+      // whiln = willys inner wheel (rim, .68x diameter, olive
+      // solid texel); wheelo = outer (tyre) via TYRE_NAME. Named
+      // identity also covers the willys spare wheel prims under
+      // 'body', which shared-atlas paint used to clearcoat.
+      if (/rim|hub|whiln/i.test(name)) return 'rim';
       if (TYRE_NAME.test(name)) return 'tyre';
-      if (/wheel/i.test(name) && !/flap|fender|mudguard/i.test(name)) return 'tyre';
-      if (isWheelMesh) return 'tyre'; // atlas material on a wheel: darken this clone only
+      if (/wheel/i.test(name) && !/flap|fender|mudguard/i.test(name))
+        return geoKind.get(mesh.uuid) ?? 'tyre';
+      if (isWheelMesh) // atlas material on a wheel (ancestor law)
+        return geoKind.get(mesh.uuid) ?? 'tyre';
+      // Drive125 truckpaint: truckmat0/3/4 paint, 1 glass, 2 null.
+      if (id === 'ttruck' && /^truckmat[034]$/i.test(name)) return 'paint';
+      if (id === 'ttruck' && /^truckmat1$/i.test(name)) return 'glass';
+      if (id === 'ttruck' && /^truckmat2$/i.test(name)) return null;
+      // Drive96 lane-tacoma: plastic/dark/mirrors are trim, not
+      // paint and not untreated (see trim branch). Before
+      // NEVER_PAINT (mirror) and the shared-atlas paint
+      // fallback below (plastic/dark each span 2 meshes).
+      if (id === 'pickup' && /plastic|^dark$|mirror/i.test(name)) return 'trim';
+      if (NEVER_PAINT.test(name)) return null;
       if (TRIM.test(name)) return 'trim';
       if (/bed/i.test(name)) return 'bed';
       if (PAINT_NAME.test(name)) return 'paint';
@@ -1081,13 +1804,61 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
     if (Array.isArray(mesh.material)) {
       mesh.material = mesh.material.map(mat => {
         const kind = (mat as THREE.MeshStandardMaterial).isMeshStandardMaterial ? classify(mat) : null;
-        return kind ? treated(mat, kind, mesh.name) : mat;
+        return kind ? treated(mat, kind, mesh.name)
+          : untreatedClone(mat as THREE.MeshStandardMaterial);
       });
     } else if ((mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
       const kind = classify(mesh.material);
-      if (kind) mesh.material = treated(mesh.material, kind, mesh.name);
+      mesh.material = kind ? treated(mesh.material, kind, mesh.name)
+        : untreatedClone(mesh.material as THREE.MeshStandardMaterial);
     }
   });
+  // Drive91: bake aPaintDust per paint/bed vertex in model-root
+  // space. Geometry cloned first (cached GLTF never mutated).
+  // Drive93: same pass bakes aModelPos (model-root xyz) on
+  // REAR_WINDOWS gaadis for paint/trim/cloth/seat prims, the
+  // rear-window discard varying. Missing attribute reads 0 in
+  // WebGL; (0,0,0) is inside no rect (all y0 >= 1.18), so far
+  // proxies/merges that drop it fail solid, never holed.
+  {
+    model.updateMatrixWorld(true);
+    const invRoot = new THREE.Matrix4().copy(model.matrixWorld).invert();
+    const m4 = new THREE.Matrix4(), v3 = new THREE.Vector3();
+    const winGaadi = !!REAR_WINDOWS[id]?.length
+      || !!DOOR_APERTURES[id]?.length; // Drive126 apertures need it
+    model.traverse(o => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      // Drive94: array-material prims were skipped, so a grouped
+      // body prim kept no aModelPos and its window failed solid.
+      const trs = (Array.isArray(mesh.material)
+        ? mesh.material : [mesh.material])
+        .map(m => (m as THREE.Material).userData.treatment);
+      const dustKind = trs.some(t => t === 'paint' || t === 'bed');
+      const winKind = winGaadi && trs.some(t => t === 'paint'
+        || t === 'bed' || t === 'trim' || t === 'cloth'
+        || t === 'seat'
+        // Drive97: bus glass prim needs aModelPos for the
+        // door-aperture discard (missing attr reads 0 = solid).
+        || ((id === 'bus' || DOOR_APERTURES[id]) && t === 'glass'));
+      if (!dustKind && !winKind) return;
+      mesh.geometry = mesh.geometry.clone();
+      const pos = mesh.geometry.getAttribute('position');
+      const dust = new Float32Array(pos.count * 2);
+      const mpos = winKind ? new Float32Array(pos.count * 3) : null;
+      m4.multiplyMatrices(invRoot, mesh.matrixWorld);
+      for (let i = 0; i < pos.count; i++) {
+        v3.fromBufferAttribute(pos, i).applyMatrix4(m4);
+        const [d, f] = paintDustMix(v3.y);
+        dust[i * 2] = d; dust[i * 2 + 1] = f;
+        if (mpos) mpos.set([v3.x, v3.y, v3.z], i * 3);
+      }
+      if (dustKind) mesh.geometry.setAttribute('aPaintDust',
+        new THREE.BufferAttribute(dust, 2));
+      if (mpos) mesh.geometry.setAttribute('aModelPos',
+        new THREE.BufferAttribute(mpos, 3));
+    });
+  }
   // Drive30 w02: modelled lamp prims merge into ONE draw. A pickup paid
   // 6 main draws (brake/rear/reverse/turn/head/front) for ~840 tris of
   // lenses; now diffuse colour bakes to vertex colour, emissive colour
@@ -1097,21 +1868,43 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
   // uniform slot (driveLamps only ever sets emissiveIntensity).
   // headlights_glass (transparent lens) stays its own detail prim.
   {
-    const channels = ['brake', 'tail', 'reverse', 'turn', 'head', 'head2'];
+    const channels = ['brake', 'tail', 'reverse', 'turnL', 'turnR', 'head', 'head2']; // Drive79 laneI turn split L/R
     const byMat = new Map<THREE.Material, number>();
     channels.forEach((ch, i) => { if (lamps[ch]) byMat.set(lamps[ch], i); });
+    // turn material feeds BOTH turn channels (per-vertex side below)
+    if (lamps.turn) byMat.set(lamps.turn, 3);
     const lampMeshes: THREE.Mesh[] = [];
     model.traverse(o => {
       const m = o as THREE.Mesh;
       if (m.isMesh && !Array.isArray(m.material) && byMat.has(m.material))
         lampMeshes.push(m);
     });
-    if (lampMeshes.length > 1
-      && lampMeshes.every(m => m.parent === lampMeshes[0].parent)) {
-      const uniforms = { value: new Float32Array(6) };
+    // Drive79 laneI: merge the main-parent lamp prims; a lamp prim
+    // under another parent (Tacoma door_driver_indicator under
+    // door_hinge) used to veto the WHOLE merge (every-parent check),
+    // leaving 7 unmerged draws and both-side indicator blink. It
+    // now stays its own prim on a cloned material (turnDoor) so it
+    // still rides the opening door and still blinks.
+    // Drive94 lane-perf: main parent = the parent holding the MOST
+    // lamp prims, not lampMeshes[0]'s. On the Tacoma the door
+    // indicator traverses FIRST, so first-parent made the 6 body
+    // lamps the "strays", mergeMeshes held 1 prim, and the merge
+    // never fired (pickup near 22 draws, 12 of them detail lamps;
+    // tools/perf-vehicles.mjs). Majority parent merges the 6 body
+    // lamps into 1 and leaves the door indicator stray, as D79
+    // intended: pickup near 22 -> 17, same tris, same channels.
+    const parentCount = new Map<THREE.Object3D, number>();
+    for (const m of lampMeshes) if (m.parent)
+      parentCount.set(m.parent, (parentCount.get(m.parent) ?? 0) + 1);
+    const mainParent = [...parentCount.entries()]
+      .sort((a, b) => b[1] - a[1])[0]?.[0];
+    const mergeMeshes = lampMeshes.filter(m => m.parent === mainParent);
+    const strayMeshes = lampMeshes.filter(m => m.parent !== mainParent);
+    if (mergeMeshes.length > 1) {
+      const uniforms = { value: new Array(7).fill(0) as number[] }; // Drive189: Float32Array rounded proxy 0.7->0.699999988 (drive177Tacoma T2 exact pin)
       channels.forEach((ch, i) => {
         if (lamps[ch]) uniforms.value[i] = lamps[ch].emissiveIntensity; });
-      const parts = lampMeshes.map(m => {
+      const parts = mergeMeshes.map(m => {
         m.updateMatrix();
         const src = m.geometry.index ? m.geometry.toNonIndexed()
           : m.geometry.clone();
@@ -1119,6 +1912,21 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
         const n = src.getAttribute('position').count;
         const col = new Float32Array(n * 3), emi = new Float32Array(n * 3);
         const chan = new Float32Array(n).fill(byMat.get(mat)!);
+        const fin = new Float32Array(n * 3); // Drive97: +env (was lost in merge)
+        for (let i = 0; i < n; i++) {
+          fin[i * 3] = mat.roughness; fin[i * 3 + 1] = mat.metalness;
+          fin[i * 3 + 2] = mat.envMapIntensity;
+        }
+        // Drive79 laneI: indicator prim spans both sides; tag each
+        // vertex by side. GLB local +X lands on game -X (rotY PI
+        // wrap) = driver/left, so local x>0 is turnL (channel 3),
+        // x<0 turnR (4). Centre verts (bike stack) go left; the
+        // shared-material fallback in main.ts covers unmerged.
+        if (mat === lamps.turn) {
+          const pos = src.getAttribute('position');
+          for (let i = 0; i < n; i++)
+            chan[i] = pos.getX(i) >= 0 ? 3 : 4;
+        }
         for (let i = 0; i < n; i++) {
           col.set([mat.color.r, mat.color.g, mat.color.b], i * 3);
           emi.set([mat.emissive.r, mat.emissive.g, mat.emissive.b], i * 3);
@@ -1129,50 +1937,84 @@ export function treatVehicle(model: THREE.Object3D, id: string, variant = 0) { /
         g.setAttribute('color', new THREE.BufferAttribute(col, 3));
         g.setAttribute('aLampEmissive', new THREE.BufferAttribute(emi, 3));
         g.setAttribute('aLampChannel', new THREE.BufferAttribute(chan, 1));
+        g.setAttribute('aLampFinish', new THREE.BufferAttribute(fin, 3));
         return g.applyMatrix4(m.matrix);
       });
       const merged = mergeGeometries(parts, false);
       if (merged) {
         const mat = new THREE.MeshStandardMaterial({
-          vertexColors: true, roughness: .22, metalness: .1 });
+          vertexColors: true, roughness: .22, metalness: .1,
+          envMapIntensity: .45 }); // Drive91: was env 1.0 sky sheen
         mat.onBeforeCompile = shader => {
           shader.uniforms.uLampI = uniforms;
           shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
               attribute vec3 aLampEmissive; attribute float aLampChannel;
-              varying vec3 vLampEmissive; varying float vLampChannel;`)
+              attribute vec3 aLampFinish;
+              varying vec3 vLampEmissive; varying float vLampChannel;
+              varying vec3 vLampFinish;`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
-              vLampEmissive = aLampEmissive; vLampChannel = aLampChannel;`);
+              vLampEmissive = aLampEmissive; vLampChannel = aLampChannel;
+              vLampFinish = aLampFinish;`);
           shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
-              uniform float uLampI[6];
-              varying vec3 vLampEmissive; varying float vLampChannel;`)
+              uniform float uLampI[7];
+              varying vec3 vLampEmissive; varying float vLampChannel;
+              varying vec3 vLampFinish;`)
+            // Drive97: per-channel env (housing .25 / projector
+            // .7) was dropped by the merge (one env .45 for all).
+            // Macro after the uniform declaration: getIBL* then
+            // reads the varying, not the uniform.
+            .replace('#include <envmap_common_pars_fragment>',
+              '#include <envmap_common_pars_fragment>\n'
+              + '#define envMapIntensity vLampFinish.z')
+            .replace('#include <roughnessmap_fragment>',
+              `#include <roughnessmap_fragment>
+              roughnessFactor = vLampFinish.x;`)
+            .replace('#include <metalnessmap_fragment>',
+              `#include <metalnessmap_fragment>
+              metalnessFactor = vLampFinish.y;`)
             .replace('#include <emissivemap_fragment>',
               `#include <emissivemap_fragment>
               float lampI = vLampChannel < .5 ? uLampI[0]
                 : vLampChannel < 1.5 ? uLampI[1]
                 : vLampChannel < 2.5 ? uLampI[2]
                 : vLampChannel < 3.5 ? uLampI[3]
-                : vLampChannel < 4.5 ? uLampI[4] : uLampI[5];
+                : vLampChannel < 4.5 ? uLampI[4]
+                : vLampChannel < 5.5 ? uLampI[5] : uLampI[6];
               totalEmissiveRadiance += vLampEmissive * lampI;`);
         };
-        mat.customProgramCacheKey = () => 'drive30-w02-modelled-lamps';
+        mat.customProgramCacheKey = () => 'drive97-modelled-lamps-finish-env';
         const mesh = new THREE.Mesh(merged, mat);
         mesh.name = 'pickup_lamps-merged';
         mesh.castShadow = false; mesh.receiveShadow = true;
-        lampMeshes[0].parent!.add(mesh);
-        for (const m of lampMeshes) {
+        mergeMeshes[0].parent!.add(mesh);
+        for (const m of mergeMeshes) {
           m.parent!.remove(m);
           const di = detail.indexOf(m); if (di >= 0) detail.splice(di, 1);
         }
         detail.push(mesh); // still distance-detail beyond 70 m
         channels.forEach((ch, i) => {
+          if (ch === 'turnL' || ch === 'turnR') return; // below
           if (!lamps[ch]) return;
           lamps[ch] = {
             get emissiveIntensity() { return uniforms.value[i]; },
             set emissiveIntensity(v: number) { uniforms.value[i] = v; },
           } as unknown as THREE.MeshStandardMaterial;
         });
+        if (lamps.turn) {
+          const proxy = (i: number) => ({
+            get emissiveIntensity() { return uniforms.value[i]; },
+            set emissiveIntensity(v: number) { uniforms.value[i] = v; },
+          }) as unknown as THREE.MeshStandardMaterial;
+          lamps.turnL = proxy(3); lamps.turnR = proxy(4);
+          delete lamps.turn;
+          for (const m of strayMeshes) {
+            const c = (m.material as THREE.MeshStandardMaterial).clone();
+            c.emissiveIntensity = 0; m.material = c;
+            lamps.turnDoor = c;
+          }
+        }
       }
     }
   }
@@ -1212,7 +2054,8 @@ export function mergeSameMaterial(model: THREE.Object3D) { // exported Drive69 l
       && (mat.emissive.r + mat.emissive.g + mat.emissive.b) > 0) return;
     if (/lamp|light|glass|mirror/i.test(m.name + (mat.name || ''))) return;
     const band = mat.roughness < .68 ? 'gloss' : 'matte';
-    const key = m.parent.uuid + ':' + band;
+    const key = m.parent.uuid + ':' + band + ':' + mat.side
+      + ':' + mat.alphaTest + ':' + (mat.flatShading ? 1 : 0);
     const list = groups.get(key) ?? [];
     list.push(m); groups.set(key, list);
   });
@@ -1238,6 +2081,22 @@ export function mergeSameMaterial(model: THREE.Object3D) { // exported Drive69 l
         col[i * 3 + 2] = c.b * (old ? old.getZ(i) : 1);
       }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      // Drive91: carry paint dust (zeros for non-paint prims).
+      const oldDust = src.getAttribute('aPaintDust');
+      const dust = new Float32Array(n * 2);
+      if (oldDust) for (let i = 0; i < n; i++) {
+        dust[i * 2] = oldDust.getX(i); dust[i * 2 + 1] = oldDust.getY(i);
+      }
+      g.setAttribute('aPaintDust', new THREE.BufferAttribute(dust, 2));
+      // Drive93: carry model-root pos for the rear-window
+      // discard (zeros = inside no rect, fails solid).
+      const oldMpos = src.getAttribute('aModelPos');
+      const mpos = new Float32Array(n * 3);
+      if (oldMpos) for (let i = 0; i < n; i++) {
+        mpos[i * 3] = oldMpos.getX(i); mpos[i * 3 + 1] = oldMpos.getY(i);
+        mpos[i * 3 + 2] = oldMpos.getZ(i);
+      }
+      g.setAttribute('aModelPos', new THREE.BufferAttribute(mpos, 3));
       return g.applyMatrix4(m.matrix);
     });
     if (!parts.every(g => g.getAttribute('normal'))) continue;
@@ -1247,9 +2106,24 @@ export function mergeSameMaterial(model: THREE.Object3D) { // exported Drive69 l
     const wavg = (f: (m: THREE.MeshStandardMaterial) => number) =>
       list.reduce((sum, m) => sum + f(m.material as THREE.MeshStandardMaterial)
         * tris(m), 0) / total;
-    const base = [...list].sort((a, b) => tris(b) - tris(a))[0]
-      .material as THREE.MeshStandardMaterial;
+    // Drive94: base was simply the biggest prim — a tyre/trim
+    // base merged with paint dropped the dust + rear-window
+    // discard shader for the whole soup (window failed solid
+    // after merge). Prefer the biggest shader-bearing prim;
+    // aPaintDust/aModelPos are carried per-vertex above (zeros
+    // outside paint/window prims), so the shader is safe on all.
+    const sorted = [...list].sort((a, b) => tris(b) - tris(a));
+    // (tyre mats carry their own hook; key on the window/dust
+    // cache key so the discard shader is the one preserved)
+    const base = (sorted.find(m => /rear-window|paint-dust/.test(
+      (m.material as THREE.MeshStandardMaterial)
+        .customProgramCacheKey?.() ?? ''))
+      ?? sorted[0]).material as THREE.MeshStandardMaterial;
     const mat = base.clone();
+    // Drive91: Material.clone() drops shader hooks; without this
+    // merged paint silently lost its dust shader.
+    mat.onBeforeCompile = base.onBeforeCompile;
+    mat.customProgramCacheKey = base.customProgramCacheKey;
     mat.color.setRGB(1, 1, 1); mat.vertexColors = true;
     mat.roughness = wavg(m => m.roughness);
     mat.metalness = wavg(m => m.metalness);
@@ -1263,7 +2137,13 @@ export function mergeSameMaterial(model: THREE.Object3D) { // exported Drive69 l
     mat.envMapIntensity = Math.min(...list.map(m =>
       (m.material as THREE.MeshStandardMaterial).envMapIntensity));
     if (list.some(m => (m.material as THREE.MeshStandardMaterial)
-        .userData.treatment === 'tyre')) mat.metalness = 0;
+        .userData.treatment === 'tyre')) {
+      mat.metalness = 0;
+      // Drive96: merged soup containing tyre keeps rubber law —
+      // solid, opaque, both faces (base prim may be FrontSide trim).
+      mat.side = THREE.DoubleSide; mat.alphaTest = 0;
+      mat.transparent = false; mat.opacity = 1; mat.depthWrite = true;
+    }
     const phys = mat as THREE.MeshPhysicalMaterial;
     if (phys.isMeshPhysicalMaterial)
       phys.clearcoat = wavg(m => (m as THREE.MeshPhysicalMaterial).clearcoat ?? 0);
@@ -1276,12 +2156,51 @@ export function mergeSameMaterial(model: THREE.Object3D) { // exported Drive69 l
   }
 }
 
+/** Drive86 lane-truck: Tacoma GLB is uniformly ~9% undersize
+ *  (measured 4.66L x 1.94W mirrors x 1.65H, wb 2.90, track 1.46,
+ *  tyreR .364 vs real ~5.28 x 2.16 x 1.80, wb 3.24+, track ~1.60,
+ *  tyreR ~.40). Roof sat 3cm over the 1.62m hero and BELOW the
+ *  1.80m house door; rusty pickup (1.95H) towered over it -- the
+ *  "only slightly realistic + small" read. x1.09 about the ground
+ *  origin: 5.08L x 2.11W x 1.80H, wb 3.16, track 1.59, tyreR .397,
+ *  headlamp y 1.04, wheel contact stays grounded (centre .361 and
+ *  radius .363 both scale). COORDINATE NUMBERS for sibling lanes
+ *  (must land together, see lane REPORT): SPECS.pickup wb 3.16
+ *  track 1.59 wheelR .397 axleF 1.652 axleR -1.505; SEAT.pickup
+ *  every coord x1.09; FOOTPRINT.pickup half 1.53 r 1.04. */
+export const VEHICLE_VISUAL_SCALE: Record<string, number> = {
+  pickup: 1.09,
+};
+/** Drive96 wheel-ground audit (GLB wheel bbox minY, shipped GLBs,
+ *  visual scale applied): per-corner [FL,FR,RL,RR] world-metre
+ *  offset added to the wheel wrap so the tyre contact patch sits
+ *  on y=0 at rest. Authored GLBs float/clip by up to 20mm
+ *  (ttruck rear +20, willys +13 all corners, bus +4..7 while its
+ *  body skirt clips -14, tractor FL +10); the model origin is
+ *  NOT corrected, so seat/grip sockets and arch gaps stay as
+ *  authored and only the patch moves. Centre wheels read their
+ *  axle's left slot (auto F=FL, cycle/scooter/bike R=RL).
+ *  Gated by drive96Wheels.test.ts against the real GLB bboxes. */
+export const WHEEL_GROUND_Y: Record<string, [number, number, number, number]> = {
+  pickup: [.003, .003, .003, .003],
+  tractor: [-.010, 0, -.002, .001],
+  truck: [0, -.006, -.005, -.006],
+  bus: [-.004, -.004, -.007, -.004],
+  ptruck: [-.005, -.001, .001, 0],
+  thar: [0, 0, -.002, -.004],
+  rpickup: [-.001, .001, .004, .004],
+  willys: [-.013, -.013, -.013, -.013],
+  ttruck: [-.006, -.006, -.020, -.020],
+};
 const VEHICLE_URL: Record<string, string> = {
   pickup: 'assets/pickup.glb', tractor: 'assets/tractor.glb',
   cycle: 'assets/cycle.glb', scooter: 'assets/scooter.glb',
   auto: 'assets/auto.glb', truck: 'assets/truck.glb',
   sedan: 'assets/sedan.glb', lorry: 'assets/lorry.glb',
   bike: 'assets/bike.glb', // Drive59 Digiboy (preprocessed parts GLBs)
+  bus: 'assets/bus.glb', thar: 'assets/thar.glb', // Drive79 Mint CC0 kept-assets
+  ptruck: 'assets/ptruck.glb', rpickup: 'assets/rpickup.glb',
+  willys: 'assets/willys.glb', ttruck: 'assets/ttruck.glb', // Drive95 Sketchfab CC BY keeps
 };
 
 /** Preload all nine vehicle GLBs at startup (drive3) so switching with
@@ -1308,14 +2227,16 @@ interface FallbackSpec {
   axleF: number; axleR: number; layout: 'four' | 'two' | 'auto';
 }
 const FALLBACK: Record<string, FallbackSpec> = {
-  pickup:  { w: 1.68, len: 4.2, bodyH: .62, cabH: .62, cabLen: 1.7, cabZ: .35,
-             rF: .364, rR: .364, track: 1.46, wheelW: .26, axleF: 1.52, axleR: -1.38, layout: 'four' },
+  // Drive86: fallback matches the x1.09-scaled GLB (was 4.2m toy
+  // that shrank further on load failure), cab top 1.78 ~ roof 1.80.
+  pickup:  { w: 1.86, len: 5.08, bodyH: .68, cabH: .68, cabLen: 1.85, cabZ: .38,
+             rF: .397, rR: .397, track: 1.59, wheelW: .28, axleF: 1.65, axleR: -1.51, layout: 'four' },
   cycle:   { w: .18, len: 1.7, bodyH: .45, cabH: 0, cabLen: 0, cabZ: 0,
              rF: .298, rR: .332, track: 0, wheelW: .09, axleF: .6, axleR: -.6, layout: 'two' },
   // Drive43 w03: tractor/scooter are open vehicles — cabH 0, no
   // glass box around the seated hero (was .8/.35 solid box).
   tractor: { w: 1.45, len: 3.2, bodyH: .7, cabH: 0, cabLen: 0, cabZ: -.5,
-             rF: .546, rR: .827, track: 1.5, wheelW: .3, axleF: 1.2, axleR: -.98, layout: 'four' },
+             rF: .546, rR: .827, track: 1.43, wheelW: .3, axleF: 1.2, axleR: -.98, layout: 'four' },
   // Drive63 lane15: open-vehicle fallback body top (.42+bodyH)
   // == SEAT seat.y, as cycle already was (.87) — scooter top was
   // .97 vs seat .87 and bike .97 vs .81, burying the seated
@@ -1324,8 +2245,8 @@ const FALLBACK: Record<string, FallbackSpec> = {
   // (measured slope) -> bodyH .365, top stays == seat.
   scooter: { w: .4, len: 1.8, bodyH: .45, cabH: 0, cabLen: 0, cabZ: -.2,
              rF: .23, rR: .23, track: 0, wheelW: .13, axleF: .67, axleR: -.67, layout: 'two' },
-  auto:    { w: 1.2, len: 2.5, bodyH: .65, cabH: .75, cabLen: 1.6, cabZ: -.1,
-             rF: .27, rR: .27, track: 1.15, wheelW: .24, axleF: 1.04, axleR: -1.0, layout: 'auto' },
+  auto:    { w: 1.28, len: 2.47, bodyH: .55, cabH: .85, cabLen: 1.9, cabZ: -.15, // Drive96 cab front z.80 = GLB windshield base (grip z.595 was inside old .60 pane)
+             rF: .238, rR: .234, track: .875, wheelW: .29, axleF: 1.013, axleR: -.668, layout: 'auto' }, // Drive96 shipped tuk-tuk GLB tyre dims
   truck:   { w: 1.75, len: 5.2, bodyH: .9, cabH: .9, cabLen: 1.6, cabZ: 1.7,
              rF: .36, rR: .36, track: 1.69, wheelW: .26, axleF: 1.47, axleR: -1.13, layout: 'four' },
   sedan:   { w: 1.72, len: 4.07, bodyH: .55, cabH: .55, cabLen: 1.9, cabZ: -.15,
@@ -1334,6 +2255,18 @@ const FALLBACK: Record<string, FallbackSpec> = {
              rF: .268, rR: .268, track: 1.22, wheelW: .20, axleF: 1.25, axleR: -.85, layout: 'four' },
   bike:    { w: .42, len: 1.94, bodyH: .365, cabH: 0, cabLen: 0, cabZ: -.1,
              rF: .309, rR: .309, track: 0, wheelW: .11, axleF: .618, axleR: -.618, layout: 'two' },
+  bus:     { w: 2.5, len: 9.11, bodyH: 1.9, cabH: .9, cabLen: 8.6, cabZ: 0,
+             rF: .495, rR: .495, track: 2.06, wheelW: .25, axleF: 2.883, axleR: -2.487, layout: 'four' },
+  ptruck:  { w: 2.44, len: 7.32, bodyH: 1.6, cabH: 1.2, cabLen: 2.0, cabZ: 2.5,
+             rF: .495, rR: .495, track: 1.72, wheelW: .47, axleF: 2.09, axleR: -1.92, layout: 'four' },
+  thar:    { w: 1.91, len: 3.87, bodyH: .75, cabH: .85, cabLen: 1.9, cabZ: -.1,
+             rF: .44, rR: .44, track: 1.54, wheelW: .35, axleF: 1.22, axleR: -1.06, layout: 'four' },
+  rpickup: { w: 2.04, len: 4.68, bodyH: .70, cabH: .80, cabLen: 1.8, cabZ: .35,
+             rF: .36, rR: .36, track: 1.55, wheelW: .28, axleF: 1.49, axleR: -1.25, layout: 'four' },
+  willys:  { w: 1.78, len: 3.50, bodyH: .55, cabH: 0, cabLen: 0, cabZ: 0,
+             rF: .425, rR: .425, track: 1.30, wheelW: .22, axleF: 1.02, axleR: -1.01, layout: 'four' },
+  ttruck:  { w: 2.53, len: 8.93, bodyH: 1.9, cabH: 1.1, cabLen: 1.9, cabZ: 3.1,
+             rF: .468, rR: .468, track: 1.95, wheelW: .30, axleF: 2.72, axleR: -2.08, layout: 'four' },
 };
 const FALLBACK_DEFAULT: FallbackSpec = FALLBACK.pickup;
 const fallbackTyreMat = new THREE.MeshStandardMaterial({ color: 0x2e2a26, roughness: .9, metalness: 0, envMapIntensity: .25 }); // B33 tyre metalness 0; Drive68 env sheen cap
@@ -1392,10 +2325,10 @@ export function fallbackVehicle(id: string, variant = 0) { // exported for seate
   // (centre wheels report their axle's left corner + centre flag, same
   // convention as the GLB wheelInfo below).
   const wheelW = f.wheelW;
-  // Wheels sit PROUD of the body sides (outer edge ~7cm out): at true
-  // track the rear pair hides behind the body from the chase camera and
-  // the fallback reads as a tyreless box again (drive3 spawn proof).
-  const xOff = Math.max(f.track / 2, f.w / 2 - wheelW / 2 + .07);
+  // Drive177 P-Fallback: patch centre proud by 20mm over the GLB
+  // patch centre (track/2), not body-width-derived (willys was
+  // +171..229mm, bus +165mm outboard of the GLB patch).
+  const xOff = f.track / 2 + .02;
   const spots: { x: number; z: number; r: number; corner: number; centre: boolean }[] =
     f.layout === 'two'
       ? [{ x: 0, z: f.axleF, r: f.rF, corner: 0, centre: true },
@@ -1412,8 +2345,11 @@ export function fallbackVehicle(id: string, variant = 0) { // exported for seate
            { x: -xOff, z: f.axleF, r: f.rF, corner: 1, centre: false },
            { x: xOff, z: f.axleR, r: f.rR, corner: 2, centre: false },
            { x: -xOff, z: f.axleR, r: f.rR, corner: 3, centre: false }];
-  const wheelInfo: { node: THREE.Object3D; spinNode: THREE.Object3D; corner: number; baseY: number;
-    basePosY: number; steer: boolean; centre: boolean; camberSign: number }[] = [];
+  const wheelInfo: { node: THREE.Object3D; spinNode: THREE.Object3D;
+    steerNode: THREE.Object3D; deformNode: THREE.Object3D;
+    corner: number; baseY: number;
+    basePosY: number; steer: boolean; centre: boolean; camberSign: number; yScale: number;
+    spinSign: number }[] = [];
   const spin: THREE.Object3D[] = [], steer: THREE.Object3D[] = [];
   for (const w of spots) {
     const wheel = new THREE.Group();
@@ -1426,13 +2362,18 @@ export function fallbackVehicle(id: string, variant = 0) { // exported for seate
     tyre.castShadow = true;
     wheel.add(tyre, hub);
     wheel.position.set(0, 0, 0);
-    const wrap = new THREE.Group(); // Drive22 squash wrap (identity at rest)
-    wrap.position.set(w.x, w.r, w.z); wrap.add(wheel); g.add(wrap);
+    const wrap = new THREE.Group(); // Drive22 travel wrap; Drive177 frame split as GLB
+    const steerNode = new THREE.Group(), deformNode = new THREE.Group();
+    wrap.position.set(w.x, w.r, w.z);
+    wrap.add(steerNode); steerNode.add(deformNode);
+    deformNode.add(wheel); g.add(wrap);
     spin.push(wheel);
     const isFront = w.corner < 2;
     if (isFront) steer.push(wheel);
-    wheelInfo.push({ node: wrap, spinNode: wheel, corner: w.corner, baseY: 0,
-      basePosY: w.r, steer: isFront, centre: w.centre, camberSign: 1 });
+    wheelInfo.push({ node: wrap, spinNode: wheel, steerNode, deformNode,
+      corner: w.corner, baseY: 0,
+      basePosY: w.r, steer: isFront, centre: w.centre, camberSign: 1, yScale: 1,
+      spinSign: -1 }); // Drive177: no Ry(PI) parent — decrement rolled backward
   }
   return { group: g, spin, steer, wheelInfo };
 }
@@ -1455,9 +2396,15 @@ function decimateCluster(geo: THREE.BufferGeometry, cell: number):
   const nor = geo.getAttribute('normal');
   const uv = geo.getAttribute('uv');
   const col = geo.getAttribute('color');
+  // Drive94: carry the shader attributes through decimation
+  // (cluster-averaged) — dropping them made rear windows fail
+  // solid and paint lose its dust at the far tier.
+  const mpos = geo.getAttribute('aModelPos');
+  const dust = geo.getAttribute('aPaintDust');
   const clusters = new Map<string, number>();
   const outPos: number[] = [], outNor: number[] = [];
   const outUv: number[] = [], outCol: number[] = [];
+  const outMpos: number[] = [], outDust: number[] = [];
   const counts: number[] = [];
   const remap = new Uint32Array(pos.count);
   for (let i = 0; i < pos.count; i++) {
@@ -1468,18 +2415,33 @@ function decimateCluster(geo: THREE.BufferGeometry, cell: number):
     if (idx === undefined) {
       idx = counts.length; clusters.set(key, idx); counts.push(0);
       outPos.push(0, 0, 0); outNor.push(0, 0, 0);
-      outUv.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
-      outCol.push(col ? col.getX(i) : 1, col ? col.getY(i) : 1,
-        col ? col.getZ(i) : 1);
+      outUv.push(0, 0); outCol.push(0, 0, 0);
+      outMpos.push(mpos ? mpos.getX(i) : 0, mpos ? mpos.getY(i) : 0,
+        mpos ? mpos.getZ(i) : 0);
+      outDust.push(dust ? dust.getX(i) : 0, dust ? dust.getY(i) : 0);
     }
     remap[i] = idx; counts[idx]++;
     outPos[idx * 3] += x; outPos[idx * 3 + 1] += y; outPos[idx * 3 + 2] += z;
+    if (uv) { outUv[idx * 2] += uv.getX(i); outUv[idx * 2 + 1] += uv.getY(i); }
+    if (col) { outCol[idx * 3] += col.getX(i);
+      outCol[idx * 3 + 1] += col.getY(i); outCol[idx * 3 + 2] += col.getZ(i); }
+    else { outCol[idx * 3] += 1; outCol[idx * 3 + 1] += 1; outCol[idx * 3 + 2] += 1; }
+    if (mpos) { outMpos[idx * 3] += mpos.getX(i);
+      outMpos[idx * 3 + 1] += mpos.getY(i);
+      outMpos[idx * 3 + 2] += mpos.getZ(i); }
+    if (dust) { outDust[idx * 2] += dust.getX(i);
+      outDust[idx * 2 + 1] += dust.getY(i); }
     if (nor) { outNor[idx * 3] += nor.getX(i);
       outNor[idx * 3 + 1] += nor.getY(i); outNor[idx * 3 + 2] += nor.getZ(i); }
   }
   for (let i = 0; i < counts.length; i++) {
     const n = counts[i];
     outPos[i * 3] /= n; outPos[i * 3 + 1] /= n; outPos[i * 3 + 2] /= n;
+    outMpos[i * 3] /= n; outMpos[i * 3 + 1] /= n;
+    outMpos[i * 3 + 2] /= n;
+    outDust[i * 2] /= n; outDust[i * 2 + 1] /= n;
+    outUv[i * 2] /= n; outUv[i * 2 + 1] /= n;
+    outCol[i * 3] /= n; outCol[i * 3 + 1] /= n; outCol[i * 3 + 2] /= n;
     const l = Math.hypot(outNor[i * 3], outNor[i * 3 + 1],
       outNor[i * 3 + 2]) || 1;
     outNor[i * 3] /= l; outNor[i * 3 + 1] /= l; outNor[i * 3 + 2] /= l;
@@ -1494,12 +2456,20 @@ function decimateCluster(geo: THREE.BufferGeometry, cell: number):
   g.setAttribute('normal', new THREE.Float32BufferAttribute(outNor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
   g.setAttribute('color', new THREE.Float32BufferAttribute(outCol, 3));
+  g.setAttribute('aModelPos',
+    new THREE.Float32BufferAttribute(outMpos, 3));
+  g.setAttribute('aPaintDust',
+    new THREE.Float32BufferAttribute(outDust, 2));
   g.setIndex(idxArr);
   return g;
 }
 
 export function buildFarProxy(model: THREE.Object3D, detail: THREE.Mesh[], // exported Drive69 lane07 (env-cap test)
-    farDetail: THREE.Mesh[]): { proxy: THREE.Group; core: THREE.Mesh[] } {
+    farDetail: THREE.Mesh[], id = ''): { proxy: THREE.Group; core: THREE.Mesh[];
+      shadowProxy: THREE.Group } {
+  const twoWheel = id === 'cycle' || id === 'bike' || id === 'scooter';
+  const farCell = twoWheel ? .032 : id === 'auto' ? .04 : .055; // #15 auto cell
+  const shadowCell = twoWheel ? .09 : id === 'auto' ? .11 : .22;
   const core: THREE.Mesh[] = [];
   model.traverse(o => {
     const m = o as THREE.Mesh;
@@ -1514,18 +2484,26 @@ export function buildFarProxy(model: THREE.Object3D, detail: THREE.Mesh[], // ex
   });
   const proxy = new THREE.Group();
   proxy.name = 'far-proxy';
-  if (core.length < 3) return { proxy, core: [] }; // no saving, no swap
+  const shadowProxy = new THREE.Group();
+  shadowProxy.name = 'shadow-proxy';
+  // Drive86: was core.length<3 -> no proxy. Single-prim bodies
+  // (bus body-merged 17,265 tris) are exactly the ones that need
+  // decimation; the keep-test below (proxy tris < core tris)
+  // replaces the count gate.
+  if (core.length < 1) return { proxy, core: [], shadowProxy };
   model.updateMatrixWorld(true);
   const groups = new Map<string, { mat: THREE.MeshStandardMaterial;
     parts: THREE.BufferGeometry[]; cast: boolean; recv: boolean;
-    envMin: number; hasTyre: boolean }>();
+    envMin: number; hasTyre: boolean;
+    shaderMat?: THREE.MeshStandardMaterial }>();
   for (const m of core) {
     const mat = m.material as THREE.MeshStandardMaterial;
     const mapped = !!(mat.map || mat.emissiveMap || mat.normalMap
       || mat.roughnessMap || mat.metalnessMap || mat.aoMap
       || mat.bumpMap || mat.alphaMap);
     const key = mapped ? 'mat:' + mat.uuid
-      : 'band:' + (mat.roughness < .68 ? 'gloss' : 'matte');
+      : 'band:' + (mat.roughness < .68 ? 'gloss' : 'matte')
+        + ':' + mat.side + ':' + mat.alphaTest;
     let grp = groups.get(key);
     if (!grp) {
       const clone = mat.clone();
@@ -1534,6 +2512,11 @@ export function buildFarProxy(model: THREE.Object3D, detail: THREE.Mesh[], // ex
         envMin: Infinity, hasTyre: false };
       groups.set(key, grp);
     }
+    // Drive94: remember a shader-bearing prim per group; the
+    // proxy clone below restores its hooks (Material.clone()
+    // drops onBeforeCompile, so far windows failed solid).
+    if (!grp.shaderMat && /rear-window|paint-dust/.test(
+        mat.customProgramCacheKey?.() ?? '')) grp.shaderMat = mat;
     grp.cast = grp.cast || m.castShadow;
     grp.recv = grp.recv || m.receiveShadow;
     // Drive69 lane07: proxy group material cloned its FIRST prim;
@@ -1543,15 +2526,32 @@ export function buildFarProxy(model: THREE.Object3D, detail: THREE.Mesh[], // ex
     const src = m.geometry.index ? m.geometry.toNonIndexed()
       : m.geometry.clone();
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', src.getAttribute('position'));
-    if (src.getAttribute('normal'))
-      g.setAttribute('normal', src.getAttribute('normal'));
+    // Drive86 BUG FIX: sharing src attributes kept their array
+    // types — Digiboy/Mint GLBs ship normalized-uint16 TEXCOORD_0
+    // beside float32 uv, mergeGeometries failed on the uv type
+    // mismatch and buildFarProxy silently returned core:[] for
+    // sedan/lorry/bus/thar/ptruck/rpickup/tractor: NO far proxy
+    // at any distance, full core to the 170 m whole-cull. Copy
+    // every attribute to float32 (getX denormalizes) so parts
+    // always merge.
+    const f32 = (name: string, itemSize: number) => {
+      const a = src.getAttribute(name);
+      if (!a) return undefined;
+      const out = new Float32Array(a.count * itemSize);
+      for (let i = 0; i < a.count; i++) {
+        out[i * itemSize] = a.getX(i);
+        if (itemSize > 1) out[i * itemSize + 1] = a.getY(i);
+        if (itemSize > 2) out[i * itemSize + 2] = a.getZ(i);
+      }
+      return new THREE.BufferAttribute(out, itemSize);
+    };
+    g.setAttribute('position', f32('position', 3)!);
+    const nor = f32('normal', 3);
+    if (nor) g.setAttribute('normal', nor);
     else { g.computeVertexNormals(); }
     const n = src.getAttribute('position').count;
-    const uvSrc = src.getAttribute('uv');
-    if (uvSrc) g.setAttribute('uv', uvSrc);
-    else g.setAttribute('uv',
-      new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    g.setAttribute('uv', f32('uv', 2)
+      ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2));
     const col = new Float32Array(n * 3);
     const c = mapped ? { r: 1, g: 1, b: 1 } : mat.color;
     const old = src.getAttribute('color');
@@ -1561,28 +2561,119 @@ export function buildFarProxy(model: THREE.Object3D, detail: THREE.Mesh[], // ex
       col[i * 3 + 2] = c.b * (old ? old.getZ(i) : 1);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    // Drive94: shader attrs ride the merge (zeros where the
+    // prim never baked them = clean paint / inside no rect).
+    g.setAttribute('aModelPos', f32('aModelPos', 3)
+      ?? new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    g.setAttribute('aPaintDust', f32('aPaintDust', 2)
+      ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2));
     g.applyMatrix4(m.matrixWorld); // model space (model at origin)
     grp.parts.push(g);
   }
+  const triOf = (m: THREE.Mesh) => (m.geometry.index
+    ? m.geometry.index.count : m.geometry.attributes.position.count) / 3;
+  const coreTris = core.reduce((a, m) => a + triOf(m), 0);
+  // Drive94 lane-perf: ONE shadow mesh per vehicle, not one per
+  // material group. The depth pass reads position only, so the
+  // per-group split (tractor 9 shadow draws, most gaadis 2;
+  // one-of-each 34) bought nothing: union the cast groups'
+  // merged geometry, decimate once at the same .22 m cell, and
+  // keep it position-only (decimateShadowGeometry, dakghar
+  // precedent) instead of pos+normal+uv+color. Same silhouette
+  // class, FrontSide like the group materials it replaces.
+  // Groups whose material alpha-tests keep their own shadow
+  // mesh with their material (cutout depth must not fill in).
+  const shadowParts: THREE.BufferGeometry[] = [];
   for (const grp of groups.values()) {
     const merged = mergeGeometries(grp.parts, false);
-    if (!merged) return { proxy: new THREE.Group(), core: [] };
+    if (!merged) return { proxy: new THREE.Group(), core: [],
+      shadowProxy: new THREE.Group() };
     grp.mat.envMapIntensity = grp.envMin; // anti-white, as merge
-    if (grp.hasTyre) grp.mat.metalness = 0;
-    const mesh = new THREE.Mesh(decimateCluster(merged, .055), grp.mat);
+    if (grp.shaderMat) { // Drive94 far-tier window/dust shader
+      grp.mat.onBeforeCompile = grp.shaderMat.onBeforeCompile;
+      grp.mat.customProgramCacheKey =
+        grp.shaderMat.customProgramCacheKey;
+    }
+    if (grp.hasTyre) {
+      grp.mat.metalness = 0;
+      // Drive96: far-proxy tyre group keeps rubber law at distance.
+      grp.mat.side = THREE.DoubleSide; grp.mat.alphaTest = 0;
+      grp.mat.transparent = false; grp.mat.opacity = 1;
+      grp.mat.depthWrite = true;
+    }
+    const mesh = new THREE.Mesh(decimateCluster(merged, farCell), grp.mat);
     mesh.name = 'far-proxy-mesh';
-    mesh.castShadow = grp.cast; mesh.receiveShadow = grp.recv;
+    // Drive86: far proxy no longer casts — the shadow proxy
+    // (same geometry, layer SHADOW_PROXY_LAYER) is the sole
+    // vehicle caster at EVERY distance, so near vehicles stop
+    // paying 6-8 full-prim shadow draws / 9-19k shadow tris.
+    mesh.castShadow = false; mesh.receiveShadow = grp.recv;
     proxy.add(mesh);
+    if (grp.cast) {
+      if (grp.mat.alphaTest > 0 || grp.mat.alphaMap) {
+        const sm = new THREE.Mesh(decimateCluster(merged, shadowCell), grp.mat);
+        sm.name = 'shadow-proxy-mesh';
+        sm.castShadow = true; sm.receiveShadow = false;
+        sm.layers.set(SHADOW_PROXY_LAYER);
+        shadowProxy.add(sm);
+      } else shadowParts.push(merged);
+    }
   }
+  if (shadowParts.length) {
+    const union = shadowParts.length === 1 ? shadowParts[0]
+      : mergeGeometries(shadowParts, false);
+    if (!union) return { proxy: new THREE.Group(), core: [],
+      shadowProxy: new THREE.Group() };
+    // Shadow-only geometry decimated coarser (.22 m cell ~2
+    // shadow texels at 1024/88 m): silhouette survives, tris
+    // fall far below the far-proxy's .055 m visual cell.
+    const sm = new THREE.Mesh(decimateShadowGeometry(union, shadowCell),
+      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); // Drive96: hollow tyre/body shells must not leak contact shadow (FrontSide + .22m decimation + normalBias)
+    sm.name = 'shadow-proxy-mesh';
+    sm.castShadow = true; sm.receiveShadow = false;
+    sm.layers.set(SHADOW_PROXY_LAYER);
+    shadowProxy.add(sm);
+  }
+  const proxyTris = proxy.children.reduce(
+    (a, m) => a + triOf(m as THREE.Mesh), 0);
+  const shadowTris = shadowProxy.children.reduce(
+    (a, m) => a + triOf(m as THREE.Mesh), 0);
+  // Keep when any pass saves: far tris, far draws, or shadow tris
+  // (low-tri core prims may not decimate at .055 m but still merge
+  // draws and cast a cheaper shadow).
+  if (!(proxyTris < coreTris || proxy.children.length < core.length
+      || shadowTris < coreTris))
+    return { proxy: new THREE.Group(), core: [],
+      shadowProxy: new THREE.Group() };
   proxy.visible = false;
   model.add(proxy);
-  return { proxy, core };
+  model.add(shadowProxy);
+  return { proxy, core, shadowProxy };
 }
 
 /** Group returned immediately with a wheeled fallback body; the real GLB
  *  swaps in when loaded (userData.loaded). Driving stays disabled in
  *  main.ts until loaded (or loadError, which the HUD surfaces). */
-export function vehicleMesh(id: string, variant = 0): THREE.Group {
+// Drive86 VRAM: Mint single-atlas bodies ship as non-indexed soup
+// (bus/ptruck ~45k verts for 19k tris, pos+normal+uv = 32B/vert).
+// Weld once per source geometry (cache-shared across instances):
+// identical attribute tuples merge, shading unchanged.
+const weldedGeo = new Map<string, THREE.BufferGeometry>();
+function weldSoup(model: THREE.Object3D) {
+  model.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return;
+    const geo = m.geometry;
+    if (!geo || geo.getAttribute('skinIndex')) return;
+    if ((geo.getAttribute('position')?.count ?? 0) < 20_000) return;
+    let w = weldedGeo.get(geo.uuid);
+    if (!w) { w = mergeVertices(geo); weldedGeo.set(geo.uuid, w); }
+    m.geometry = w;
+  });
+}
+
+export function vehicleMesh(id: string, variant = 0,
+    opts?: { parkedTier?: boolean }): THREE.Group {
   const g = new THREE.Group();
   const fb = fallbackVehicle(id, variant);
   g.add(fb.group);
@@ -1592,6 +2683,14 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     prep(model);
     // Appears only after GLB load — main.ts must optional-chain it.
     g.userData.lamps = treatVehicle(model, id, variant); // B33: consumed by driveLamps in main.ts (zero-reader harness)
+    // Drive80 laneJ: original procedural Indian truck-art decals on
+    // truck/lorry bed boards + rear (no-op other vehicles). After
+    // treatVehicle (decals keep authored enamel, no tint rescue),
+    // before mergeSameMaterial/buildFarProxy: mapped materials are
+    // excluded from the merge and get their own far-proxy mesh, so
+    // decals survive both (pinned in drive80TruckPaint.test.ts).
+    attachTruckPaint(model, id);
+    weldSoup(model); // Drive86: before merges read the geometry
     mergeSameMaterial(model);
     // Wave3 perf: distance-cull detail prims (lamps/mirrors/glass/
     // rim_color — 13 of a pickup's 24 draws) beyond 70 m. Far-side
@@ -1619,13 +2718,28 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     });
     // Drive63 lane14: merged decimated far proxy swaps in past the
     // detail tier (core prims hide, proxy shows; reverse on approach).
-    const { proxy, core } = buildFarProxy(model, detail, farDetail);
+    const { proxy, core, shadowProxy } =
+      buildFarProxy(model, detail, farDetail, id);
+    // Drive86: shadow proxy is the sole caster (see perfCull
+    // SHADOW_PROXY_LAYER). Strip castShadow everywhere else in
+    // the model; dressing added by onLoaded below is stripped
+    // again after it runs. No shadow proxy (decimation bought
+    // nothing) -> legacy per-prim casters stay.
+    const stripCasters = (root: THREE.Object3D) => {
+      if (!shadowProxy.children.length) return;
+      root.traverse(o => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.parent !== shadowProxy) m.castShadow = false;
+      });
+    };
+    stripCasters(model);
     if (detail.length || farDetail.length || core.length) {
       let anchor: THREE.Mesh | undefined;
       model.traverse(o => {
         const m = o as THREE.Mesh;
         if (!anchor && m.isMesh && !detail.includes(m)
-          && !farDetail.includes(m) && m.parent !== proxy) anchor = m;
+          && !farDetail.includes(m) && m.parent !== proxy
+          && m.parent !== shadowProxy) anchor = m;
       });
       if (anchor) {
         const wp = new THREE.Vector3();
@@ -1634,13 +2748,19 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
           if (!(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
           g.getWorldPosition(wp);
           const d2 = camera.position.distanceToSquared(wp);
-          const show = d2 < VEHICLE_DETAIL_CULL_M * VEHICLE_DETAIL_CULL_M;
+          // Drive86: parked-role gaadis proxy/detail-cull at 35 m,
+          // far-detail at 30 m; player/traffic keep 70/55.
+          const detailM = opts?.parkedTier
+            ? PARKED_PROXY_CULL_M : VEHICLE_DETAIL_CULL_M;
+          const show = d2 < detailM * detailM;
           if (show !== shown) {
             shown = show;
             for (const m of detail) m.visible = show;
           }
           // Drive59 w10 far tier (seat/column/rim/interior).
-          const farShow = d2 < VEHICLE_FAR_CULL_M * VEHICLE_FAR_CULL_M;
+          const farM = opts?.parkedTier
+            ? PARKED_FAR_CULL_M : VEHICLE_FAR_CULL_M;
+          const farShow = d2 < farM * farM;
           if (farShow !== farShown) {
             farShown = farShow;
             for (const m of farDetail) m.visible = farShow;
@@ -1662,6 +2782,8 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
       }
     }
     model.rotation.y = Math.PI; // nose -Z -> forward +Z
+    const vScale = VEHICLE_VISUAL_SCALE[id]; // Drive86 Tacoma x1.09
+    if (vScale) model.scale.setScalar(vScale);
     g.remove(fb.group);
     g.add(model);
     const spin: THREE.Object3D[] = [], steer: THREE.Object3D[] = [];
@@ -1670,9 +2792,11 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     // steer flag. Nested wheel-part meshes excluded: *_mesh (cycle/
     // scooter) and pickup wheel_FL_tire/_rim_* children — matching those
     // double-spun and double-suspended the wheel (drive3).
-    const wheelInfo: { node: THREE.Object3D; spinNode: THREE.Object3D; corner: number; baseY: number;
+    const wheelInfo: { node: THREE.Object3D; spinNode: THREE.Object3D;
+      steerNode: THREE.Object3D; deformNode: THREE.Object3D;
+      corner: number; baseY: number;
       basePosY: number; steer: boolean; centre: boolean; steerByParent?: boolean;
-      camberSign: number }[] = [];
+      camberSign: number; yScale: number; spinSign: number }[] = [];
     model.traverse(o => {
       if (/^wheel_/i.test(o.name) && !/_(mesh|tire|tyre|rim)/i.test(o.name)) {
         spin.push(o);
@@ -1688,24 +2812,41 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
         else if (/rr|rear.*r|back.*r|_rr/.test(nm)) corner = 3;
         else if (isFront) corner = o.position.x < 0 ? 0 : 1; // GLB left = -X
         else corner = o.position.x < 0 ? 2 : 3;
-        // Drive21: auto GLB front tyre r=.343 on .270 pivot, sunk 73mm
-        if (id === 'auto' && /^wheel_F$/i.test(o.name))
-          o.scale.multiplyScalar(.27 / .343);
-        wheelInfo.push({ node: o, spinNode: o, corner, baseY: o.rotation.y,
+        // Drive95: Sketchfab tuk-tuk front tyre is true-radius on
+        // its pivot; the Drive21 .27/.343 shrink for the old auto
+        // GLB is removed (it would sink the new tyre 60mm).
+        wheelInfo.push({ node: o, spinNode: o, steerNode: o, deformNode: o, corner, baseY: o.rotation.y,
           basePosY: o.position.y, steer: isFront,
           // X06: wrap lives under rotY(PI) model — local z-rotation
           // mirrors in group space, so camber sign flips vs fallback.
           camberSign: -1,
+          // Drive96: wrap lives inside the (possibly x1.09-scaled)
+          // model, so world travel/dq must be divided back out or
+          // the Tacoma patch over-travels 9% (12mm at full travel).
+          yScale: 1 / (vScale ?? 1),
+          // Drive177: spin decrement is correct ONLY under the
+          // model Ry(PI) parent (X axis flips); fallback has no
+          // PI parent and stamps spinSign -1 (was rolling backward).
+          spinSign: 1,
           centre: /^wheel_[fr]$/i.test(o.name) });
       }
     });
-    // Drive22 squash wrap after traverse: wrapper takes travel+squash,
-    // original node keeps steer+spin; identity transform at rest.
+    // Drive22 squash wrap after traverse; Drive177 frame split:
+    // wrap = travel Y only, steerNode = Ry(steer), deformNode =
+    // Rz(camber)+bulge/squash scale, original node = Rx(spin)
+    // with authored scale. Deform MUST sit inside steer or the
+    // bulge ellipse/camber stay body-aligned at lock (spiral).
     for (const wi of wheelInfo) {
       const o = wi.spinNode, wrap = new THREE.Group();
+      const steerNode = new THREE.Group(), deformNode = new THREE.Group();
       wrap.position.copy(o.position);
-      o.parent!.add(wrap); wrap.add(o); o.position.set(0, 0, 0);
-      wi.node = wrap; wi.basePosY = wrap.position.y;
+      // Drive96: authored float/clip correction (world m -> local).
+      wrap.position.y += (WHEEL_GROUND_Y[id]?.[wi.corner] ?? 0) * wi.yScale;
+      o.parent!.add(wrap); wrap.add(steerNode);
+      steerNode.add(deformNode); deformNode.add(o);
+      o.position.set(0, 0, 0);
+      wi.node = wrap; wi.steerNode = steerNode;
+      wi.deformNode = deformNode; wi.basePosY = wrap.position.y;
     }
     // Drive24 W13 steering visual: cycle/scooter handlebar+fork+grips
     // live under the GLB `steer` node (front tyre too, hence
@@ -1745,6 +2886,7 @@ export function vehicleMesh(id: string, variant = 0): THREE.Group {
     // lorry fallback tub removal, cycle GLB grip hide), including
     // traffic/parked instances the player never drives.
     (g.userData.onLoaded as (() => void) | undefined)?.();
+    stripCasters(g); // Drive86: dressing props don't cast either
   }).catch(err => {
     // Never silent (drive3): main.ts shows this in the HUD and re-enables
     // driving on the wheeled fallback instead of stranding the player.
@@ -2206,11 +3348,23 @@ export interface Person {
   setCarry: (pose: CarryPose | null, weight: number) => void;
   /** Drive60 w01 jump/crouch pose weights (main.ts owns the
    *  JumpCrouch state + group Y lift; pose offsets compose in
-   *  heroLife via boneRot, ground IK releases as soleDist
-   *  grows with the lift). airW eases 0..1 while airborne,
+   *  heroLife via boneRot). Drive79 laneE: ground IK does NOT
+   *  release by itself in air — soleDist is measured relative
+   *  to the group origin, which rises WITH the lift, so the
+   *  plant lock latched mid-air and dragged the feet toward a
+   *  world-fixed point (the jump leg-stretch glitch). main.ts
+   *  must gate setFootIkEnabled off while airborne/mantling.
+   *  airW eases 0..1 while airborne,
    *  vy m/s signs the air pose, landW 0..1 landing dip. */
   setJumpCrouch: (airW: number, vy: number, crouchW: number,
-    landW: number) => void;
+    landW: number, speed?: number) => void;
+  /** Drive79 laneP: punch pose (punch.ts) or null. Hero Mixamo
+   *  rig only; stored, applied in heroLife via boneRot so the
+   *  clock-spin undo contract holds. Weight 0 = layer off. */
+  setPunch: (pose: PunchPose | null) => void;
+  /** Drive79 laneP: NPC hit-reaction pose or null. Quaternius
+   *  rig; applied in update() after the idle/walk layers. */
+  setHitReact: (pose: HitReactPose | null) => void;
   /** Drive43 w02: re-apply the stored carry pose THIS frame
    *  (restore snapshot, then solve). setCarry alone is stored and
    *  applied inside the next update() — at the lift->carry
@@ -2305,11 +3459,17 @@ const CLOTH_BONES: [string, number, number, number, number][] = [
 
 /** Animated cast member (hero/NPC). Idle/walk clips from the GLB when present.
  *  Drive61 wA: optional cast name keys the deterministic per-NPC
- *  variant (colour/bulk/arm/counter/lean, npcGait.npcVariant);
+ *  variant (colour/bulk/arm/counter/lean/height, npcGait);
  *  omitted = identity (hero, tests). */
 export function personMesh(url: string, name = ''): Person {
   const variant = npcVariant(name);
   const group = new THREE.Group();
+  // Drive80 laneG stature: same-GLB villagers were height clones.
+  // Uniform group scale keeps proportions, ground contact (sole
+  // at local y0) and the group-child bundle/blob in register;
+  // main scales authoredWalk by the same factor so stride-match
+  // is exact. Identity for hero (name '') and Sunita/Dadi.
+  group.scale.setScalar(variant.heightMul);
   let mixer: THREE.AnimationMixer | null = null;
   const actions = new Map<string, THREE.AnimationAction>();
   const started = new Set<string>();
@@ -2400,7 +3560,7 @@ export function personMesh(url: string, name = ''): Person {
       // heroLife() on Mixamo axes (see update()).
       group.userData.mixamoRig = ['Hips', 'mixamorig:Hips', 'LeftArm'] // qa-hook: external QA rig marker (dead-code gate prints it)
         .some(n => model.getObjectByName(n));
-    } else mergeSkinned(model, url, variant);
+    } else mergeSkinned(model, url, variant, name);
     censusPerson(model, url); // Drive28 B1: state rows + white-risk gate
     prep(model);
     // blob shadow instead of ~15 shadow-pass draws per person
@@ -2508,16 +3668,34 @@ export function personMesh(url: string, name = ''): Person {
     // the blend, no double-step hitch at the gait change.
     if (prev && prev !== next && /Walk|Run/.test(prevName) && /Walk|Run/.test(resolved)) {
       const pd = prev.getClip().duration;
-      if (pd > 0) next.time = ((prev.time % pd) / pd) * next.getClip().duration;
+      const nd = next.getClip().duration;
+      if (pd > 0 && nd > 0) {
+        // Drive89: pre-offset half the expected phase drift
+        // (heroGait gaitFadePhaseOffsetS). gaitRate var here
+        // is still the PREVIOUS gait's base rate (main calls
+        // setAnim before setRate); next base rate is derived
+        // from the last setRate speed. Run effective rate
+        // includes the warp cycle-average, not the noisy
+        // instantaneous warpS (flight/contact phase).
+        const warpAvg = runWarpAtSpeed(gaitSpeed).avg;
+        const prevEff = gaitRate * (prevName === 'Run_Loop' ? warpAvg : 1);
+        const nextEff = heroGaitRate(resolved as 'Walk_Loop' | 'Run_Loop',
+          gaitSpeed, false) * (resolved === 'Run_Loop' ? warpAvg : 1);
+        const off = gaitFadePhaseOffsetS(pd, prevEff, nd, nextEff);
+        next.time = (((prev.time % pd) / pd) * nd + off) % nd;
+        if (next.time < 0) next.time += nd;
+      }
     }
     started.add(resolved);
     // Sitting crossfade slower (W12 Dadi re-seat); gait fades snappy.
-    // Drive37 W02: Walk<->Run gets .38s — cadence cliff 190->93spm
-    // at the 3.0 m/s engage popped in .15s; phase sync above keeps
-    // footfall aligned while the longer blend absorbs the pop.
+    // Drive37 W02: Walk<->Run got .38s for the old 190->93spm
+    // cadence cliff. Drive89: bridge cadences are 136->164 /
+    // 161->133 now, so .38s only drifted phase .18 step and
+    // kept half Walk pose for a full engage step; GAIT_FADE_S
+    // .24 + phase pre-offset above (heroGait.ts).
     const gaitPair = prevName !== resolved &&
       /Walk|Run/.test(prevName) && /Walk|Run/.test(resolved);
-    const fade = gaitPair ? .38
+    const fade = gaitPair ? GAIT_FADE_S
       : /Walk|Run/.test(resolved) ? .15 : /Sitting/.test(resolved) ? .45 : .3;
     // Drive32 w02 T-POSE FIX (Seth arms-out, Drive31b-03/04/08; same
     // hazard for every cast member + hero): fadeIn() schedules weight
@@ -3044,6 +4222,11 @@ export function personMesh(url: string, name = ''): Person {
   const _gEuler = new THREE.Euler();
   let groundPitch = 0, groundRoll = 0; // w45 slope tilt, setGroundTilt()
   let footIkEnabled = true; // Drive61 wF airborne/mantle gate
+  // Drive79 laneE: fade the IK correction in/out (~45ms out,
+  // ~70ms in) instead of a one-frame release/re-latch pop at
+  // takeoff/landing. main.ts finally drives the gate (it never
+  // called setFootIkEnabled: plant lock ran through every jump).
+  let ikFade = 1;
   // Drive37 W01: stance plant lock per foot (heroFootplant.ts). The
   // w45 IK only corrected sole HEIGHT; ankle XZ followed the clip's
   // sinusoidal stance sweep (0 -> 1.9 -> 0 m/s walk), so the planted
@@ -3067,7 +4250,10 @@ export function personMesh(url: string, name = ''): Person {
   function applyGroundFootIK(dt = 1 / 60) {
     if (!bones.Hips || !bones.LeftFoot || !bones.RightFoot || !soleVerts.length) return;
     const gaitClip = /Idle|Walk|Run/.test(resolved);
-    if (!footIkEnabled || !gaitClip || (seated && Math.max(seated.weight, seated.handLW ?? 0,
+    ikFade += ((footIkEnabled ? 1 : 0) - ikFade)
+      * Math.min(1, dt * (footIkEnabled ? 14 : 22));
+    if (ikFade < .01 && !footIkEnabled) ikFade = 0;
+    if ((!footIkEnabled && ikFade <= 0) || !gaitClip || (seated && Math.max(seated.weight, seated.handLW ?? 0,
         seated.handRW ?? 0, seated.footLW ?? 0, seated.footRW ?? 0) > .01)) {
       // Entry/exit/seated contact beats own the legs; release plants
       // so a stale latch cannot yank the first standing frame.
@@ -3137,7 +4323,8 @@ export function personMesh(url: string, name = ''): Person {
       const plant = stepPlant(plants[side], { ankleX: _gv.x,
         ankleZ: _gv.z, soleDist, ankleDist, orgX: _gOrg.x,
         orgZ: _gOrg.z, ankleFwdVel, originFwdVel,
-        hipX: hip.x, hipZ: hip.z, dt, enabled: true });
+        hipX: hip.x, hipZ: hip.z, dt, enabled: footIkEnabled,
+        hipDist: hip.clone().sub(_gOrg).dot(_gUp) }); // Drive79/94
       // Drive42 w07: height-band Y correction only in real contact.
       // Late swing transits sole 7-15mm / ankle <.21 with band w=1,
       // so the old max(w, plant.w) pulled the swinging foot down to
@@ -3146,21 +4333,24 @@ export function personMesh(url: string, name = ''): Person {
       const sweeping = Math.abs(originFwdVel) < .08
         ? Math.abs(ankleFwdVel) < .4
         : ankleFwdVel * originFwdVel < 0;
-      const contactW = plant.planted || sweeping
-        ? Math.max(w, plant.w) : plant.w;
+      const contactW = (plant.planted || sweeping
+        ? Math.max(w, plant.w) : plant.w) * ikFade; // Drive79 fade
       if (contactW <= .01 && plant.w <= .01) continue;
       // Y: band weight alone left +29mm mid-stance hover at w~.16
       // (corr -4.5mm); a latched plant takes the full correction.
       const corr = Math.max(-.04, Math.min(.04, -contactW * soleDist));
       const target = _gv.clone().addScaledVector(_gUp, corr);
-      target.x = plant.targetX; target.z = plant.targetZ;
+      // Drive79: blend plant XZ toward the clip ankle by ikFade
+      // so takeoff release / landing re-latch cannot snap.
+      target.x = _gv.x + (plant.targetX - _gv.x) * ikFade;
+      target.z = _gv.z + (plant.targetZ - _gv.z) * ikFade;
       // Drive71 lane02: lifted adjustment step (heroFootplant
       // gather arc). Sole is measured from the pure clip pose
       // each frame, so raising the IK target cannot feed back
       // into the latch bands. Arbitrated below so both feet
       // never lift at once (a hop): the smaller step keeps its
       // XZ gather but stays grounded.
-      if (plant.lift > 0) target.addScaledVector(_gUp, plant.lift);
+      if (plant.lift > 0) target.addScaledVector(_gUp, plant.lift * ikFade);
       const knee = bones[pre + 'Leg']!.getWorldPosition(new THREE.Vector3());
       const reachLen = hip.distanceTo(knee) + knee.distanceTo(_gv);
       pelvisDrop = Math.max(pelvisDrop,
@@ -3261,8 +4451,85 @@ export function personMesh(url: string, name = ''): Person {
   let breathPhase = phase;
   let exert = 0;
   let cyS = 0; // Drive45 w03 counter-yaw followed phase (tau 45ms)
+  let leanRunW = 0; // Drive183 G6 movement P0-3 lean rate limit
   let warpS = 1; // Drive60 w01 flight warp, smoothed (tau 30ms)
-  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0; // Drive60 w01
+  let jcAir = 0, jcVy = 0, jcCrouch = 0, jcLand = 0, jcSpeed = 0; // Drive60 w01; Drive79 air-pose speed
+  let punchPoseStored: PunchPose | null = null; // Drive79 laneP
+  let hitPoseStored: HitReactPose | null = null;
+  // Drive79 laneP hero punch layer. Axes are the FK-probed
+  // heroLife signs: arm lift L Y- / R Y+, elbow flex L Z- /
+  // R Z+, abduct X+ both, forearm twist Y mirrored. Trunk yaw
+  // splits hip/spine so the pelvis leads and shoulders follow
+  // (punch.ts already lags the channels; splitting here keeps
+  // any single bone from doing the whole rotation = robot).
+  function applyPunchPose() {
+    const p = punchPoseStored;
+    if (!p || p.weight < .01 || seated) return;
+    const w = p.weight;
+    boneRot(bones.Hips, 0, 1, 0, p.hipYaw * w);
+    boneRot(bones.Spine, 0, 1, 0, (p.shoulderYaw - p.hipYaw) * .35 * w);
+    boneRot(bones.Spine1, 0, 1, 0, (p.shoulderYaw - p.hipYaw) * .35 * w);
+    boneRot(bones.Spine2, 0, 1, 0, (p.shoulderYaw - p.hipYaw) * .30 * w);
+    boneRot(bones.Spine, 1, 0, 0, p.spinePitch * .4 * w);
+    boneRot(bones.Spine1, 1, 0, 0, p.spinePitch * .35 * w);
+    boneRot(bones.Spine2, 1, 0, 0, p.spinePitch * .25 * w);
+    boneRot(bones.Spine1, 0, 0, 1, p.spineRoll * w);
+    boneRot(bones.Neck, 0, 1, 0, p.headYaw * .5 * w);
+    boneRot(bones.Head, 0, 1, 0, p.headYaw * .5 * w);
+    boneRot(bones.Head, 1, 0, 0, .10 * p.guardW * w); // chin tuck
+    if (bones.Hips) {
+      heroPelvisDelta = [(heroPelvisDelta?.[0] ?? 0)
+        + p.pelvisShiftM * w,
+        (heroPelvisDelta?.[1] ?? 0) - p.pelvisDropM * w];
+      bones.Hips.position.x += p.pelvisShiftM * w;
+      bones.Hips.position.y -= p.pelvisDropM * w;
+    }
+    // Knees soften under the weight transfer; ground foot IK
+    // (runs after heroLife) re-plants the soles.
+    boneRot(bones.LeftUpLeg, 1, 0, 0, -p.kneeLead * .55 * w);
+    boneRot(bones.LeftLeg, 1, 0, 0, p.kneeLead * .8 * w);
+    boneRot(bones.RightUpLeg, 1, 0, 0, -p.kneeRear * .55 * w);
+    boneRot(bones.RightLeg, 1, 0, 0, p.kneeRear * .8 * w);
+    // Drive126 M5: rear heel pivot — excess over guard .25 only,
+    // +X toes-down (heelRear was authored, applied nowhere).
+    boneRot(bones.RightFoot, 1, 0, 0,
+      Math.max(0, p.heelRear - .25) / .75 * .38 * w);
+    const arm = (pre: string, a: PunchPose['armL'], sgn: number) => {
+      boneRot(bones[pre + 'Arm'], 0, 1, 0, sgn * a.lift * w);
+      boneRot(bones[pre + 'Arm'], 1, 0, 0, a.abduct * w);
+      boneRot(bones[pre + 'ForeArm'], 0, 0, 1, -sgn * a.flex * w);
+      boneRot(bones[pre + 'ForeArm'], 0, 1, 0, -sgn * a.pronate * w);
+      // Clavicle protraction toward the punch (shoulder reach).
+      boneRot(bones[pre + 'Shoulder'], 0, 1, 0,
+        sgn * Math.max(0, a.lift - .7) * .18 * w);
+    };
+    arm('Left', p.armL, -1); arm('Right', p.armR, 1);
+  }
+  // Drive79 laneP NPC hit reaction. Quaternius axes from the
+  // idle layer: upperarm/lowerarm +X forward/flex (post-multiply
+  // false), spine/head premultiply parent-space.
+  function applyHitReact() {
+    const p = hitPoseStored;
+    if (!p || p.weight < .01) return;
+    const w = p.weight;
+    boneRot(bones.spine_01, 1, 0, 0, p.spinePitch * .4 * w);
+    boneRot(bones.spine_02, 1, 0, 0, p.spinePitch * .35 * w);
+    boneRot(bones.spine_03, 1, 0, 0, p.spinePitch * .25 * w);
+    boneRot(bones.spine_02, 0, 0, 1, p.spineRoll * w);
+    boneRot(bones.neck_01, 1, 0, 0, p.headPitch * .45 * w);
+    boneRot(bones.Head, 1, 0, 0, p.headPitch * .55 * w);
+    boneRot(bones.neck_01, 0, 1, 0, p.headYaw * .5 * w);
+    boneRot(bones.Head, 0, 1, 0, p.headYaw * .5 * w);
+    for (const s of ['l', 'r']) {
+      boneRot(bones['upperarm_' + s], 1, 0, 0, p.armLift * w, false);
+      boneRot(bones['lowerarm_' + s], 1, 0, 0, p.armFlex * w, false);
+    }
+    if (bones.pelvis && p.pelvisDropM) {
+      pelvisDelta = [pelvisDelta?.[0] ?? 0,
+        (pelvisDelta?.[1] ?? 0) - p.pelvisDropM * w];
+      bones.pelvis.position.z -= p.pelvisDropM * w; // root Z = up
+    }
+  }
   function heroLife(dt: number) {
     const act = actions.get(resolved);
     if (!act?.isRunning()) return; // no clip writing bones: offsets would stack
@@ -3286,7 +4553,10 @@ export function personMesh(url: string, name = ''): Person {
     // the first step is never fighting idle sway.
     idleW += (idleTarget - idleW) *
       Math.min(1, d * (idleTarget > idleW ? 1.6 : 4));
-    const amp = idleW * lifeAmp;
+    // Drive79 laneP: punch layer owns arms/trunk; idle sway,
+    // strap dwell and talk gesture fade under it (breath stays).
+    const amp = idleW * lifeAmp
+      * (1 - .85 * (punchPoseStored?.weight ?? 0));
     // Exertion/recovery: sprint drives breath deep+fast, stopping
     // recovers over ~6-10 s (tau 2.6 s decay), walk is a mild load.
     const exertTarget = seatW > .5 ? 0
@@ -3404,9 +4674,14 @@ export function personMesh(url: string, name = ''): Person {
           // opened on this clip — see heroFlightWarp).
           const target = heroFlightWarp(legMeas[0].toeH,
             legMeas[1].toeH, gaitSpeed);
-          warpS += (target - warpS) * (1 - Math.exp(-d / .03));
+          // Drive93 lane-run: tau .03 -> RUN_WARP_TAU_S .015
+          // (30ms lag vs ~110-160ms contact kept warp near
+          // flight value through early stance; heroGait).
+          warpS += (target - warpS)
+            * (1 - Math.exp(-d / RUN_WARP_TAU_S));
           act.timeScale = gaitRate * warpS;
-        } else warpS += (1 - warpS) * (1 - Math.exp(-d / .03));
+        } else warpS += (1 - warpS)
+          * (1 - Math.exp(-d / RUN_WARP_TAU_S));
         // Drive44 w03 thorax counter-rotation (walk + run): clip
         // shoulder yaw is 1.1deg pp vs pelvis 14deg pp — frozen
         // square shoulders. Replaces Drive43 Hips/Spine2 yaw,
@@ -3509,6 +4784,15 @@ export function personMesh(url: string, name = ''): Person {
               (i === 0 ? sn.l : sn.r) * w);
             boneRot(bones[pre + 'UpLeg'], 1, 0, 0, kd.thigh * w);
             boneRot(bones[pre + 'Leg'], 1, 0, 0, kd.shin * w);
+            // Drive94 lane-run stance retarget (heroRunStance):
+            // run-only excursion extension, leg weight.
+            if (run) {
+              const st = heroRunStance(m.ankleZrel, m.ankleH,
+                gaitSpeed, gaitRate);
+              boneRot(bones[pre + 'UpLeg'], 1, 0, 0, st.thigh * w);
+              boneRot(bones[pre + 'Leg'], 1, 0, 0, st.shin * w);
+              boneRot(bones[pre + 'Foot'], 1, 0, 0, st.foot * w);
+            }
           }
         }
         if (resolved === 'Walk_Loop') {
@@ -3558,8 +4842,19 @@ export function personMesh(url: string, name = ''): Person {
         // under-leaned sprint (5.2 vs 5.4), because the warp
         // law decouples rate from speed. Reverse speed is
         // signed, so back-lean still works.
-        const lean = heroLean(gaitSpeed,
-          resolved === 'Run_Loop') * gw.lean;
+        // Drive125 (#2): runW from mixer effective weights,
+        // denominator-guarded; fallback to resolved clip.
+        const effW = (n: string) => { const a = actions.get(n);
+          return a?.isRunning() ? a.getEffectiveWeight() : 0; };
+        const walkEff = effW('Walk_Loop'), runEff = effW('Run_Loop');
+        const runWTgt = walkEff + runEff > 1e-6
+          ? runEff / (walkEff + runEff)
+          : (resolved === 'Run_Loop' ? 1 : 0);
+        // Drive183 P0-3 PROBE 5/s: above normal .24s fade slew
+        // (~4.2/s), below hazard jump 0->~.5/frame trunk step.
+        leanRunW += Math.max(-5 * d, Math.min(5 * d, runWTgt - leanRunW));
+        const runW = leanRunW;
+        const lean = heroLean(gaitSpeed, runW) * gw.lean;
         boneRot(bones.Spine, 1, 0, 0, lean / 3);
         boneRot(bones.Spine1, 1, 0, 0, lean / 3);
         boneRot(bones.Spine2, 1, 0, 0, lean / 3);
@@ -3568,13 +4863,15 @@ export function personMesh(url: string, name = ''): Person {
     }
     if (resolved !== 'Walk_Loop' && resolved !== 'Run_Loop')
       cyS *= Math.exp(-d / .08); // Drive45 w03: no stale yaw into idle
+    if (resolved !== 'Walk_Loop' && resolved !== 'Run_Loop') leanRunW = 0; // Drive183 P0-3 no stale lean
     // Drive60 w01 jump/crouch pose (laws in heroGait.ts).
     // Composes over idle/walk/run; seated excluded via lifeAmp,
     // arms excluded while carrying (carry IK owns them), legs
     // always (jump with parcel still tucks). Hips drop goes
     // through heroPelvisDelta [dx,dy] undo contract; ground IK
-    // re-plants crouch feet and releases in the air as the
-    // group lift grows soleDist past its band.
+    // re-plants crouch feet; air release is main.ts gating
+    // setFootIkEnabled (Drive79: soleDist is origin-relative,
+    // the lift never grew it).
     if (lifeAmp > .01 && (jcCrouch > .01 || jcAir > .01 ||
         jcLand > .01)) {
       const armW = lifeAmp * (1 - carryWeight);
@@ -3589,6 +4886,9 @@ export function personMesh(url: string, name = ''): Person {
         for (const pre of ['Left', 'Right']) {
           boneRot(bones[pre + 'UpLeg'], 1, 0, 0, cp.thigh * lifeAmp);
           boneRot(bones[pre + 'Leg'], 1, 0, 0, cp.shin * lifeAmp);
+          // Drive82 lane12: flat-sole counter-pitch (was toe-down
+          // by the net thigh+shin pitch, sole buried past IK cap).
+          boneRot(bones[pre + 'Foot'], 1, 0, 0, cp.foot * lifeAmp);
         }
         boneRot(bones.Spine, 1, 0, 0, cp.spine * .5 * lifeAmp);
         boneRot(bones.Spine1, 1, 0, 0, cp.spine * .5 * lifeAmp);
@@ -3599,11 +4899,13 @@ export function personMesh(url: string, name = ''): Person {
         boneRot(bones.RightForeArm, 0, 0, 1, cp.elbow * armW);
       }
       if (jcAir > .01) {
-        const ap = heroAirPose(jcAir * lifeAmp, jcVy);
+        const ap = heroAirPose(jcAir * lifeAmp, jcVy, jcSpeed); // Drive79 speed-aware
         boneRot(bones.LeftUpLeg, 1, 0, 0, ap.thighL);
         boneRot(bones.LeftLeg, 1, 0, 0, ap.shinL);
         boneRot(bones.RightUpLeg, 1, 0, 0, ap.thighR);
         boneRot(bones.RightLeg, 1, 0, 0, ap.shinR);
+        boneRot(bones.LeftFoot, 1, 0, 0, ap.foot); // Drive79 plantar-flex/brace
+        boneRot(bones.RightFoot, 1, 0, 0, ap.foot);
         boneRot(bones.Spine, 1, 0, 0, ap.spine * .5);
         boneRot(bones.Spine1, 1, 0, 0, ap.spine * .5);
         // Arms out/up for balance: X+ abducts both sides,
@@ -3612,8 +4914,14 @@ export function personMesh(url: string, name = ''): Person {
         boneRot(bones.RightArm, 1, 0, 0, ap.armOut * (1 - carryWeight));
         boneRot(bones.LeftArm, 0, 1, 0, ap.armBack * (1 - carryWeight));
         boneRot(bones.RightArm, 0, 1, 0, -ap.armBack * (1 - carryWeight));
+        boneRot(bones.LeftForeArm, 0, 0, 1, -ap.elbow * (1 - carryWeight)); // Drive79
+        boneRot(bones.RightForeArm, 0, 0, 1, ap.elbow * (1 - carryWeight));
       }
     }
+    applyPunchPose(); // Drive79 laneP: before idle early-out,
+    // a punch thrown from a walk still poses (main forces Idle
+    // gait while punching, idleW is still ramping).
+    if (idleW < .01 || lifeAmp < .01) return;
     if (idleW < .01 || lifeAmp < .01) return;
     // Weight shift: pelvis TRANSLATES over the loaded leg (±22 mm =
     // 44 mm peak-to-peak, drop 6 mm at the dwell extremes), hips roll,
@@ -3994,7 +5302,7 @@ export function personMesh(url: string, name = ''): Person {
         }
       }
     }
-    if (idleW < .01) { applyCarry(); return; } // Drive38 P02: walking carriers never reach the idle layer — carry IK must run before this early-out
+    if (idleW < .01) { applyHitReact(); applyCarry(); return; } // Drive38 P02 + laneP hit react on walkers
     // Weight shift: slow dwell-shaped sway (tanh flattens the extremes, so
     // they settle on one leg, then drift across). Pelvis translates/rolls,
     // spine+head counter-roll to stay level, blob shadow follows the mass.
@@ -4099,12 +5407,17 @@ export function personMesh(url: string, name = ''): Person {
     boneRot(bones.neck_01, 0, 1, 0, look * .6);
     boneRot(bones.Head, 0, 1, 0, look * .7);
     boneRot(bones.Head, 1, 0, 0, .02 * Math.sin(t * .17 + phase * 1.3) * idleW);
+    applyHitReact(); // Drive79 laneP: before applyCarry so its
+    // snapshot includes the reaction (restore+undo stays exact)
     applyCarry(); // Drive38 P02: snapshot = clip+life state, restored next frame before undoOffsets
   }
   return { group, setAnim, setRate, setTalk, setSeated, setCarry,
+    setPunch: (pose: PunchPose | null) => { punchPoseStored = pose; },
+    setHitReact: (pose: HitReactPose | null) => {
+      hitPoseStored = pose; },
     setJumpCrouch: (airW: number, vy: number, crouchW: number,
-      landW: number) => { jcAir = Math.min(1, Math.max(0, airW || 0));
-      jcVy = vy || 0; jcCrouch = Math.min(1, Math.max(0, crouchW || 0));
+      landW: number, speed = 0) => { jcAir = Math.min(1, Math.max(0, airW || 0));
+      jcVy = vy || 0; jcSpeed = speed || 0; jcCrouch = Math.min(1, Math.max(0, crouchW || 0));
       jcLand = Math.min(1, Math.max(0, landW || 0)); },
     applyCarryNow,
     carryErr: () => carryErrM,

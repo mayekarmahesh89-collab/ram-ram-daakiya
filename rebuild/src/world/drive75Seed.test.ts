@@ -20,11 +20,13 @@ import { seedDryBlock, spawnGroundBlock } from './spawnGuard.ts';
 import { BUILD_LABEL } from '../ui/hud.ts';
 
 const FOOT: Record<string, { half: number; r: number }> = {
-  pickup: { half: 1.4, r: .95 }, cycle: { half: .45, r: .32 },
+  pickup: { half: 1.53, r: 1.04 }, cycle: { half: .45, r: .32 },
   tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
   auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
   sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 },
-  bike: { half: .60, r: .36 } };
+  bike: { half: .60, r: .36 },
+  bus: { half: 3.6, r: 1.25 }, ptruck: { half: 2.7, r: 1.22 },
+  thar: { half: 1.1, r: .96 }, rpickup: { half: 1.35, r: 1.02 }, willys: { half: .85, r: .90 }, ttruck: { half: 3.19, r: 1.27 } }; // Drive95 // mirror main.ts FOOTPRINT
 
 // Tacoma: hero boots driving a NON-seeded pickup -> seed village one.
 ok(shouldSeed('pickup', [], { id: 'pickup', seededUid: false }),
@@ -45,10 +47,10 @@ for (const s of PARKED_SEED)
     `boot-driven ${s.id} does not suppress its seed`);
 
 // HUD naming + label.
-ok(vehicleLabel('pickup') === 'Tacoma pickup', 'Tacoma label');
+ok(vehicleLabel('pickup') === 'double-cab pickup', 'pickup label de-badged');
 ok(mainSrc.includes('vehicleId: vehicleLabel(v.id)'),
   'main HUD passes vehicleLabel, not raw id');
-ok(BUILD_LABEL === 'Drive75+walkfix', 'build label Drive75+walkfix');
+ok(BUILD_LABEL === 'Drive127+walkfix', 'build label Drive127+walkfix');
 ok(mainSrc.includes('shouldSeed(spot.id, parked, heroSeed)'),
   'seed loop uses shouldSeed');
 ok(mainSrc.includes('seedDryBlock(cx, cz, spot.heading'),

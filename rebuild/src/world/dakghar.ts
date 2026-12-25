@@ -1,3 +1,6 @@
+import { ROOMS, DOORS, UPPER_DOORS, insideCompoundWorld }
+  from './haveli2.ts'; // Drive126 compound rooms/camera/predicate
+
 // Drive29 w08 / Drive34 (w71/w88 rebase) — enterable Dakghar as pure
 // data. No three.js. The building visual is the original procedural
 // dakghar.glb (real wall thickness, punched door/windows, interior
@@ -232,6 +235,7 @@ export const INTERIOR_KEEPOUT: readonly (readonly [number, number, number, numbe
  *  above the lens cap (floorY+2.06 = 2.46), so none need keep-outs.
  *  SYNC RISK: haveli furniture moves in testLoop must move these. */
 export interface InteriorRoom {
+  id?: string;
   cx: number; cz: number; hw: number; hd: number;
   doorX: number; frontInnerZ: number; floorY: number; want: number;
   minX: number; maxX: number; minZ: number; maxZ: number;
@@ -285,9 +289,58 @@ export const HAVELI_ROOM: InteriorRoom = {
     [-3.78, -2.92, 41.155, 41.245], [-1.08, -0.22, 41.155, 41.245],
   ],
 };
-export const insideHaveli = (x: number, z: number) =>
-  x > HAVELI_ROOM.cx - HAVELI_ROOM.hw && x < HAVELI_ROOM.cx + HAVELI_ROOM.hw &&
-  z > HAVELI_ROOM.cz - HAVELI_ROOM.hd && z < HAVELI_ROOM.frontInnerZ;
+/** Drive126: inside = the whole compound (darwaza..back range), not
+ *  the old 16x7 hall. Animal keep-out/threshold, landmark E state
+ *  and the inside hint all read this. HAVELI_ROOM above stays as the
+ *  legacy front-range clamp object for w08; main.ts selects the
+ *  per-room clamp from HAVELI_ROOMS below. */
+export const insideHaveli = insideCompoundWorld;
+/** Drive126 per-room interior camera clamps, world frame, built from
+ *  haveli2 ROOMS/DOORS. Courtyard/verandas/gallery/stairwell are
+ *  deliberately absent: open sky / tall well, chase camera owns them.
+ *  doorX/frontInnerZ follow the InteriorRoom contract (south wall
+ *  plane + door column); keepout = door jambs of every door into the
+ *  room (glide slide), visual = [] (no tall furniture ray-stop yet;
+ *  room furniture is low charpai/trunk class). */
+export interface HaveliRoomCam { id: string; room: InteriorRoom }
+export const HAVELI_ROOMS: HaveliRoomCam[] = ROOMS
+  .filter(r => !r.id.startsWith('veranda') && r.id !== 'stairwell')
+  .map(r => {
+    const doors = [...DOORS, ...UPPER_DOORS]
+      .filter(d => d.from === r.id || d.to === r.id);
+    const south = doors.find(d => d.wall === 'x'
+      && Math.abs(d.z - r.z1) < .6) ?? doors[0];
+    const keepout = doors.flatMap(d => {
+      const wx = d.x - 2, wz = d.z + 38, hw = d.width / 2;
+      return d.wall === 'x'
+        ? [[wx - hw - .55, wx - hw + .05, wz - .45, wz + .45, r.floorY + 2.4],
+           [wx + hw - .05, wx + hw + .55, wz - .45, wz + .45, r.floorY + 2.4]] as const
+        : [[wx - .45, wx + .45, wz - hw - .55, wz - hw + .05, r.floorY + 2.4],
+           [wx - .45, wx + .45, wz + hw - .05, wz + hw + .55, r.floorY + 2.4]] as const;
+    });
+    return { id: r.id, room: {
+      id: r.id,
+      cx: (r.x0 + r.x1) / 2 - 2, cz: (r.z0 + r.z1) / 2 + 38,
+      hw: (r.x1 - r.x0) / 2, hd: (r.z1 - r.z0) / 2,
+      doorX: south ? south.x - 2 : (r.x0 + r.x1) / 2 - 2,
+      frontInnerZ: r.z1 + 38, floorY: r.floorY, want: 2.8,
+      minX: r.x0 - 2 + .28, maxX: r.x1 - 2 - .28,
+      minZ: r.z0 + 38 + .28, maxZ: r.z1 + 38 - .28,
+      keepout, visual: [],
+    } };
+  });
+/** Room clamp owning the hero at (x,z,footY), or null in the
+ *  courtyard/veranda/gallery/stairwell/outside. Floor is picked by
+ *  footY so an upper hero over a ground room gets the upper clamp. */
+export function haveliRoomAt(x: number, z: number,
+    footY: number): InteriorRoom | null {
+  const lx = x + 2, lz = z - 38;
+  const hit = ROOMS.find(r => !r.id.startsWith('veranda')
+    && r.id !== 'stairwell'
+    && lx > r.x0 && lx < r.x1 && lz > r.z0 && lz < r.z1
+    && Math.abs(footY - r.floorY) < 1.6);
+  return hit ? HAVELI_ROOMS.find(h => h.id === hit.id)!.room : null;
+}
 /** Drive66 lane04: haveli interior floor support. The visual floor
  *  slab (testLoop haveli(): 15.3x.06x6.3 at local y .37, top .40,
  *  = HAVELI_ROOM.floorY) had no steppable collider — support fell
@@ -296,7 +349,9 @@ export const insideHaveli = (x: number, z: number) =>
  *  floor .29 both carry matching supports). testLoop registers
  *  this as the steppable; stepUp .35 covers door-step .17 ->
  *  plinth .34 -> floor .40 in two small rises. */
-export const HAVELI_FLOOR = { x: -2, z: 38, hw: 7.65, hd: 3.15,
+// Drive126: floor support spans the compound inner rect
+// (local z[-9.15,3.15], world centre z=35, hd=6.15).
+export const HAVELI_FLOOR = { x: -2, z: 35, hw: 7.65, hd: 6.15,
   top: HAVELI_ROOM.floorY } as const;
 /** Drive66 lane04: E step-through parity for the two landmark
  *  buildings. The six houses had E enter/exit + inside hint
@@ -567,7 +622,11 @@ export function clampInteriorCamera(
   const fz = heading !== undefined && isFinite(heading) ? Math.cos(heading) : 0;
   return { x: cam.x + (tx - cam.x) * s, y: cam.y + (ty - cam.y) * sy,
            z: cam.z + (tz - cam.z) * s, blend,
-           lookX: hero.x + fx * .9, lookY: 1.30, lookZ: hero.z + fz * .9 };
+           lookX: hero.x + fx * .9,
+           // Drive126: upper haveli rooms look at upper chest height;
+           // ground rooms keep the shipped 1.30 exactly.
+           lookY: 1.30 + (room.floorY > 1 ? room.floorY : 0),
+           lookZ: hero.z + fz * .9 };
 }
 
 /** Glide the actual lens toward the clamp target (main.ts keeps

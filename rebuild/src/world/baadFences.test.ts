@@ -82,8 +82,8 @@ chk('Drive69 posts ~2.2m spacing, bounded lean/tone',
     reg.register({ id: 'baad-test', x: 0, z: 20, y0: 0, y1: topY,
       cls: 'hard', material: 'fence',
       shape: { kind: 'capsule2d', ax: -10, az: 0, bx: 10, bz: 0,
-        r: .12 },
-      visual: { bounds: [-10, 19.88, 10, 20.12], src: 'baad test' } });
+        r: .06 },
+      visual: { bounds: [-10, 19.94, 10, 20.06], src: 'baad test' } });
     const an = initAnimals({ add() {} } as any,
       { seed: 7, homes: { horse: [[0, -40], [60, 60]] },
         registry: reg });

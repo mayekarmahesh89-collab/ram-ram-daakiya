@@ -85,6 +85,12 @@ const TRAFFIC_PROFILES: Record<VehicleId, TrafficProfile> = {
   sedan: { peak: 0.28, knee: 14, cruiseRef: 10, rpmFracCruise: 0.30 },
   lorry: { peak: 0.34, knee: 16, cruiseRef: 7, rpmFracCruise: 0.48 },
   bike: { peak: 0.24, knee: 11, cruiseRef: 9, rpmFracCruise: 0.45 },
+  bus: { peak: 0.38, knee: 18, cruiseRef: 7, rpmFracCruise: 0.48 },
+  ptruck: { peak: 0.37, knee: 17, cruiseRef: 7, rpmFracCruise: 0.46 },
+  thar: { peak: 0.31, knee: 14, cruiseRef: 10, rpmFracCruise: 0.32 },
+  rpickup: { peak: 0.30, knee: 14, cruiseRef: 10, rpmFracCruise: 0.30 },
+  willys: { peak: 0.32, knee: 14, cruiseRef: 9, rpmFracCruise: 0.38 },
+  ttruck: { peak: 0.38, knee: 17, cruiseRef: 7, rpmFracCruise: 0.46 },
 };
 
 const clamp = (x: number, lo: number, hi: number): number =>
@@ -121,6 +127,7 @@ export function trafficRpm(kind: VehicleId, roadSpeed: number): number {
 export interface TrafficVoicePlan {
   gain: number; pan: number; dist: number; doppler: number;
   rpm: number; fundamental: number; harmHz: number;
+  harmGain: number; // Drive94 effort-tilted 2nd/fund ratio
   harm3Hz: number; harm3Gain: number; highpassHz: number;
   putterHz: number; putterDepth: number;
   lopeHz: number; lopeDepth: number; // Drive61 wD uneven thump
@@ -148,7 +155,9 @@ export function trafficVoicePlan(
   const doppler = dopplerRatio(listener, lvx, lvz, src.x, src.z, src.vx, src.vz);
   const rpm = trafficRpm(src.kind, src.roadSpeed);
   const ep = EXHAUST_PROFILES[src.kind];
-  const fundamental = Math.max(16, (rpm / 60) * ep.firing) * doppler;
+  // Drive78 lane12: true firing rate, no 16Hz floor (stopped
+  // auto 9.74Hz was rendered 16Hz against 9.74Hz putter AM).
+  const fundamental = (rpm / 60) * ep.firing * doppler;
   const spec = SPECS[src.kind];
   const rpmFrac = spec.redline > spec.idleRpm
     ? (rpm - spec.idleRpm) / (spec.redline - spec.idleRpm) : 0;
@@ -171,6 +180,11 @@ export function trafficVoicePlan(
   return {
     gain, pan: sp.pan, dist: sp.dist, doppler, rpm,
     fundamental, harmHz: fundamental * 2,
+    // Drive94: 2nd-harmonic ratio rides the shared plan tilt
+    // (was static ep.harm[0] in the renderer); harm3 idle tap
+    // below keeps its legacy law/pins.
+    harmGain: xplan.partials.fund > 0
+      ? xplan.partials.harm[0] / xplan.partials.fund : ep.harm[0],
     harm3Hz: fundamental * 3,
     harm3Gain: ep.harm[1] * idleWeight,
     highpassHz: 6 + 29 * idleWeight,
@@ -305,8 +319,10 @@ export class TrafficEngineVoices {
         v.kind = s.kind;
         const wave = EXHAUST_PROFILES[s.kind].wave;
         v.osc.type = wave; v.harmOsc.type = wave; v.harm3Osc.type = wave;
-        v.harmGain.gain.setTargetAtTime(EXHAUST_PROFILES[s.kind].harm[0], t, 0.05);
       }
+      // Drive94: effort tilt varies per frame, not only on kind
+      // change (the old static ep.harm[0] could set once).
+      v.harmGain.gain.setTargetAtTime(plan.harmGain, t, 0.05);
       const audible = plan.gain >= TRAFFIC_AUDIBLE_GAIN;
       v.lastGain = audible ? plan.gain : 0;
       // Gain tc slower on (re)assignment: a stolen voice dips in as

@@ -106,21 +106,29 @@ interface Spec {
 // Grass-head: right hand steadies the bundle side at head height,
 // left arm free. Grass-shoulder: left palm presses down on the
 // stalks over the left shoulder, right arm free for balance.
+// Drive78 lane08: parcel hand x MUST track the scaled box wall
+// (parcelMesh .34 wide x loadScale, main.ts kindScale == scale
+// below): halfW = .17*scale, wrist = halfW+.008 so the palm
+// centre (wrist + .03-.05 along fingerDir, x-comp ~-.15) lands
+// on the side wall. Fixed x (.15/.17/.17) buried the palm
+// inside the box: fragile -10mm, normal -7mm, heavy -32mm
+// (scale 1.18 wall at .201, hands still at .17) — hands visibly
+// clipped into the heavy parcel. Reach stays <=.50m (test).
 const SPEC: Record<CarryKind, Spec> = {
   'parcel-fragile': {
-    handL: [.15, .96, .27], handR: [-.15, .96, .27],
+    handL: [.164, .96, .27], handR: [-.164, .96, .27],
     load: [0, 1.06, .28], scale: .92,
     leanPitch: -.02, leanRoll: 0, hipDrop: .010, hipShiftX: 0,
     stride: .85, cadence: .92, cap: 3.6, breath: 1.15,
     bob: .012, sway: .006, liftS: .7, lagK: 320 },
   'parcel-normal': {
-    handL: [.17, .92, .28], handR: [-.17, .92, .28],
+    handL: [.178, .92, .28], handR: [-.178, .92, .28],
     load: [0, 1.02, .29], scale: 1,
     leanPitch: -.035, leanRoll: 0, hipDrop: .020, hipShiftX: 0,
     stride: .78, cadence: .88, cap: 2.8, breath: 1.35,
     bob: .016, sway: .009, liftS: .9, lagK: 240 },
   'parcel-heavy': {
-    handL: [.17, .91, .25], handR: [-.17, .91, .25],
+    handL: [.209, .91, .25], handR: [-.209, .91, .25],
     load: [0, 1.01, .26], scale: 1.18,
     leanPitch: -.07, leanRoll: 0, hipDrop: .035, hipShiftX: 0,
     stride: .62, cadence: .80, cap: 1.4, breath: 1.7,

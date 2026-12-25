@@ -120,6 +120,12 @@ export interface LegacyBox { x: number; z: number; hw: number; hd: number; rot: 
 /** Push-out contact, shape-compatible with collision.ts Push. */
 export interface Contact {
   nx: number; nz: number; pen: number; id: string;
+  /** Drive91 lane-porch: signed distance of the actor centre to
+   *  the footprint (<0 = centre inside). obstacle.ts platform
+   *  law: centre-inside = already on the platform, not mounting
+   *  its edge — shallowest-exit normal alone flips inward past
+   *  a deep platform's midline and re-traps the exit. */
+  sd: number;
   /** Drive30 w05: class/top/stepUp ride along so the hero controller
    *  can decide climb-vs-push (world/stepUp.ts) without a second
    *  registry lookup per contact. Vehicle/NPC callers ignore them. */
@@ -475,7 +481,7 @@ export function circleContact(
       : Math.hypot(sh.hw, sh.hd);
   const thinM = sh.kind === 'circle' || sh.kind === 'capsule2d'
     ? sh.r : Math.min(sh.hw, sh.hd);
-  return { nx: cp.nx, nz: cp.nz, pen: r - cp.sd, id: c.id,
+  return { nx: cp.nx, nz: cp.nz, pen: r - cp.sd, sd: cp.sd, id: c.id,
     cls: c.cls, y0: c.y0, y1: c.y1, stepUp: c.stepUp,
     footprintR, thinM, material: c.material,
     vehiclePushable: !!c.vehiclePushable,
@@ -866,8 +872,16 @@ export function registryContacts(px: number, pz: number, r: number,
     /** Drive65 laneH: actor speed m/s for speed-aware scrub
      *  (sim/obstacle.ts scrubAtSpeed). Absent = legacy raw scrub. */
     vehicleSpeed?: number;
+    /** Drive86 lane COLLISION: actor travel direction (any
+     *  magnitude) for the platform descending law (obstacle.ts):
+     *  mounting a porch edge vs driving off it. Absent = mounting. */
+    vehicleTravel?: { x: number; z: number };
     onScrub?: (c: Contact, scrub: number, kind: string) => void;
-    onPushable?: (id: string) => void;
+    /** Return false to decline the knock (Drive86: NPCs knock
+     *  cones only, crates/sacks stay solid for them); the contact
+     *  then falls through to the normal solid law. Void/true =
+     *  knocked, contact swallowed as before. */
+    onPushable?: (id: string) => boolean | void | number; // number = legacy push-count callbacks, only ===false declines
   }): Contact[] {
   if (!Number.isFinite(px) || !Number.isFinite(pz) || !Number.isFinite(r) ||
       r < 0 || (footY !== undefined && !Number.isFinite(footY)) ||
@@ -922,16 +936,23 @@ export function registryContacts(px: number, pz: number, r: number,
       const climb = footY !== undefined && c.cls === 'climbable'
         && c.y1 > footY - .02 && c.y1 - footY <= c.stepUp + .02;
       if (!climb) {
-        opts.onPushable(c.id);
-        if (opts.vehicle && c.knockable && opts.onScrub)
-          opts.onScrub(hit, knockScrub(opts.vehicle as never, hit,
-            opts.vehicleSpeed), 'push');
-        continue;
+        if (opts.onPushable(c.id) === false) {
+          // Declined knock: solid for this actor (NPC vs crate).
+          // Fall through to obstacle/block law below.
+        } else {
+          if (opts.vehicle && c.knockable && opts.onScrub)
+            opts.onScrub(hit, knockScrub(opts.vehicle as never, hit,
+              opts.vehicleSpeed), 'push');
+          continue;
+        }
       }
     }
     if (opts?.vehicle) {
       const { response, scrub } = obstacleResponse(
-        opts.vehicle as never, hit, opts.vehicleSpeed, opts.vehicleAxle);
+        opts.vehicle as never,
+        opts.vehicleTravel ? { ...hit, travelX: opts.vehicleTravel.x,
+          travelZ: opts.vehicleTravel.z } : hit,
+        opts.vehicleSpeed, opts.vehicleAxle);
       if (response !== 'block') {
         if (scrub > 0) opts.onScrub?.(hit, scrub, response);
         continue; // roll over / push through: not a wall

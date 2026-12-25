@@ -70,6 +70,21 @@
 // unchanged. Timbre UNHEARD in Chrome — levels/spectra measured
 // offline only; ear check owed.
 
+// Drive78 lane12: village-speed screech was triple speed-gated.
+// Measured pickup tarmac alpha14/beta14: gain .017 @5kmh, .057
+// @15, .173 @30 vs engineLevel ~.45 on the same bus — a real
+// village drift whispered under the engine. Speed entered three
+// times: driftRaw (0.25+0.75*ramp(kmh,5,25)) x velFactor (slip-
+// speed ramp) x gain^1.3; brake-lock likewise (lock gain .009
+// @5kmh, .050 @10, .272 @16 — a 5.4x cliff for 1.6x speed).
+// Fix: speed gates ONCE, through slip-speed velFactor (tapered
+// below 1 m/s so crawl scrub stays faint, not plateaued);
+// driftRaw drops its kmh factor, lockRaw's stop-fade narrows to
+// ramp(kmh,2.5,7) (silent <=2.5kmh crawl preserved). Anchors
+// >=25kmh drift / >=16kmh lock bit-identical (drive71/72 pins
+// hold); 15kmh drift .057->.105, lock @10kmh .050->.177.
+// Timbre UNHEARD headless; ear check owed in real Chrome.
+
 export type ScratchSurface = 'tarmac' | 'dirt' | 'mud';
 export type ScratchMode = 'none' | 'drift' | 'burnout' | 'brakeLock';
 
@@ -153,6 +168,12 @@ export const SCRATCH_VOICE: Record<string,
   bike:    { hz: 1.17, q: 1.08, gain: .8,   tone: 1.08, flutter: 1.1 },
   scooter: { hz: 1.29, q: 1.16, gain: .7,   tone: 1.18, flutter: 1.18 },
   cycle:   { hz: 1.46, q: 1.3,  gain: .36,  tone: .5,   flutter: 1.3 },
+  bus:     { hz: .72,  q: .72,  gain: 1.10, tone: .62,  flutter: .78 },
+  ptruck:  { hz: .75,  q: .75,  gain: 1.08, tone: .65,  flutter: .80 },
+  thar:    { hz: .90,  q: .90,  gain: 1.04, tone: .86,  flutter: .92 },
+  rpickup: { hz: .93,  q: .96,  gain: 1.02, tone: .94,  flutter: .97 }, // Drive85 reds: .96 collided auto .96 (distinct-pitch FAIL); .93: thar .90 < rpickup < auto .96
+  willys:  { hz: .87,  q: .88,  gain: 1.05, tone: .82,  flutter: .90 },
+  ttruck:  { hz: .735, q: .735, gain: 1.09, tone: .635, flutter: .79 },
 };
 
 export interface TyreScratchParams {
@@ -232,18 +253,35 @@ export function tyreScratchParams(
   const abs = clamp01(Math.abs(input.absPulse ?? 0));
 
   // --- raw mode energies -------------------------------------------
-  // Lateral: onset past ~6deg (below the tyre peak a cornering
-  // tyre is quiet), full at the ~14deg peak. Speed floor keeps a
-  // gali U-turn slide faintly audible, never a full howl.
-  const lat = smooth(ramp01(alpha, 6, 14));
-  // lane13 beta gate: floor 0.25 keeps front-plough scrub faint
-  // (alpha 7-10, beta ~2) and crawl scrub a whisper; a true
-  // drift (beta >8) is untouched.
+  // Drive93 tyre-gain: the old lat=smooth(ramp(alpha,6,14)) put
+  // almost all its rise in 8->12deg, and gain=intensity^1.3
+  // (velFactor rising too) turned that into a 13.4x gain cliff
+  // beta8->12 @80kmh (tester red: shallow slide near-silent,
+  // then full howl, no audible build). A real tyre starts to
+  // sing well before the peak and builds roughly exponentially
+  // in dB per degree. lat is now a concave power ramp onset
+  // 4deg (normal cornering <=4 still exactly silent) to full at
+  // the ~14deg peak, so every alpha>=14 anchor (drive71/72/78/
+  // 90 gains, hz) is bit-identical; only the onset shoulder
+  // moves. Measured @80 alpha=beta: gain 6/8/10/12deg =
+  // .023/.092/.185/.300 (was 0/.023/.128/.303), beta8->12 ratio
+  // 3.24x (was 13.4x), max 1deg step <=2.40x wherever the
+  // previous gain >=.01, 15-120kmh (drive93Tyre sweep).
+  // Drive78 lane12: no kmh factor here — slip-speed velFactor
+  // below is the one speed gate (gali U-turn stays faint via
+  // betaGate + taper).
+  const lat = Math.pow(ramp01(alpha, 4, 14), 0.80);
+  // lane13 beta gate, Drive93 smoothed: floor 0.25 keeps
+  // front-plough scrub faint (alpha 7-10, beta ~2) and crawl
+  // scrub a whisper; a true drift (beta >=9) is untouched.
+  // The old linear ramp(3,8) kinked at both ends and, through
+  // gain^1.3, stepped 1.84x/deg at its foot; smoothstep over
+  // 2->9 caps the beta-only step at ~1.50x/deg (alpha14 @80).
   const betaGate = isFinite(input.betaDeg ?? NaN)
-    ? 0.25 + 0.75 * ramp01(Math.abs(input.betaDeg as number), 3, 8)
+    ? 0.25 + 0.75 * smooth(ramp01(
+        Math.abs(input.betaDeg as number), 2, 9))
     : 1;
-  const driftRaw = lat * betaGate
-    * (0.25 + 0.75 * ramp01(kmh, 5, 25));
+  const driftRaw = lat * betaGate; // Drive78 lane12: see header
   // Longitudinal lock: needs a brake demand (pedal or handbrake)
   // so launch wheelspin/cornering long-slip never reads as lock,
   // and fades out as the vehicle stops — a locked tyre at crawl
@@ -259,8 +297,11 @@ export function tyreScratchParams(
     && (input.lockSlip as number) > 0.05
     && (input.lockSlip as number) <= 1
     ? (input.lockSlip as number) : 0.75;
+  // Drive78 lane12: stop-fade ramp(2.5,7), was ramp(3,16) — the
+  // wide ramp triple-gated low-speed lock into silence/cliff;
+  // slip-speed velFactor already carries the descending howl.
   const lockRaw = smooth(ramp01(long / lockRef, 0.60, 0.98))
-    * brakeDemand * ramp01(kmh, 3, 16);
+    * brakeDemand * ramp01(kmh, 2.5, 7);
   // Burnout: explicit readout term; fallback derivation for a
   // driven wheel spinning under throttle (launch chirp / mud
   // extraction). Drive67 lane14: the old kmh<14 hard gate cut
@@ -297,14 +338,48 @@ export function tyreScratchParams(
     Math.max(burnRaw, spin) * 9, lockRaw * speedMs * long);
   const slipMs = isFinite(input.slipSpeedMs ?? NaN)
     ? Math.abs(input.slipSpeedMs as number) : derivedSlipMs;
-  const velFactor = 0.3 + 0.7 * ramp01(slipMs, 1, 6);
-  const intensity = clamp01(energy * velFactor);
+  // Drive78 lane12: below 1 m/s slip taper 0.12->0.30 (was a
+  // flat 0.30 floor, which plateaued crawl scrub at the 15kmh
+  // level once the drift kmh factor went); >=1 m/s unchanged.
+  let velFactor = slipMs < 1 ? 0.12 + 0.18 * slipMs
+    : 0.3 + 0.7 * ramp01(slipMs, 1, 6);
+  // Drive125 Q6 S3a velFactor floor DROPPED: every floor height broke
+  // crawl-plateau / 15kmh anchor / slow-faint pins (measured .128 vs .105).
+  // Drive94 lane-sound combined slip: longSlip was IGNORED in a
+  // drift — measured alpha14/beta14/80kmh identical gain/hz/q/
+  // split for longSlip 0..0.8, coast or power (gear2), so a
+  // power slide sounded exactly like a coast slide. Excess
+  // longitudinal slip above 0.30 (legacy anchors at longSlip
+  // .2/.3 bit-identical) now adds slip energy in proportion to
+  // the drift share: intensity up, voice broader/scratchier
+  // below. Pure longitudinal (alpha~0, w.drift~0) untouched —
+  // burnout/lock paths keep sole ownership there.
+  const comb = ramp01(long, 0.30, 0.85) * w.drift;
+  const intensity = clamp01(energy * velFactor * (1 + 0.22 * comb));
 
-  // Load: louder with load (sqrt law, 1.0 at nominal), pitch
-  // sags slightly under a heavily loaded tyre.
-  const loadGain = 0.3 + 0.7 * Math.sqrt(Math.min(load, 1.6));
-  const loadPitch = 1 - 0.05 * Math.max(-0.7, Math.min(0.8,
+  // Drive94 load law: old 0.3+0.7*sqrt(load) gave a tyre at
+  // load 0.03 (just above the 0.02 airborne cutoff) gain .187
+  // = 42% of nominal at alpha14/80, then 0 at load 0.02 — a
+  // 0.187 step as a bouncing wheel touched/lifted, and inside
+  // tyres in a drift nearly as loud as loaded outside ones.
+  // Saturating exponential through the origin, anchored 1.0 at
+  // nominal load (every load=1 anchor bit-identical): load
+  // .03/.1/.25/.4/.6/1/1.6 -> .065/.203/.444/.616/.798/1/1.116
+  // (was .42/.52/.65/.74/.84/1/1.185); touch/lift step <=.02.
+  const loadGain = (1 - Math.exp(-1.9 * Math.min(load, 2.2)))
+    / (1 - Math.exp(-1.9));
+  // Pitch: light tyre chirps higher, loaded sags (anchor 1.0
+  // at load=1; was clamped flat below load 0.3).
+  const loadPitch = 1 - 0.07 * Math.max(-0.95, Math.min(0.8,
     load - 1));
+  // Load timbre (was invariant: tone share .380, Q, flutter at
+  // every load): loaded patch stick-slips with a stronger,
+  // narrower tone and deeper flutter; light patch is broader
+  // scratch. All factors 1.0 at load=1.
+  const loadClamped = Math.max(0, Math.min(1.5, load));
+  const loadTone = 0.5 + 0.5 * loadClamped;
+  const loadQ = 0.75 + 0.25 * Math.max(0, Math.min(1.6, load));
+  const loadFlutter = 0.7 + 0.3 * loadClamped;
 
   // --- pitch: geometric blend of mode signatures ------------------
   const deep = ramp01(alpha, 16, 30); // past-peak slide
@@ -328,19 +403,33 @@ export function tyreScratchParams(
   const hz = Math.exp(w.drift * Math.log(driftHz)
       + w.burnout * Math.log(burnHz)
       + w.brakeLock * Math.log(lockHz))
-    * surf.hz * loadPitch * slipPitch * voice.hz; // lane09
+    * surf.hz * loadPitch * slipPitch * voice.hz
+    * (1 + 0.06 * comb); // lane09; Drive94 combined-slip pitch
 
   const q = (w.drift * (2 + 3.2 * intensity) * (1 - 0.35 * deep)
     + w.burnout * (1.1 + 1.2 * intensity)
-    + w.brakeLock * (3 + 3 * intensity)) * surf.q * voice.q; // lane09
+    + w.brakeLock * (3 + 3 * intensity)) * surf.q * voice.q
+    * loadQ * (1 - 0.18 * comb); // lane09; Drive94 load/combined
 
   // --- gain split: scratch / tone / squelch, peak-capped ----------
   const gain = Math.min(0.6, // lane09 voice.gain inside the same cap
     0.5 * Math.pow(intensity, 1.3) * loadGain * surf.gain * voice.gain);
-  const scratchR = (w.drift * 0.62 + w.burnout * 0.82
-    + w.brakeLock * 0.55) * surf.scratch;
-  const toneR = (w.drift * 0.38 + w.burnout * 0.2
-    + w.brakeLock * 0.45) * surf.tone * voice.tone; // lane09
+  // Drive90 deep-beta voice: betaGate/lat saturate by beta 8 /
+  // alpha 14, so a shallow 12deg slide and the deeper ~18-22deg
+  // slide now reachable at 80 sounded identical. Past beta 14
+  // the patch is fully sliding sideways: energy moves tone ->
+  // broadband scratch (howl turns to scrub), total gain/cap
+  // unchanged, beta<=14 bit-identical.
+  const deepBeta = isFinite(input.betaDeg ?? NaN)
+    ? ramp01(Math.abs(input.betaDeg as number), 14, 24) : 0;
+  const scratchR = (w.drift * 0.62 * (1 + .30 * deepBeta)
+    + w.burnout * 0.82
+    + w.brakeLock * 0.55) * surf.scratch
+    * (1 + 0.35 * comb); // Drive94 power slide scrubs broader
+  const toneR = (w.drift * 0.38 * (1 - .35 * deepBeta)
+    + w.burnout * 0.2
+    + w.brakeLock * 0.45) * surf.tone * voice.tone
+    * loadTone * (1 - 0.20 * comb); // lane09; Drive94 load tone
   const squelchR = surf.squelch
     * (0.5 + 0.5 * Math.max(w.drift, w.burnout));
   const rSum = scratchR + toneR + squelchR;
@@ -353,9 +442,10 @@ export function tyreScratchParams(
     + w.burnout * (34 + 14 * intensity)
     + w.brakeLock * (abs > 0.05 ? 12 : 26))
     * (1 + .35 * (w.drift + w.burnout) * ramp01(slipMs, 6, 20))
-    * voice.flutter; // lane09
+    * voice.flutter * (1 + 0.15 * comb); // lane09; Drive94
   let flutterDepth = (w.drift * 0.28 + w.burnout * 0.18
-    + w.brakeLock * (abs > 0.05 ? 0.45 : 0.2)) * intensity;
+    + w.brakeLock * (abs > 0.05 ? 0.45 : 0.2)) * intensity
+    * loadFlutter; // Drive94
   if (input.surface === 'mud') {
     flutterHz = Math.min(flutterHz, 7 + 3 * intensity);
     flutterDepth = Math.min(0.5, flutterDepth + 0.3 * intensity);
