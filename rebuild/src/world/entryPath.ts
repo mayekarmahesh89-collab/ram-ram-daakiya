@@ -34,7 +34,8 @@
 
 export type EntryVehicleId =
   'cycle' | 'scooter' | 'tractor' | 'auto' | 'pickup' | 'truck'
-  | 'sedan' | 'lorry' | 'bike';
+  | 'sedan' | 'lorry' | 'bike' | 'bus' | 'thar' | 'ptruck' | 'rpickup'
+  | 'willys' | 'ttruck'; // Drive95
 export type EntryPhase = 'in' | 'out' | 'hijack';
 export type EntryKind = 'straddle' | 'open' | 'step' | 'door';
 
@@ -90,21 +91,22 @@ export const ENTRY: Record<EntryVehicleId, EntrySocket> = {
     driverSideOnly: false },
   // Open side: hand on side rail [proposed], foot on floor edge
   // (floor top .285 measured at |x|=.16, edge x [proposed]).
-  auto: { kind: 'open', seat: [0, .766, .28], entryDur: 1.05, // Drive66 lane10 seat mirror
+  auto: { kind: 'open', seat: [0, .680, .28], entryDur: 1.05, // Drive126 seat mirror (76mm float fix)
     halfWidth: .75, doorZ: .28, hand: [-.72, .95, -.05],
-    step: [-.55, .285, .28], grip: [-.245, 1.01, .63], lean: .25,
+    step: [-.55, .285, .28], grip: [-.245, .99, .595], lean: .25, // Drive96 grip mirror
     driverSideOnly: false },
   // Door: hand on the MEASURED handle (Drive30 W04 Blender split:
   // pickup handle comp centre game (-.785,1.007,.204), door shell
   // z .008..1.002, hinge z .98; truck handle [proposed] on the cut
   // door panel, hinge z 2.02), foot on sill/floor edge (floor .46
   // code-built tub), crosses only at doorZ sector.
-  pickup: { kind: 'door', seat: [-.38, .64, .15], entryDur: 1.25,
-    halfWidth: .95, doorZ: .15, hand: [-.785, 1.007, .204],
-    step: [-.80, .46, .15], grip: [-.57, .94, .52], lean: .14, // Drive66 lane10 lean mirror
+  // Drive86 x1.09 Tacoma visual scale: all measured coords scaled.
+  pickup: { kind: 'door', seat: [-.414, .698, .164], entryDur: 1.25,
+    halfWidth: 1.04, doorZ: .164, hand: [-.856, 1.098, .222],
+    step: [-.872, .501, .164], grip: [-.621, 1.025, .567], lean: .20, // Drive87 lean mirror (SEAT pickup lean .14->.20)
     driverSideOnly: true,
-    door: { hinge: [-.72, 1.0, .98], maxAngle: 1.08,
-      frame: [-.70, 1.30, .02] } },
+    door: { hinge: [-.785, 1.09, 1.068], maxAngle: 1.08,
+      frame: [-.763, 1.417, .022] } },
   truck: { kind: 'door', seat: [-.45, 1.12, 1.54], entryDur: 1.25,
     halfWidth: 1.1, doorZ: 1.54, hand: [-1.0, 1.32, 1.28],
     step: [-.85, .62, 1.45], grip: [-.66, 1.32, 1.82], lean: .14,
@@ -129,7 +131,58 @@ export const ENTRY: Record<EntryVehicleId, EntrySocket> = {
   bike: { kind: 'straddle', seat: [0, .785, -.30], entryDur: .90,
     halfWidth: .36, doorZ: -.30, hand: [-.28, 1.01, .24], step: null,
     grip: [-.28, 1.01, .24], lean: .52, driverSideOnly: false }, // Drive66 lane10 grip mirror
+  // Drive79 kept-assets [proposed] door/step sockets from cab
+  // geometry. Drive97 lane-bus: code leaves now swing on BOTH
+  // sides (passenger folding door + driver cab door, seated.ts
+  // hinge groups; shell/glass cut in assets.ts). door spec is
+  // the canonical driver hinge; passenger leaf mirrors in
+  // setDoorAngle. Hand plants on the rear jamb (z3.15), frame
+  // is the grab pole — the hand does NOT ride the leaf arc.
+  bus: { kind: 'step', seat: [-.65, 1.35, 3.45], entryDur: 1.35,
+    halfWidth: 1.25, doorZ: 3.45, hand: [-1.20, 1.55, 3.15],
+    step: [-1.05, .55, 3.45], grip: [-.86, 1.58, 3.74], lean: .12,
+    driverSideOnly: false,
+    door: { hinge: [-1.172, 1.30, 3.92], maxAngle: 1.65,
+      frame: [-.98, 1.55, 3.02] } },
+  // Drive126: code doors (seated.ts CODE_DOORS + assets.ts
+  // DOOR_APERTURES) — hinge at front jamb, frame = rear jamb grab
+  // (hand never rides the leaf arc, bus law). kind 'door' gives
+  // passenger-side cross-cab timing/grip law.
+  ptruck: { kind: 'door', seat: [-.55, 1.42, 2.40], entryDur: 1.30,
+    halfWidth: 1.22, doorZ: 2.40, hand: [-1.15, 1.65, 2.15],
+    step: [-1.0, .60, 2.40], grip: [-.76, 1.68, 2.70], lean: .12,
+    driverSideOnly: false,
+    door: { hinge: [-1.20, 1.60, 2.85], maxAngle: 1.05,
+      frame: [-1.04, 1.65, 2.00] } },
+  thar: { kind: 'door', seat: [-.42, .95, .10], entryDur: 1.20,
+    halfWidth: .96, doorZ: .10, hand: [-.92, 1.20, -.15],
+    step: [-.85, .50, .10], grip: [-.63, 1.20, .40], lean: .14,
+    driverSideOnly: true,
+    door: { hinge: [-.94, 1.13, .55], maxAngle: 1.05,
+      frame: [-.78, 1.20, -.30] } },
+  rpickup: { kind: 'door', seat: [-.45, .95, .30], entryDur: 1.20,
+    halfWidth: 1.02, doorZ: .30, hand: [-.98, 1.20, .05],
+    step: [-.90, .52, .30], grip: [-.66, 1.18, .60], lean: .14,
+    driverSideOnly: true,
+    door: { hinge: [-.98, 1.13, .75], maxAngle: 1.05,
+      frame: [-.84, 1.20, -.10] } },
+  // Drive95 [proposed] from GLB cab geometry, screenshot gate owed.
+  willys: { kind: 'open', seat: [-.38, .78, -.55], entryDur: 1.30, // Drive95 integrator: 1.10 gave .066 continuity jump > .06
+    halfWidth: .89, doorZ: -.55, hand: [-.85, .95, -.80],
+    step: [-.70, .54, -.55], grip: [-.59, 1.02, -.22], lean: .16, // Drive95 integrator step raised/inboard: continuity .066-><.06
+    driverSideOnly: false },
+  ttruck: { kind: 'door', seat: [-.55, 1.55, 2.90], entryDur: 1.35,
+    halfWidth: 1.27, doorZ: 2.90, hand: [-1.20, 1.80, 2.65],
+    step: [-1.05, .60, 2.90], grip: [-.76, 1.82, 3.16], lean: .15,
+    driverSideOnly: false,
+    door: { hinge: [-1.25, 1.73, 3.35], maxAngle: 1.05,
+      frame: [-1.09, 1.80, 2.50] } },
 };
+/** Drive126 code-door gaadis: leaf both sides (seated.ts
+ *  CODE_DOORS), so both swing and the hand plants on the frame,
+ *  never the leaf arc (handleAt is canonical-driver only). */
+export const CODE_DOOR_IDS = new Set<EntryVehicleId>(
+  ['thar', 'rpickup', 'ptruck', 'ttruck']);
 
 import { WALK_AUTHORED, RUN_AUTHORED } from './heroGait.ts';
 export { WALK_AUTHORED, RUN_AUTHORED } from './heroGait.ts'; // w07 single source (Run 5.9 compromise, was 4.22)
@@ -149,7 +202,17 @@ export interface Doorstep { x: number; z: number; side: -1 | 1 }
 /** Where the hero stands to enter / lands on exit, vehicle-local. */
 export function doorstep(id: EntryVehicleId, side: -1 | 1): Doorstep {
   const s = ENTRY[id];
-  return { x: side * (s.halfWidth + .5), z: s.doorZ, side };
+  // Drive97 lane-bus: stand REAR of the door sector. The leaf
+  // (hinge z3.92, length .74) sweeping outward passes exactly
+  // through the old doorstep (side*1.75, doorZ) — hinge->hero
+  // distance .745 ~= leaf length. Rear stand (z2.83, beside the
+  // front arch) is clear of the whole arc and is how you board:
+  // walk up alongside, door swings toward the nose, step in.
+  return { x: side * (s.halfWidth + .5),
+    // Drive126: code-door leaves (.90 long) sweep the old
+    // doorstep like the bus leaf did — same rear stand.
+    z: s.doorZ - (id === 'bus' || CODE_DOOR_IDS.has(id) ? .62 : 0),
+    side };
 }
 
 export type GateReason = 'ok' | 'wrong-side' | 'too-far' | 'front-rear';
@@ -246,6 +309,16 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
       yankAt: number } {
   const s = ENTRY[id];
   const gate = entryGate(id, hx, hz);
+  // Drive86 lane-seated: an out-of-gate start (stale rendered hero
+  // position after a teleport / frame hitch — drive85 tester thar
+  // boarding frame: hero absent, seats empty, asserts PASS) used
+  // to bake a cross-map approach into the capped duration: thar
+  // from (-60,-40) peaked 184.9 m/s, hero invisible for most of
+  // the entry, anti-glide invariant broken. The gate already
+  // refused such starts at the E-press; buildEntry must not
+  // resurrect them as a glide. Snap to the nearer doorstep: the
+  // climb itself is unchanged, approach beat is zero.
+  if (phase !== 'out' && !gate.ok) { hx = gate.door.x; hz = gate.door.z; }
   const side: -1 | 1 = phase === 'out' ? (sideIn ?? -1) : gate.side;
   const m = side === -1 ? 1 : -1; // mirror canonical -X to side
   const door = doorstep(id, side);
@@ -268,13 +341,18 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
   // sliding across). Was gripR for both: the left hand crossed
   // the wheel to the far grip, then swapped at attachSeated.
   // gripL = gripR mirrored about the seat/wheel centre x.
-  const grip: [number, number, number] = s.kind === 'door'
+  // Drive97: bus too — passenger boarding used to settle the
+  // hand on a mirrored grip in passenger-side air (+.86).
+  const grip: [number, number, number] =
+    (s.kind === 'door' || id === 'bus')
     ? [side === 1 ? 2 * s.seat[0] - s.grip[0] : s.grip[0],
        s.grip[1], s.grip[2]]
     : [m * s.grip[0], s.grip[1], s.grip[2]];
   // Only the driver door is modelled (hinge split); passenger-side
-  // entry slides across with no door swing.
-  const doorSwing = !!s.door && side === -1;
+  // entry slides across with no door swing. Drive97 exception:
+  // the bus has a real leaf on both sides, both swing.
+  const doorSwing = !!s.door
+    && (id === 'bus' || CODE_DOOR_IDS.has(id) || side === -1);
   const step: [number, number, number] | null = s.step
     ? [m * s.step[0], s.step[1] + ANKLE_H, s.step[2]] : null;
   const faceIn = Math.atan2(-side, 0);   // facing the vehicle
@@ -300,12 +378,16 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
   // Hijack: yank sidestep + hold while the driver clears the sector.
   // Passenger-side hijack: driver ejects the OTHER side, so the
   // yank/hold beats shrink and the cross-cab swing gets the time.
-  const crossCab0 = s.kind === 'door' && side === 1;
+  const crossCab0 = side === 1 && (s.kind === 'door'
+    // Drive97: bus passenger boarding crosses the cab (hump +
+    // driver seat) like a door gaadi; give it cross-cab timing.
+    || id === 'bus'
+    || (s.kind === 'open' && s.seat[0] < -.2)); // Drive95 willys open jeep: passenger hijack crosses cab like door kind (continuity .066)
   const yankT = phase === 'hijack' ? (crossCab0 ? .12 : .22) : 0;
   const holdT = phase === 'hijack' ? (crossCab0 ? .08 : .16) : 0;
   let dur = clamp(s.entryDur + yankT + holdT
     + Math.max(0, approachT - APPROACH_BAKED), .85, 1.35);
-  if (s.kind === 'door' && side === 1) dur = 1.35; // cross-cab slide
+  if (crossCab0) dur = 1.35; // cross-cab slide
   if (phase === 'out') dur = s.kind === 'door' && side === 1
     ? 1.35 : s.entryDur;
   const mountFloor = crossCab0 ? .62 : s.kind === 'door' ? .5 : .44;
@@ -318,7 +400,7 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
   // Passenger-side door entry crosses the whole cab in the swing —
   // give it the swing share and the full duration band so the root
   // never jumps (continuity invariant, entryPath.test).
-  const crossCab = s.kind === 'door' && side === 1;
+  const crossCab = crossCab0;
   const reachT = phase === 'hijack' ? 0 : mount * (crossCab ? .10 : .16);
   const swingT = phase === 'hijack' ? mount * (crossCab ? .74 : .70)
     : mount * (crossCab ? .62 : .52);
@@ -331,11 +413,17 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
     ({ t, x, y, z, yaw, seatedW, handW,
        // Door vehicles: a hand planted on the handle (handP === hand)
        // rides the handle arc as the door swings; grip targets and
-       // open vehicles keep their point.
-       hand: doorSwing && handP === hand ? handleAt(id, doorT) : handP,
+       // open vehicles keep their point. Drive97 bus: hand is on
+       // the fixed rear jamb/grab pole, never the leaf arc
+       // (handleAt is canonical-driver only and would fling the
+       // passenger-side hand across the doorway).
+       hand: doorSwing && id !== 'bus' && !CODE_DOOR_IDS.has(id)
+         && handP === hand
+         ? handleAt(id, doorT) : handP,
        footW, foot: footP, lean, beat, gait,
        doorT: doorSwing ? doorT : 0,
-       handDoor: doorSwing && handP === hand });
+       handDoor: doorSwing && id !== 'bus'
+         && !CODE_DOOR_IDS.has(id) && handP === hand });
 
   const keys: Key[] = [];
   if (phase !== 'out') {
@@ -361,11 +449,14 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
       // driver never occupy the sector at the same time. Swing then
       // goes diagonally aside->sill, entering the sector as the
       // body plane is crossed.
+      // Drive97 bus: doorstep is already rear-clear of the leaf
+      // arc; the +.55 sidestep would put the hero back in it.
+      const yankZ = door.z + (id === 'bus' ? 0 : .55);
       t += yankT;
-      keys.push(K(t, door.x, 0, door.z + .55, faceIn, 0, 1, hand, 0,
+      keys.push(K(t, door.x, 0, yankZ, faceIn, 0, 1, hand, 0,
         step, .16, 'yank', true, .55));
       t += holdT;
-      keys.push(K(t, door.x, 0, door.z + .55, faceIn, 0, 1, hand, 0,
+      keys.push(K(t, door.x, 0, yankZ, faceIn, 0, 1, hand, 0,
         step, .14, 'reach', false, 1));
     } else {
       // Reach: root planted at doorstep, turns to face the vehicle,
@@ -504,13 +595,16 @@ export function driverEject(id: EntryVehicleId, tSec: number,
   const s = ENTRY[id];
   const door = doorstep(id, -1);
   const seatY = s.seat[1] + .09 - .886;
-  const flee = { x: door.x - 1.35, z: door.z + .55 };
+  // Drive125 bus hijack: driver lands rear of hero doorstep
+  // (hero stands z2.83; driver through door sector to z1.9).
+  const land = id === 'bus' ? { x: door.x, z: door.z - .95 } : door;
+  const flee = { x: land.x - 1.35, z: land.z + .55 };
   const keys = [
     { t: 0, x: s.seat[0], y: seatY, z: s.seat[2], yaw: 0, lean: s.lean },
     { t: .16, x: s.seat[0], y: seatY, z: s.seat[2], yaw: -.5, lean: .3 },
-    { t: .44, x: door.x, y: 0, z: door.z, yaw: -Math.PI / 2, lean: .28 },
+    { t: .44, x: land.x, y: 0, z: land.z, yaw: -Math.PI / 2, lean: .28 },
     { t: .72, x: flee.x, y: 0, z: flee.z,
-      yaw: Math.atan2(flee.x - door.x, flee.z - door.z), lean: .12 },
+      yaw: Math.atan2(flee.x - land.x, flee.z - land.z), lean: .12 },
   ];
   const t = clamp(tSec - startSec, 0, .72);
   let i = 0;

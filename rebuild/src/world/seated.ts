@@ -45,6 +45,7 @@
 import * as THREE from 'three';
 import type { VehicleId } from '../sim/vehicles';
 import type { SeatedPose } from './assets';
+import { REAR_WINDOWS } from './assets.ts'; // Drive93 rear-window panes
 
 export interface SeatSocket {
   seat: [number, number, number];   // seat surface centre (pelvis sits +0.09)
@@ -152,13 +153,24 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
   // .776 cushion plateau. Capped there: pagdi top modelled
   // seat+.92=1.69 vs canopy inner 1.734 (raycast x0,z.28) — a
   // full raise to the plateau would leave <4cm head clearance.
-  auto: { seat: [0, .766, .28], lean: .25, gripL: [.245, 1.01, .63],
-    gripR: [-.245, 1.01, .63], footL: [.16, .285, .52], footR: [-.16, .285, .52],
-    entryDur: 1.05, steerRatio: 1.6, pivot: [0, .27, 1.04],
-    // Drive68 lane11: exact GLB column axis (steering node rotX
-    // 19.21deg -> game [0,cos,-sin]); the rounded [.945,-.326]
-    // left palms 3.0mm off the bar tube at full lock.
-    pivotAxis: [0, .9443, -.3290] },
+  // Drive96 TUK-HANDLEBAR: Drive95 Sketchfab tuk-tuk has NO authored
+  // bar (cockpit bar zone empty, measured) and the B2 numbers above are
+  // the OLD auto GLB. tools/tuk-handlebar.py authors bar/column/grips
+  // (steering_assembly + grip_L/R) into auto.glb; grips/pivot/axis here
+  // are that assembly, game-mapped (rotY pi): bar centre GLB
+  // (0,.99,-.595), column through front axle (0,.20,-1.04) raked 25deg.
+  // steerRatio 1.6 -> 1 (direct column, real tuk): at 1.6 the forward
+  // grip swung 99mm through the windshield plane at full lock; at 1 it
+  // clears by ~20mm (measured vs GLB glass verts). Seat/foot unchanged
+  // Drive126 lane-seats: shipped cushion top ~.69 (Drive96), so
+  // seat .766 floated the butt 76mm over the tuk bench — the old
+  // .776 plateau above is the OLD auto GLB. Seat .680 = 10mm
+  // cushion compression; pagdi clearance grows 86mm, grips/feet
+  // unchanged (arm/leg demand re-gated in drive126Seats.test).
+  auto: { seat: [0, .680, .28], lean: .25, gripL: [.245, .99, .595],
+    gripR: [-.245, .99, .595], footL: [.16, .285, .52], footR: [-.16, .285, .52],
+    entryDur: 1.05, steerRatio: 1, pivot: [0, .20, 1.04],
+    pivotAxis: [0, .9063, -.4226] }, // [0,cos25,-sin25], = GLB steering +Y
   // B2 measured: NO interior geometry (hollow shell; seat point
   // 221mm from nearest surface, glass y1.117-1.619 z-.903..1.101,
   // shell floor plane y.457). Interior tub is code-built contact
@@ -173,10 +185,12 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
   // sole contact holds by construction; dash front z~1.03 inside
   // the 1.101 glass line) + lean .10->.14: leg .387, knee 60deg,
   // arm margin 2.4->3.4cm, elbow at lock 139->133deg.
-  pickup: { seat: [-.38, .64, .15], lean: .14, gripL: [-.19, .94, .52],
-    gripR: [-.57, .94, .52], footL: [-.24, .46, .58], footR: [-.52, .46, .58],
-    entryDur: 1.25, steerRatio: 2.0, pivot: [-.38, .94, .52],
-    pivotAxis: [0, .94, -.34], wheelR: .19, wheel: true },
+  // Drive86 truck: every coord x1.09 with VEHICLE_VISUAL_SCALE pickup
+  // (seat [-.41,.70,.16], grips z .57, wheelR .21) — tub/torus derive.
+  pickup: { seat: [-.414, .698, .164], lean: .20, gripL: [-.207, 1.025, .567], // Drive86 lean .14->.20
+    gripR: [-.621, 1.025, .567], footL: [-.262, .501, .632], footR: [-.567, .501, .632],
+    entryDur: 1.25, steerRatio: 2.0, pivot: [-.414, 1.025, .567],
+    pivotAxis: [0, 1.025, -.371], wheelR: .207, wheel: true },
   // B2 measured: hollow cab, seat 374mm from shell, no floor under
   // seat/foot rays, painted-on glass (single atlas). Companion
   // geometry_fix.py alpha-cuts the 4 painted window islands and
@@ -251,6 +265,34 @@ export const SEAT: Record<VehicleId, SeatSocket> = {
     gripR: [-.28, 1.01, .24], footL: [.16, .29, -.10], footR: [-.16, .29, -.10],
     entryDur: .90, steerRatio: 1, pivot: [0, .88, .36],
     pivotAxis: [0, .91, -.41] },
+  // Drive79 kept-assets [proposed] sockets: hollow shells, code tub
+  // surfaces (DRIVER_SURFACES), screenshot/FK gate owed.
+  bus: { seat: [-.65, 1.35, 3.45], lean: .12, gripL: [-.44, 1.58, 3.74],
+    gripR: [-.86, 1.58, 3.74], footL: [-.48, .80, 3.90], footR: [-.82, .80, 3.90],
+    entryDur: 1.35, steerRatio: 2.2, pivot: [-.65, 1.58, 3.74],
+    pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true },
+  ptruck: { seat: [-.55, 1.42, 2.40], lean: .12, gripL: [-.34, 1.68, 2.70],
+    gripR: [-.76, 1.68, 2.70], footL: [-.38, .85, 2.86], footR: [-.72, .85, 2.86],
+    entryDur: 1.30, steerRatio: 2.1, pivot: [-.55, 1.68, 2.70],
+    pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true },
+  thar: { seat: [-.42, .95, .10], lean: .14, gripL: [-.21, 1.20, .40],
+    gripR: [-.63, 1.20, .40], footL: [-.25, .52, .55], footR: [-.59, .52, .55],
+    entryDur: 1.20, steerRatio: 2.0, pivot: [-.42, 1.20, .40],
+    pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true },
+  rpickup: { seat: [-.45, .95, .30], lean: .14, gripL: [-.24, 1.18, .60],
+    gripR: [-.66, 1.18, .60], footL: [-.28, .55, .75], footR: [-.62, .55, .75],
+    entryDur: 1.20, steerRatio: 2.0, pivot: [-.45, 1.18, .60],
+    pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true },
+  // Drive95 [proposed] sockets from GLB cab geometry (open jeep /
+  // high cab), FK+screenshot gate owed, Gate0 unpassed.
+  willys: { seat: [-.38, .78, -.55], lean: .16, gripL: [-.17, 1.02, -.22],
+    gripR: [-.59, 1.02, -.22], footL: [-.22, .42, -.05], footR: [-.54, .42, -.05],
+    entryDur: 1.30, steerRatio: 2.4, pivot: [-.38, 1.02, -.22], // Drive95 integrator grip z -.05->-.22: arm demand .637>clamp .533
+    pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true }, // Drive95 integrator: grip radius .21
+  ttruck: { seat: [-.55, 1.55, 2.90], lean: .15, gripL: [-.34, 1.82, 3.16],
+    gripR: [-.76, 1.82, 3.16], footL: [-.38, .95, 3.35], footR: [-.72, .95, 3.35],
+    entryDur: 1.35, steerRatio: 2.2, pivot: [-.55, 1.82, 3.16],
+    pivotAxis: [0, .94, -.34], wheelR: .21, wheel: true }, // Drive95 integrator: grip radius .21
 };
 
 // ── Drive58 lane6: bike (motorcycle) + sedan seated sockets ─────
@@ -354,7 +396,7 @@ const PALM_OFF: Record<VehicleId, number> = {
   tractor: .030, pickup: .0267, truck: .0267, // wheel rims
   // Drive59 w07: re-solved for the measured rim axis (copied fleet
   // axis gave 9.8/9.9mm palm float; .0372 -> gap -0.5mm both).
-  sedan: .0372, lorry: .0372,
+  sedan: .0372, lorry: .0372, bus: .0267, ptruck: .0267, thar: .0267, rpickup: .0267, willys: .0267, ttruck: .0267,
 };
 export const KNOB_PALM_OFF = .0255; // tractor shift knob sphere
 export function palmWristOffset(id: SeatedVehicleId): number {
@@ -411,7 +453,8 @@ export const STEER_FEEL: Record<SeatedVehicleId, SteerFeel> = {
              headLook: .18, headRoll: .05, pitchK: .30, footTilt: .55 },
   auto:    { lockDeg: 42, leanGain: .30, yawGain: .85,  yawCap: .65,
              headLook: .30, headRoll: .06, pitchK: .30, footTilt: 0 },
-  pickup:  { lockDeg: 42, leanGain: .08, yawGain: .45,  yawCap: .40,
+  pickup:  { lockDeg: 44.5, leanGain: .08, yawGain: .45,  yawCap: .40, // Drive87 lockDeg mirrors SPECS steerDeg 44.5 (Drive90)
+  // Drive87 integrator: pickup SEAT lean .20 + lock46 supersedes lane-seated leanGain .16 (not applied).
              headLook: .28, headRoll: .04, pitchK: .30, footTilt: .55 },
   truck:   { lockDeg: 32, leanGain: .08, yawGain: .45,  yawCap: .40,
              headLook: .24, headRoll: .03, pitchK: .25, footTilt: .55 },
@@ -430,6 +473,18 @@ export const STEER_FEEL: Record<SeatedVehicleId, SteerFeel> = {
              headLook: .26, headRoll: .03, pitchK: .30, footTilt: .55 },
   lorry:   { lockDeg: 36, leanGain: .14, yawGain: 0,    yawCap: .40,
              headLook: .24, headRoll: .03, pitchK: .25, footTilt: .55 },
+  bus:     { lockDeg: 32, leanGain: .06, yawGain: .35,  yawCap: .32,
+             headLook: .20, headRoll: .02, pitchK: .22, footTilt: .55 },
+  ptruck:  { lockDeg: 34, leanGain: .06, yawGain: .38,  yawCap: .34,
+             headLook: .22, headRoll: .02, pitchK: .22, footTilt: .55 },
+  thar:    { lockDeg: 38, leanGain: .10, yawGain: .45,  yawCap: .40,
+             headLook: .28, headRoll: .05, pitchK: .30, footTilt: .55 },
+  rpickup: { lockDeg: 40, leanGain: .08, yawGain: .45,  yawCap: .40,
+             headLook: .28, headRoll: .04, pitchK: .30, footTilt: .55 },
+  willys:  { lockDeg: 36, leanGain: .12, yawGain: .45,  yawCap: .40,
+             headLook: .30, headRoll: .06, pitchK: .30, footTilt: .55 },
+  ttruck:  { lockDeg: 32, leanGain: .06, yawGain: .38,  yawCap: .34,
+             headLook: .22, headRoll: .02, pitchK: .22, footTilt: .55 },
 };
 // Drive43 w03: anatomical palm centre along the finger axis
 // (fingers ~8cm past wrist). Deliberately NOT PALM: the seated
@@ -588,6 +643,21 @@ export function ensureSteerWheel(mesh: THREE.Group, id: SeatedVehicleId) {
   // Drive59: sedan/lorry GLB wheel rides steer_pivot_glb (real rim,
   // wheelR only sizes palmSurfaceGap) — no code torus doubling it.
   // Fallback mesh has no rim pivot, so it still gets the code wheel.
+  // Drive177 passenger: dressVehicle runs at spawn on the fallback
+  // (main.ts spawnVehicleMesh) BEFORE the GLB swaps into the same
+  // group, so the torus already exists when steerRimPivot arrives;
+  // the guard below only stopped a second torus, leaving two
+  // coincident rims z-fighting in front of the RHD hero. Remove
+  // the code wheel then, exactly as ensureContactProps removes
+  // the fallback tub. One wheel law: GLB rim if present, else the
+  // code torus modelled at SEAT.pivot (-X, around the hero).
+  if (mesh.userData.steerRimPivot && mesh.userData.steerWheel) {
+    const code = mesh.userData.steerWheel as THREE.Mesh;
+    mesh.remove(code);
+    code.geometry.dispose(); // contactMat is shared: do not dispose
+    delete mesh.userData.steerWheel;
+    return;
+  }
   if (!s.wheelR || mesh.userData.steerWheel || mesh.userData.steerRimPivot) return;
   const R = s.wheelR, axis = new THREE.Vector3(...s.pivotAxis).normalize();
   const parts: [THREE.BufferGeometry, THREE.Matrix4][] = [
@@ -613,10 +683,19 @@ export function ensureSteerWheel(mesh: THREE.Group, id: SeatedVehicleId) {
  *  shift hand grabbed air beside the seat) and cycle pedal pads
  *  (feet circled the crank over a static/no pedal). 1 merged draw
  *  each; cycle pads are repositioned per frame in seatedPose. */
+// Drive90 lane7: interior lift. The tub sat near-black in cab
+// shadow, so even where the chase ray threads the rear glass the
+// hero (dark kurta, shadow side) had no backdrop to silhouette
+// against — "seated hero invisible" after the Drive89 glass fix.
+// Mid-tan vinyl + a whisper of warm emissive (shadow-floor lift,
+// no extra light/draw; dressVehicle runs on every instance so a
+// per-vehicle PointLight would multiply across the fleet).
 const vinylMat = new THREE.MeshStandardMaterial({
-  color: 0x4a3f36, roughness: .78, metalness: 0, envMapIntensity: .3 });
+  color: 0x6b5a48, roughness: .78, metalness: 0, envMapIntensity: .3,
+  emissive: 0x140e08 });
 const dashMat = new THREE.MeshStandardMaterial({
-  color: 0x35302b, roughness: .85, metalness: 0, envMapIntensity: .3 });
+  color: 0x4a423a, roughness: .85, metalness: 0, envMapIntensity: .3,
+  emissive: 0x0d0a07 });
 
 /** B2 interior tub for hollow cabs (pickup/truck GLBs have no seat,
  *  floor or dash geometry — measured 221/374mm from seat socket to
@@ -640,14 +719,29 @@ function interiorTub(id: SeatedVehicleId): THREE.Mesh[] {
   // (bbox x +-.97 / -1.10..1.14). Pedals stay at driver feet.
   const cx = 0, seatY = s.seat[1], seatZ = s.seat[2];
   const floorY = s.footL[1], footZ = s.footL[2];
-  const W = id === 'truck' ? 1.55 : id === 'sedan' ? 1.35 : 1.30;
-  const dashZ = footZ + (id === 'truck' ? .22 : id === 'sedan' ? .28 : .30);
+  // Drive96 lane-vehB: ptruck/thar/rpickup hollow shells get the
+  // tub too (below); widths inside their measured body bboxes
+  // (ptruck 2.44, thar 1.91, rpickup 2.04 wide), dash ahead of
+  // the foot socket like truck (high cab) / sedan.
+  // Drive126: ttruck high cab like ptruck (W1.70 inside 2.54 body,
+  // pan +-0.975 inside halfWidth 1.27); willys open jeep W1.30
+  // (pan +-0.775 inside halfWidth .89), dash close+low so the slab
+  // does not spear the modelled cowl/grips (grip z-.22/y1.02).
+  const W = id === 'truck' ? 1.55 : id === 'ptruck' || id === 'ttruck' ? 1.70
+    : id === 'rpickup' ? 1.50 : id === 'thar' ? 1.45
+    : id === 'sedan' ? 1.35 : 1.30;
+  const dashZ = footZ + (id === 'truck' || id === 'ptruck'
+      || id === 'ttruck' ? .22
+    : id === 'willys' ? .12
+    : id === 'sedan' || id === 'thar' || id === 'rpickup' ? .28 : .30);
   const vinyl = new THREE.Mesh(mergedGeo([
     // cushion (top == seatY), backrest, seat base to floor.
     // Drive49 w15: LOW-back bench (top seatY+.44, was +.55/1.19m
-    // pickup). Raycast probe on the real pickup GLB + tub from the
-    // default chase lens (0,3.15,-6.32): hero head band is 0%
-    // visible (roof occludes — camera-pitch lever, not this fix)
+    // pickup). HISTORICAL probe at the OLD .24 chase lens
+    // (0,3.15,-6.32): head band was 0% (roof occluded). Superseded:
+    // Drive90 pitch .08 + Drive94 REAR_WINDOWS.pickup rect read
+    // head 12/12 dead-rear rest (drive94Seated). Do not re-quote
+    // the 0% as current — playtest125 GAPS blocker 7 did.
     // and the full torso grid only 6% visible, the old backrest
     // being the second occluder behind the rear glass. Top +.44
     // (old-pickup low bench, still 44cm of back support) lifts
@@ -662,7 +756,7 @@ function interiorTub(id: SeatedVehicleId): THREE.Mesh[] {
     part(new THREE.BoxGeometry(W + .25, .05, dashZ - seatZ + .75),
       cx, floorY - .025, (dashZ + seatZ - .35) / 2),
     part(new THREE.BoxGeometry(W + .25, .30, .34),
-      cx, seatY + .34, dashZ + .10),
+      cx, seatY + (id === 'willys' ? .20 : .34), dashZ + .10),
     part(new THREE.BoxGeometry(.11, .20, .03),
       s.footL[0], floorY + .09, footZ + .10, -.55),
     part(new THREE.BoxGeometry(.11, .20, .03),
@@ -790,8 +884,23 @@ function ensureContactProps(mesh: THREE.Group, id: SeatedVehicleId) {
     return;
   }
   if (mesh.userData.contactProps) return;
+  // Drive96 lane-vehB (Ratin: vehicles/tyres not rendered; bus
+  // audit flaw 12): ptruck/thar/rpickup are the same hollow-shell
+  // class as bus -- single-atlas GLBs with NO seat/floor/dash
+  // geometry, and ensureContactProps built them nothing, so the
+  // driver sat on air in an empty cab (thar: open tub, seatless).
+  // Same interiorTub as truck: cushion top == seat socket, floor
+  // top == foot socket, dash+pedals ahead. +2 draws/instance,
+  // perf-gate FLEET_NEAR_DRAWS updated honestly.
+  // Drive126 lane-seats: willys/ttruck were the last hollow cabs
+  // with NO tub (playtest125 vehicles-B #1/#2) — willys air-sit
+  // fully visible in the open jeep, ttruck driver on air behind
+  // veiled glass. Same tub law: cushion top == seat socket
+  // (willys .78 / ttruck 1.55), floor top == foot socket
+  // (.42 / .95). +2 draws/instance each, perf named in header.
   if (id === 'pickup' || id === 'truck' || id === 'sedan'
-      || id === 'lorry') {
+      || id === 'lorry' || id === 'ptruck' || id === 'thar'
+      || id === 'rpickup' || id === 'willys' || id === 'ttruck') {
     const tub = interiorTub(id);
     for (const m of tub) mesh.add(m);
     mesh.userData.contactProps = tub;
@@ -884,7 +993,14 @@ function ensureContactProps(mesh: THREE.Group, id: SeatedVehicleId) {
  *  the chase camera the seated hero sat behind two ~50% black veils
  *  (rear window + windshield = ~75% darkening). The PLAYER gaadi
  *  (only mesh updateSteerVisual runs on) gets clear glass: opacity
- *  .20, pale blue-grey. Materials are cloned before mutation (the
+ *  .07, pale blue-grey. Drive81 lane02: .20 DoubleSide through
+ *  rear glass + windshield veiled at effective alpha .59 and the
+ *  cab still read empty at spawn (Drive80 tester rank 10); .11
+ *  still veiled ~.37 (heroProof.veilAlpha) over a shadow-dark
+ *  interior, so Drive89 lane11 drops to .07 (~.25 two-pane veil,
+ *  ~.14 side pane) and caps envMapIntensity .35 (inherited .8
+ *  glint washed the pane white at chase angles, Drive68 decal
+ *  cap precedent). Pillars/frames still read as glasshouse. Materials are cloned before mutation (the
  *  fallback cab shares a module material; GLB clones are per-mesh
  *  but cloning keeps that from ever mattering). Runs every call but
  *  only clones once per material — the GLB swaps in after the
@@ -914,13 +1030,28 @@ function ensureCabGlass(mesh: THREE.Group, id: SeatedVehicleId) {
     const clearOne = (mat: THREE.Material): THREE.Material => {
       const std = mat as THREE.MeshStandardMaterial;
       if (!std.isMeshStandardMaterial || std.userData.cabGlass) return mat;
-      if (!/(^|_)(glass|window|windshield)(_|$)/i.test(std.name)
+      // Drive126: ttruck glass prim is named truckmat1 (assets.ts
+      // classify maps it to 'glass', opacity .42-.55) — the name
+      // law never matched, so the player cab never cleared to .07
+      // and the hero sat behind two veiled panes. Scoped exact
+      // name, ttruck only; atlas map dropped on the clear clone
+      // or the painted atlas tints the cleared pane.
+      const ttruckGlass = id === 'ttruck' && /^truckmat1$/i.test(std.name);
+      if ((!/(^|_)(glass|window|windshield)(_|$)/i.test(std.name)
+          && !ttruckGlass)
           || /headlight|lamp|mirror/i.test(std.name)) return mat;
       const clear = std.clone();
+      // Drive97 lane-bus: Material.clone() drops onBeforeCompile;
+      // the bus door-aperture discard lives there (assets.ts), so
+      // clearing the glass must not resurrect the door-sector pane.
+      clear.onBeforeCompile = std.onBeforeCompile;
+      clear.customProgramCacheKey = std.customProgramCacheKey;
       clear.userData.cabGlass = true;
+      if (ttruckGlass) clear.map = null; // Drive126, see above
       clear.color.set(0x9fb6bd);
       clear.transparent = true;
-      clear.opacity = .20;
+      clear.opacity = .07; // Drive89 lane11: see ensureCabGlass note
+      clear.envMapIntensity = .35; // glint cap, hero not washed out
       clear.alphaTest = 0;
       clear.depthWrite = false;
       clear.roughness = .08;
@@ -939,10 +1070,674 @@ function ensureCabGlass(mesh: THREE.Group, id: SeatedVehicleId) {
  *  is not yawed twice. */
 /** Drive30 W04: swing the GLB driver door (pickup/truck hinge node
  *  from the Blender split). angle rad, 0 = shut. No-op on the
- *  fallback body / open vehicles. */
-export function setDoorAngle(mesh: THREE.Group, angle: number) {
+ *  fallback body / open vehicles.
+ *  Drive97 lane-bus: bus leaves are code-built hinge groups
+ *  (ensureBusDoorPanel); side selects the leaf that opens, the
+ *  other stays shut. No side = both (attachSeated/auto-close 0).
+ *  Sign: leaf runs hinge->rear (-Z); driver (-X) opens with
+ *  rotation.y=+angle, passenger (+X) with -angle. */
+export function setDoorAngle(mesh: THREE.Group, angle: number,
+    side?: -1 | 1) {
   const hinge = mesh.userData.doorHinge as THREE.Object3D | undefined;
   if (hinge) hinge.rotation.y = angle;
+  const leaves = (mesh.userData.busDoorLeaves
+    ?? mesh.userData.codeDoorLeaves) as
+    Record<string, THREE.Group> | undefined;
+  if (leaves) for (const s of [-1, 1] as const)
+    if (leaves[s]) leaves[s].rotation.y =
+      (side === undefined || side === s) ? -s * angle : 0;
+}
+
+/** Drive82 lane06: single-atlas cabs. bus/ptruck/rpickup shipped
+ *  one Material_0 atlas with painted windows (ensureCabGlass
+ *  no-op, seated hero invisible) until tools/cab-glass-fix.py
+ *  split the window triangles into a `cab_glass` prim with a
+ *  `glass` material. thar is an open jeep tub with no windshield
+ *  glass in the GLB — hero sightline-clear, nothing to split.
+ *  cabGlassState lets captures/tests ASSERT the hero-visible
+ *  precondition per cab instead of eyeballing a frame: 'pane'
+ *  (real glass prim ensureCabGlass can clear), 'painted' (atlas
+ *  windows, hero sealed in — regression), 'open' (no cab glass
+ *  by design), 'none' (no cab). No depthTest hack, ever. */
+export const SINGLE_ATLAS_CABS: Partial<Record<SeatedVehicleId,
+  'painted' | 'open'>> = {
+  // Drive126: ttruck removed — truckmat1 is a real glass prim
+  // ensureCabGlass now clears, so cabGlassState must read 'pane',
+  // not 'painted' (which asserted hero-sealed-in as expected).
+  bus: 'painted', ptruck: 'painted', rpickup: 'painted', thar: 'open', willys: 'open',
+};
+export function cabGlassState(mesh: THREE.Group, id: SeatedVehicleId):
+    'pane' | 'painted' | 'open' | 'none' {
+  let pane = false;
+  mesh.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    for (const mat of mats)
+      if ((/(^|_)(glass|window|windshield)(_|$)/i.test(mat.name)
+          || (id === 'ttruck' && /^truckmat1$/i.test(mat.name)))
+          && !/headlight|lamp|mirror/i.test(mat.name)) pane = true;
+  });
+  if (pane) return 'pane';
+  return SINGLE_ATLAS_CABS[id] ?? 'none';
+}
+
+/** Drive83 lane06 + Drive86 lane-bus: bus door. The bus GLB atlas
+ *  has NO door outline on either side (continuous window band over
+ *  the blue stripe) and fragmented UV islands, so an atlas repaint
+ *  cannot land on the door sector. Code doors instead at the
+ *  entry sector (ENTRY.bus doorZ 3.45, step y .55): passenger
+ *  (+X, India boarding) folding-seam leaf + tread + stepwell,
+ *  driver (-X RHD) cab leaf, no seam/tread. Drive97: each leaf
+ *  is its own hinge group at the front jamb (z3.92) driven by
+ *  setDoorAngle(mesh, angle, side); the shell/glass behind it is
+ *  cut by the assets.ts BUS_DOOR_APERTURES discard, so entry
+ *  crosses a real opening, not a closed leaf. Fixed jamb/head
+ *  seals + treads stay one merged mesh (bus_door_panel); leaves
+ *  are +2 draws per bus instance (perf census rebase owed).
+ *  Door window is open (sliding pane down): the discarded glass
+ *  sector is framed by the leaf stiles/head/glazing bar.
+ *  Idempotent per mesh via userData.busDoorPanel.
+ *
+ *  Drive86 measured GLB side profile (game frame, door sector
+ *  z3.1-3.95): wall |x| 1.145-1.169 at y.375-1.44, tapering
+ *  1.124@y1.5 -> 1.057@y2.125 -> 1.043@y2.25; |x|1.253 is only the
+ *  front corner (z>3.95, y1.6-2.0). The Drive83 frame at x1.258
+ *  therefore floated 9-20 cm off the wall as a black wireframe
+ *  rectangle, transparent inside, lower rear corner over the
+ *  front-wheel arch cutout (side min-y .83-.84 at z2.5-3.25,
+ *  .44 only from z3.375; front wheel centre z2.89 r.50) — Drive85
+ *  tester item 2. Now: SOLID livery leaf below the sill (cream
+ *  #b8ab96 / Haryana blue stripe #2e4ca1 y1.04-1.40, sampled from
+ *  tex_haryana_rusty side medians / rust kick plate), stepped rear
+ *  edge following the arch (full-height leaf from z3.38, upper
+ *  rear panel from z3.18 above y.90), tapered upper stiles/head
+ *  hugging the wall around the existing cab_glass pane (hero stays
+ *  visible through the door window), centre folding seam, handle
+ *  and a boarding tread. Leaf outer face x1.187 = <=2 cm proud of
+ *  the lower wall. Fallback body (w2.5, wall x1.25) buries the
+ *  leaf until the GLB swaps in — transient, shipped GLB is truth. */
+export const BUS_DOOR = {
+  zRear: 3.18, zLeafRear: 3.38, zFront: 3.92,
+  yBot: .42, yTop: 2.20, ySill: 1.42, yStripeBot: 1.04,
+  xPanel: 1.172, xHead: 1.062, taper: .145,
+  handleY: 1.20, handleZ: 3.27,
+} as const;
+const busDoorMat = new THREE.MeshStandardMaterial({
+  vertexColors: true, roughness: .62, metalness: .12,
+  envMapIntensity: .35 }); // Drive68 sheen cap, rusty not glossy
+const BUS_DOOR_COL = {
+  cream: new THREE.Color(0xb8ab96), blue: new THREE.Color(0x2e4ca1),
+  rust: new THREE.Color(0x7a5238), frame: new THREE.Color(0x3a332c),
+  dark: new THREE.Color(0x2e2a26),
+};
+/** mergedGeo + per-part vertex colour (livery bands in 1 draw). */
+function mergedGeoColoured(
+    parts: [THREE.BufferGeometry, THREE.Matrix4, THREE.Color][]) {
+  let total = 0;
+  const flat = parts.map(([g, m, c]) => {
+    const f = (g.index ? g.toNonIndexed() : g).applyMatrix4(m);
+    total += f.attributes.position.count;
+    return { f, c };
+  });
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3),
+    col = new Float32Array(total * 3);
+  let o = 0;
+  for (const { f, c } of flat) {
+    const n = f.attributes.position.count;
+    pos.set(f.attributes.position.array as Float32Array, o * 3);
+    nor.set(f.attributes.normal.array as Float32Array, o * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], (o + i) * 3);
+    o += n;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+export function ensureBusDoorPanel(mesh: THREE.Group,
+    id: SeatedVehicleId) {
+  if (id !== 'bus' || mesh.userData.busDoorPanel) return;
+  const d = BUS_DOOR, seam = .045, thick = .03, C = BUS_DOOR_COL;
+  type Parts = [THREE.BufferGeometry, THREE.Matrix4, THREE.Color][];
+  const fixed: Parts = [];
+  const mkBox = (parts: Parts) => (sx: number, sy: number,
+      sz: number, x: number, y: number, z: number,
+      c: THREE.Color, rz = 0) => {
+    const p = part(new THREE.BoxGeometry(sx, sy, sz), x, y, z, 0, 0, rz);
+    parts.push([p[0], p[1], c]);
+  };
+  const leaves: Record<string, THREE.Group> = {};
+  for (const side of [-1, 1] as const) {
+    const x = side * d.xPanel, zLeafC = (d.zLeafRear + d.zFront) / 2,
+      zLeafW = d.zFront - d.zLeafRear;
+    const fbox = mkBox(fixed);
+    // Fixed aperture seals (stay with the body when leaf opens).
+    fbox(thick, d.yTop - d.yBot, seam, side * (d.xPanel - .01),
+      (d.yBot + d.yTop) / 2, d.zRear - .01, C.frame);
+    fbox(thick, d.yTop - d.yBot, seam, side * (d.xPanel - .01),
+      (d.yBot + d.yTop) / 2, d.zFront + .01, C.frame);
+    fbox(thick, seam, d.zFront - d.zRear + seam, side * d.xHead,
+      d.yTop + .02, (d.zRear + d.zFront) / 2, C.frame);
+    // Boarding tread: full width passenger side (entry step y.55
+    // lands on it), narrow cab step driver side.
+    if (side === 1) fbox(.15, .035, zLeafW, side * 1.215, .385,
+      zLeafC, C.dark);
+    else fbox(.11, .035, zLeafW * .7, side * 1.20, .385,
+      zLeafC, C.dark);
+    const leafParts: Parts = [];
+    const box = mkBox(leafParts);
+    // Solid leaf, livery bands bottom->top: rust kick, cream, blue
+    // stripe up to the sill. Rear upper panel (above the arch)
+    // carries the same bands from y.90.
+    for (const [z0, z1, y0] of [[d.zLeafRear, d.zFront, d.yBot],
+        [d.zRear, d.zLeafRear, .90]] as const) {
+      const zc = (z0 + z1) / 2, zw = z1 - z0;
+      if (y0 < .58) box(thick, .58 - y0, zw, x, (y0 + .58) / 2, zc, C.rust);
+      box(thick, d.yStripeBot - Math.max(y0, .58), zw, x,
+        (Math.max(y0, .58) + d.yStripeBot) / 2, zc, C.cream);
+      box(thick, d.ySill - d.yStripeBot, zw, x,
+        (d.yStripeBot + d.ySill) / 2, zc, C.blue);
+    }
+    // Centre folding seam: passenger boarding door only. The
+    // driver cab door is a plain single leaf (no fake twin).
+    if (side === 1) box(.012, d.ySill - d.yBot, .018,
+      side * (d.xPanel + .016), (d.yBot + d.ySill) / 2, zLeafC,
+      C.frame);
+    // Lower stiles + foot/sill rails on the leaf plane.
+    box(thick, d.ySill - .90, seam, x, (.90 + d.ySill) / 2, d.zRear, C.frame);
+    box(thick, d.ySill - d.yBot, seam, x,
+      (d.yBot + d.ySill) / 2, d.zFront, C.frame);
+    box(thick, seam, zLeafW + seam, x, d.yBot, zLeafC, C.frame);
+    box(thick, seam, d.zFront - d.zRear, x, d.ySill,
+      (d.zRear + d.zFront) / 2, C.frame);
+    // Upper stiles tapered to the wall (rz leans the top inboard),
+    // head rail + glazing bar on the tapered plane, framing the
+    // open door window (glass sector discarded in assets.ts).
+    const yUpC = (d.ySill + d.yTop) / 2, xUp = side * 1.112;
+    box(thick, d.yTop - d.ySill + .06, seam, xUp, yUpC, d.zRear,
+      C.frame, side * d.taper);
+    box(thick, d.yTop - d.ySill + .06, seam, xUp, yUpC, d.zFront,
+      C.frame, side * d.taper);
+    box(thick, seam, d.zFront - d.zRear + seam, side * d.xHead,
+      d.yTop, (d.zRear + d.zFront) / 2, C.frame);
+    box(thick, seam, d.zFront - d.zRear, side * 1.09, 1.80,
+      (d.zRear + d.zFront) / 2, C.frame, side * d.taper);
+    // Handle proud of the stripe: at the folding seam on the
+    // passenger door, rear edge on the driver cab door.
+    const handleZ = side === 1 ? zLeafC : d.handleZ;
+    box(.035, .035, .20, side * (d.xPanel + .028),
+      d.handleY, handleZ, C.dark);
+    // Inner trim so the open leaf / doorway does not face bare
+    // livery bands: cream card, blue band, inner handle, pocket.
+    box(.015, .78, zLeafW - .08, side * (d.xPanel - .028), .96,
+      zLeafC, C.cream);
+    box(.015, .18, zLeafW - .08, side * (d.xPanel - .028), 1.28,
+      zLeafC, C.blue);
+    box(.03, .03, .16, side * (d.xPanel - .05), 1.18, handleZ,
+      C.dark);
+    box(.02, .22, .34, side * (d.xPanel - .04), .72, zLeafC,
+      C.rust);
+    // Hinge group at the front jamb; geometry authored in bus
+    // coords, translated into hinge-local space.
+    const leafGeo = mergedGeoColoured(leafParts);
+    leafGeo.translate(-side * d.xPanel, 0, -d.zFront);
+    const leaf = new THREE.Mesh(leafGeo, busDoorMat);
+    leaf.name = side < 0 ? 'bus_door_leaf_driver'
+      : 'bus_door_leaf_passenger';
+    leaf.castShadow = false;
+    const hinge = new THREE.Group();
+    hinge.position.set(side * d.xPanel, 0, d.zFront);
+    hinge.add(leaf);
+    mesh.add(hinge);
+    leaves[side] = hinge;
+  }
+  const panel = new THREE.Mesh(mergedGeoColoured(fixed), busDoorMat);
+  panel.name = 'bus_door_panel';
+  panel.castShadow = false;
+  mesh.add(panel);
+  mesh.userData.busDoorPanel = panel;
+  mesh.userData.busDoorLeaves = leaves;
+}
+
+/** Drive126 lane-seats: code doors for the 4 entry-clip gaadis
+ *  (playtest125 vehicles-B door fiction: thar/rpickup 'door' with
+ *  no hinge/aperture, ptruck/ttruck 'step' through closed cab
+ *  side). Bus pattern generalised: assets.ts DOOR_APERTURES
+ *  discards shell/glass in the door sector both sides; here a
+ *  solid lower leaf + framed open window swings on a front-jamb
+ *  hinge group per side, fixed jamb seals merged. Geometry from
+ *  ENTRY sockets (halfWidth/doorZ/step/seat — [proposed], so leaf
+ *  proud/recess vs real wall is screenshot-gated, worst first).
+ *  +3 draws/instance (2 leaves + seals). Idempotent per mesh. */
+export const CODE_DOORS: Partial<Record<SeatedVehicleId, {
+  x: number; yBot: number; ySill: number; yTop: number;
+  zRear: number; zFront: number; col: number }>> = {
+  thar:    { x: .94, yBot: .42, ySill: 1.13, yTop: 1.72,
+             zRear: -.35, zFront: .55, col: 0x5a5c48 },
+  rpickup: { x: .98, yBot: .44, ySill: 1.13, yTop: 1.78,
+             zRear: -.15, zFront: .75, col: 0x7a4a38 },
+  ptruck:  { x: 1.20, yBot: .52, ySill: 1.60, yTop: 2.32,
+             zRear: 1.95, zFront: 2.85, col: 0x8a6a4a },
+  ttruck:  { x: 1.25, yBot: .52, ySill: 1.73, yTop: 2.45,
+             zRear: 2.45, zFront: 3.35, col: 0x9a7a52 },
+};
+export function ensureCodeDoorPanel(mesh: THREE.Group,
+    id: SeatedVehicleId) {
+  const d = CODE_DOORS[id];
+  if (!d || mesh.userData.codeDoorPanel) return;
+  const seam = .045, thick = .03;
+  const body = new THREE.Color(d.col), frame = BUS_DOOR_COL.frame,
+    dark = BUS_DOOR_COL.dark, rust = BUS_DOOR_COL.rust;
+  type Parts = [THREE.BufferGeometry, THREE.Matrix4, THREE.Color][];
+  const fixed: Parts = [];
+  const mkBox = (parts: Parts) => (sx: number, sy: number,
+      sz: number, x: number, y: number, z: number,
+      c: THREE.Color) => {
+    const p = part(new THREE.BoxGeometry(sx, sy, sz), x, y, z);
+    parts.push([p[0], p[1], c]);
+  };
+  const leaves: Record<string, THREE.Group> = {};
+  for (const side of [-1, 1] as const) {
+    const x = side * d.x, zC = (d.zRear + d.zFront) / 2,
+      zW = d.zFront - d.zRear;
+    const fbox = mkBox(fixed);
+    fbox(thick, d.yTop - d.yBot, seam, side * (d.x - .01),
+      (d.yBot + d.yTop) / 2, d.zRear - .01, frame);
+    fbox(thick, d.yTop - d.yBot, seam, side * (d.x - .01),
+      (d.yBot + d.yTop) / 2, d.zFront + .01, frame);
+    fbox(thick, seam, zW + seam, side * (d.x - .01),
+      d.yTop + .02, zC, frame);
+    const leafParts: Parts = [];
+    const box = mkBox(leafParts);
+    // Solid lower leaf: rust kick + body band to the sill.
+    box(thick, .16, zW, x, d.yBot + .08, zC, rust);
+    box(thick, d.ySill - d.yBot - .16, zW, x,
+      (d.yBot + .16 + d.ySill) / 2, zC, body);
+    // Framed open window above the sill (aperture glass discarded
+    // in assets.ts; hero visible through it, bus precedent).
+    box(thick, d.yTop - d.ySill, seam, x,
+      (d.ySill + d.yTop) / 2, d.zRear, frame);
+    box(thick, d.yTop - d.ySill, seam, x,
+      (d.ySill + d.yTop) / 2, d.zFront, frame);
+    box(thick, seam, zW, x, d.ySill, zC, frame);
+    box(thick, seam, zW, x, d.yTop, zC, frame);
+    // Handle at rear edge + inner trim card.
+    box(.035, .035, .18, side * (d.x + .028), d.ySill - .22,
+      d.zRear + .14, dark);
+    box(.015, d.ySill - d.yBot - .24, zW - .08,
+      side * (d.x - .028), (d.yBot + d.ySill) / 2, zC, body);
+    const leafGeo = mergedGeoColoured(leafParts);
+    leafGeo.translate(-side * d.x, 0, -d.zFront);
+    const leaf = new THREE.Mesh(leafGeo, busDoorMat);
+    leaf.name = `code_door_leaf_${id}_${side < 0 ? 'driver' : 'passenger'}`;
+    leaf.castShadow = false;
+    const hinge = new THREE.Group();
+    hinge.position.set(side * d.x, 0, d.zFront);
+    hinge.add(leaf);
+    mesh.add(hinge);
+    leaves[side] = hinge;
+  }
+  const panel = new THREE.Mesh(mergedGeoColoured(fixed), busDoorMat);
+  panel.name = `code_door_panel_${id}`;
+  panel.castShadow = false;
+  mesh.add(panel);
+  mesh.userData.codeDoorPanel = panel;
+  mesh.userData.codeDoorLeaves = leaves;
+}
+
+/** Drive94 lane-bus (Ratin live Drive91: bus "literally empty",
+ *  environment visible through it, no interior/seat): the Mint
+ *  bus GLB is one hollow shell — measured game frame: walls
+ *  |x|1.16 lower tapering 1.07@y2.1, glass band y1.30-2.15 both
+ *  sides + front (z4.45) + rear (z-4.47), roof doming from
+ *  y2.4 to 3.09, NO floor/seats/dash geometry at all, and
+ *  ensureContactProps built no tub for bus, so the driver sat
+ *  on air in a see-through shell (assets.ts now DoubleSides
+ *  the paint so walls are solid; this builds what is inside).
+ *  ONE merged vertex-coloured draw: floor (top == SEAT.bus
+ *  foot y.80), aisle runner, inner side panels below the
+ *  glass (door sector left open as the doorway, leaf covers
+ *  it outside), window pillars + header rails in the glass
+ *  band, ceiling + sloped cantrails + luggage shelves, rear
+ *  panel with the Drive93 rear-window aperture left open
+ *  (x-1.0..0.4/y1.95..2.65 discard rect — hero sightline
+ *  dead-rear must stay clear), dash + engine hump + gear
+ *  lever, driver seat (cushion top == SEAT.bus seat y1.35 at
+ *  x-.65/z3.45, under the code steering wheel at the grip
+ *  pivot), 8 rows of 2+2 passenger seats + rear bench, grab
+ *  poles/ceiling rail/straps, entry stepwells. Colours are
+ *  the Haryana livery family (cream/blue) worn dusty; seat
+ *  vinyl blue. Idempotent per mesh. Fallback body buries it
+ *  until the GLB swaps in (door-panel precedent). */
+export const BUS_INTERIOR = {
+  floorY: .80, ceilY: 2.45, wallX: 1.11, glassY0: 1.30, // ceilY: dome, shell z ends +-3.6 @y2.6
+  glassY1: 2.15, rows: 8, rowZ0: 2.45, rowPitch: .82,
+  seatTopY: 1.24, driverSeat: [-.65, 1.35, 3.45],
+} as const;
+const busInteriorMat = new THREE.MeshStandardMaterial({
+  vertexColors: true, roughness: .82, metalness: .04,
+  envMapIntensity: .3, emissive: 0x0d0a07,
+  side: THREE.DoubleSide }); // shadow-floor lift, vinylMat law
+const BUS_INT_COL = {
+  floor: new THREE.Color(0x4a4038), aisle: new THREE.Color(0x6e3a2c),
+  cream: new THREE.Color(0xb0a28c), blue: new THREE.Color(0x2e4ca1),
+  seat: new THREE.Color(0x2c4470), seatBack: new THREE.Color(0x8f8271),
+  frame: new THREE.Color(0x3a332c), dash: new THREE.Color(0x35302a),
+  metal: new THREE.Color(0x6a655c), rust: new THREE.Color(0x7a5238),
+  amber: new THREE.Color(0xd98a2b), green: new THREE.Color(0x3f7a3a),
+  pale: new THREE.Color(0xc8d2d4),
+};
+export function ensureBusInterior(mesh: THREE.Group,
+    id: SeatedVehicleId) {
+  if (id !== 'bus' || mesh.userData.busInterior) return;
+  const B = BUS_INTERIOR, C = BUS_INT_COL;
+  const parts: [THREE.BufferGeometry, THREE.Matrix4, THREE.Color][] = [];
+  const box = (sx: number, sy: number, sz: number,
+      x: number, y: number, z: number, c: THREE.Color,
+      rx = 0, rz = 0) => {
+    const p = part(new THREE.BoxGeometry(sx, sy, sz), x, y, z, rx, 0, rz);
+    parts.push([p[0], p[1], c]);
+  };
+  const tubeC = (a: [number, number, number],
+      b: [number, number, number], r: number, c: THREE.Color) => {
+    const p = tube(a, b, r); parts.push([p[0], p[1], c]);
+  };
+  // Dial/gauge disc facing the driver (-Z), on the cowl rear face.
+  const disc = (r: number, x: number, y: number, z: number,
+      c: THREE.Color) => {
+    const p = part(new THREE.CylinderGeometry(r, r, .016, 20),
+      x, y, z, Math.PI / 2);
+    parts.push([p[0], p[1], c]);
+  };
+  // Floor + aisle runner (top == driver foot socket y.80).
+  box(2.24, .06, 8.70, 0, B.floorY - .03, -.03, C.floor);
+  box(.40, .012, 7.60, 0, B.floorY + .006, -.55, C.aisle);
+  for (const side of [-1, 1]) {
+    const x = side * B.wallX;
+    // Inner side panels below glass, door sector z3.10..3.95
+    // open (doorway); cream with blue band under the sill.
+    for (const [z0, z1] of [[-4.38, 3.10], [3.95, 4.32]] as const) {
+      const zc = (z0 + z1) / 2, zw = z1 - z0;
+      box(.04, .28, zw, x, .94, zc, C.cream);
+      box(.04, .24, zw, x, 1.20, zc, C.blue);
+    }
+    // Window pillars inside the glass band + header rail.
+    for (let i = 0; i < 9; i++)
+      box(.04, B.glassY1 - B.glassY0 + .10, .09,
+        side * 1.03, (B.glassY0 + B.glassY1) / 2,
+        -4.20 + i * 1.05, C.frame);
+    box(.05, .12, 8.45, side * 1.02, 2.18, .02, C.cream);
+    // Sloped cantrail ceiling + luggage shelf.
+    box(.32, .03, 8.40, side * 1.0, 2.30, .02, C.cream,
+      0, side * -1.25);
+    box(.24, .025, 7.60, side * .89, 2.24, -.35, C.metal); // ends z-4.15
+    for (let i = 0; i < 4; i++) // luggage-shelf brackets
+      box(.03, .18, .03, side * 1.02, 2.13, -3.40 + i * 1.90,
+        C.frame);
+    // Stepwell is passenger-boarding only; driver side is cab
+    // floor + pedals (below). Grab pole both sides: boarding
+    // pole +X, cab assist handle -X (ENTRY.bus door.frame).
+    if (side === 1) box(.26, .04, .54, side * .99, .58, 3.65,
+      C.frame);
+    tubeC([side * .98, B.floorY, 3.02], [side * .98, 2.20, 3.02],
+      .018, C.metal);
+    // Drive97: wheel-arch boxes. Track 2.06/wheelW .25 (assets.ts
+    // bus spec) puts the inner tyre face at |x|.905, tyre top
+    // y1.00 — through the y.80 floor (x+-1.12) at both axles
+    // (front z2.89 beside row 1/stepwell, rear z-2.49 under
+    // row 7). Arch box |x|.87-1.13, top y1.10 (below cushion
+    // underside y1.13, .10 over the tyre crown) hides the slice
+    // as the wheel box a real bus has under the seats.
+    box(.26, .30, 1.02, side * 1.0, .95, 2.86, C.cream);
+    box(.28, .03, 1.02, side * 1.0, 1.105, 2.86, C.blue);
+    box(.26, .30, 1.14, side * 1.0, .95, -2.49, C.cream);
+    box(.28, .03, 1.14, side * 1.0, 1.105, -2.49, C.blue);
+  }
+  // Ceiling.
+  box(1.90, .04, 8.40, 0, B.ceilY, .02, C.cream); // ends z-4.18: rear aperture clear
+  // Rear panel, Drive93 rear-window aperture left open.
+  box(2.24, 1.12, .05, 0, 1.36, -4.36, C.cream);
+  box(2.24, .24, .05, 0, 1.20, -4.33, C.blue);
+  box(.67, .53, .05, .785, 2.185, -4.36, C.cream);
+  box(.12, .53, .05, -1.06, 2.185, -4.36, C.cream);
+  // Dash across the front under the windshield + cowl + hump.
+  box(2.20, .38, .34, 0, 1.21, 4.17, C.dash);
+  box(2.20, .05, .38, 0, 1.425, 4.15, C.frame);
+  box(.52, .16, .30, -.65, 1.48, 4.10, C.dash); // instrument cowl
+  box(.70, .38, .72, .07, .99, 3.68, C.cream); // engine hump
+  box(.74, .05, .76, .07, 1.20, 3.68, C.blue);
+  tubeC([-.34, 1.02, 3.78], [-.34, 1.34, 3.62], .014, C.metal);
+  const knob = part(new THREE.SphereGeometry(.032, 10, 8),
+    -.34, 1.36, 3.61);
+  parts.push([knob[0], knob[1], C.frame]); // gear knob
+  // Drive97 cab detail (all in this one merged draw): dials on
+  // the cowl rear face (z3.95), switch row + tell-tales on the
+  // dash rear face (z4.00), column shroud bridging the code
+  // steering wheel to the cowl, pedals ahead of the foot
+  // sockets (footL/R y.80 z3.90), mirrors.
+  for (const dx of [-.78, -.52]) {
+    disc(.062, dx, 1.48, 3.95, C.frame);
+    disc(.055, dx, 1.48, 3.94, C.cream);
+    box(.008, .045, .006, dx + .015, 1.492, 3.932, C.rust, 0, -.7);
+  }
+  disc(.030, -.65, 1.52, 3.945, C.frame);
+  disc(.024, -.65, 1.52, 3.938, C.cream);
+  for (let i = 0; i < 5; i++)
+    box(.035, .05, .02, -.85 + i * .10, 1.28, 3.99, C.metal);
+  box(.03, .03, .015, -.80, 1.36, 3.992, C.amber);
+  box(.03, .03, .015, -.70, 1.36, 3.992, C.green);
+  box(.03, .03, .015, -.60, 1.36, 3.992, C.rust);
+  tubeC([-.65, 1.50, 3.90], [-.65, 1.43, 4.06], .034, C.dash);
+  box(.09, .16, .025, -.82, .94, 4.02, C.frame, -.5); // clutch
+  box(.12, .16, .025, -.62, .94, 4.02, C.frame, -.5); // brake
+  box(.07, .20, .025, -.44, .92, 4.03, C.frame, -.5); // accel
+  tubeC([-.82, 1.00, 4.04], [-.82, 1.08, 4.14], .012, C.metal);
+  tubeC([-.62, 1.00, 4.04], [-.62, 1.08, 4.14], .012, C.metal);
+  box(.30, .09, .02, 0, 2.30, 4.30, C.frame); // interior mirror
+  box(.27, .07, .005, 0, 2.30, 4.288, C.pale);
+  tubeC([0, 2.35, 4.30], [0, 2.45, 4.28], .012, C.metal);
+  for (const side of [-1, 1]) { // exterior mirrors, clear of
+    // the swinging leaf (leaf z<=3.98 open, mirror head z>=4.22)
+    tubeC([side * 1.10, 2.05, 4.28], [side * 1.34, 2.08, 4.30],
+      .014, C.frame);
+    box(.04, .30, .16, side * 1.36, 1.98, 4.30, C.frame);
+    box(.035, .26, .01, side * 1.36, 1.98, 4.215, C.pale);
+  }
+  // Driver seat: cushion top == seat socket, pedestal to floor,
+  // bolsters/headrest/aisle armrest (Drive97 seat pass).
+  box(.40, .43, .44, -.65, 1.015, 3.45, C.frame);
+  box(.58, .12, .54, -.65, 1.29, 3.47, C.seat);
+  box(.09, .16, .50, -.92, 1.35, 3.47, C.seat);
+  box(.09, .16, .50, -.38, 1.35, 3.47, C.seat);
+  box(.58, .62, .11, -.65, 1.66, 3.16, C.seat, -.10);
+  box(.60, .58, .03, -.65, 1.64, 3.09, C.seatBack, -.10);
+  box(.30, .18, .09, -.65, 2.06, 3.10, C.seat, -.10);
+  box(.05, .05, .30, -.30, 1.55, 3.30, C.frame); // armrest
+  box(.04, .20, .04, -.30, 1.42, 3.42, C.frame);
+  // Passenger rows 2+2 + rear bench. Drive97: benches narrowed
+  // (.87->.80, centre |x|.615->.65) so the aisle is .50 not
+  // .36; per-passenger split cushions/backs + headrests +
+  // aisle armrest, still this one merged draw.
+  for (let r = 0; r < B.rows; r++) {
+    const z = B.rowZ0 - r * B.rowPitch;
+    for (const side of [-1, 1]) {
+      const x = side * .65;
+      for (const off of [-.205, .205]) {
+        box(.39, .11, .46, x + off, B.seatTopY - .055, z, C.seat);
+        box(.39, .68, .10, x + off, 1.58, z - .27, C.seat, -.08);
+        box(.30, .16, .09, x + off, 1.98, z - .31, C.seat, -.08);
+      }
+      box(.82, .60, .03, x, 1.56, z - .335, C.seatBack, -.08);
+      box(.74, .33, .06, x, .965, z + .12, C.frame);
+      box(.05, .05, .40, side * .24, 1.42, z, C.frame);
+      box(.04, .18, .04, side * .24, 1.31, z + .15, C.frame);
+    }
+  }
+  for (const bx of [-.79, -.265, .265, .79])
+    box(.50, .11, .46, bx, B.seatTopY - .055, -3.98, C.seat);
+  box(2.10, .68, .10, 0, 1.58, -4.25, C.seat, -.08);
+  // Ceiling grab rail + hanging straps down the aisle.
+  tubeC([0, 2.34, -3.60], [0, 2.34, 3.00], .018, C.metal);
+  for (let i = 0; i < 8; i++)
+    box(.03, .20, .025, 0, 2.22, 2.45 - i * .82, C.rust);
+  // Destination-board backing (text plane is its own draw).
+  box(1.86, .42, .04, 0, 2.32, 4.30, C.frame, -.06); // front face z4.31 to y2.5, dome above
+  const interior = new THREE.Mesh(mergedGeoColoured(parts),
+    busInteriorMat);
+  interior.name = 'bus_interior';
+  interior.castShadow = false;
+  interior.receiveShadow = true;
+  mesh.add(interior);
+  mesh.userData.busInterior = interior;
+}
+
+/** Drive94 lane-bus: front destination board, blank in the GLB
+ *  atlas. Canvas texture (cream board, Haryana blue Devanagari
+ *  'हरियाणा रोडवेज़' + route line), 1 draw, shared material.
+ *  No document (Node tests) = plain cream board, geometry and
+ *  placement still assertable; glyph rendering is a Chrome
+ *  check owed, never claimed from headless. */
+let busBoardMat: THREE.MeshStandardMaterial | null = null;
+export function ensureBusBoard(mesh: THREE.Group,
+    id: SeatedVehicleId) {
+  if (id !== 'bus' || mesh.userData.busBoard) return;
+  if (!busBoardMat) {
+    busBoardMat = new THREE.MeshStandardMaterial({
+      color: 0xf0e6cc, roughness: .7, metalness: .02,
+      envMapIntensity: .35 });
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 112;
+      const g = c.getContext('2d');
+      if (g) {
+        g.fillStyle = '#f0e6cc'; g.fillRect(0, 0, 512, 112);
+        g.strokeStyle = '#2e4ca1'; g.lineWidth = 8;
+        g.strokeRect(6, 6, 500, 100);
+        g.textAlign = 'center'; g.fillStyle = '#1d3570';
+        g.font = '900 52px system-ui, sans-serif';
+        g.fillText('हरियाणा रोडवेज़', 256, 58);
+        g.font = '700 26px system-ui, sans-serif';
+        g.fillStyle = '#7a3a1e';
+        g.fillText('SARSONPUR · HR 38', 256, 94);
+        let seed = 94; // rusty speckle, truckArt law
+        const rnd = () => (seed = (seed * 1103515245 + 12345)
+          & 0x7fffffff) / 0x7fffffff;
+        for (let i = 0; i < 260; i++) {
+          g.fillStyle = rnd() < .5 ? 'rgba(94,64,36,.20)'
+            : 'rgba(60,44,30,.16)';
+          g.beginPath();
+          g.arc(rnd() * 512, rnd() * 112, .6 + rnd() * 1.8, 0, 7);
+          g.fill();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+        busBoardMat.map = tex; busBoardMat.color.set(0xffffff);
+      }
+    }
+  }
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.80, .36), busBoardMat);
+  board.name = 'bus_destination_board';
+  board.position.set(0, 2.32, 4.335);
+  board.rotation.x = -.06;
+  board.castShadow = false;
+  mesh.add(board);
+  mesh.userData.busBoard = board;
+}
+
+/** Drive94 lane-bus: hub detail on the plain-disc Mint wheels.
+ *  Hub cap + rim ring + 6 lug nuts are APPENDED into each wheel
+ *  mesh's own geometry (cloned first — cached GLTF untouched),
+ *  so they spin/steer with the wheel at ZERO extra draws.
+ *  Vertex colours: original verts white (unchanged), hub verts
+ *  carry a >1 multiplier because they sample the wheel-centre
+ *  atlas texel (measured sRGB ~51-82 grey) through the tyre
+ *  material — plain steel colour would multiply to near-black.
+ *  Skipped when the atlas map has not decoded (dead-map tyre
+ *  fallback drops the map; a 5x colour would blow white). */
+export function ensureBusHubs(mesh: THREE.Group,
+    id: SeatedVehicleId) {
+  if (id !== 'bus' || mesh.userData.busHubs) return;
+  const wheels: THREE.Mesh[] = [];
+  mesh.traverse(o => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && /^wheel_(FL|FR|RL|RR)$/i.test(m.name)
+        && !Array.isArray(m.material)) wheels.push(m);
+  });
+  if (!wheels.length) return; // fallback wheels already hubbed
+  const srcMat = wheels[0].material as THREE.MeshStandardMaterial;
+  const img = srcMat.map?.image as { width?: number } | undefined;
+  if (!srcMat.map || !img?.width) return; // retry after GLB swap
+  const mat = srcMat.clone();
+  mat.vertexColors = true;
+  for (const w of wheels) {
+    const sign = /L$/i.test(w.name) ? -1 : 1; // GLB local outer
+    const base = w.geometry.index
+      ? w.geometry.toNonIndexed() : w.geometry.clone();
+    const bp = base.getAttribute('position');
+    const bn = base.getAttribute('normal');
+    const bu = base.getAttribute('uv');
+    if (!bp || !bn || !bu) continue;
+    // Wheel-centre uv: hub verts sample the disc-centre texel.
+    let ci = 0, cd = Infinity;
+    for (let i = 0; i < bp.count; i++) {
+      const d = Math.abs(bp.getY(i)) + Math.abs(bp.getZ(i));
+      if (d < cd) { cd = d; ci = i; }
+    }
+    const cu = bu.getX(ci), cv = bu.getY(ci);
+    const hubParts: [THREE.BufferGeometry, THREE.Matrix4,
+      [number, number, number]][] = [];
+    const cyl = (r: number, h: number, x: number, y: number,
+        z: number, mul: [number, number, number]) => {
+      const p = part(new THREE.CylinderGeometry(r, r, h, 18),
+        x, y, z, 0, 0, Math.PI / 2); // axis -> X (axle)
+      hubParts.push([p[0], p[1], mul]);
+    };
+    cyl(.20, .05, sign * .125, 0, 0, [5.2, 4.9, 4.4]); // hub disc
+    cyl(.075, .075, sign * .14, 0, 0, [3.4, 3.2, 2.9]); // cap
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      cyl(.024, .045, sign * .15, Math.cos(a) * .13,
+        Math.sin(a) * .13, [2.0, 1.9, 1.7]); // lug nuts
+    }
+    const ring = part(new THREE.TorusGeometry(.31, .026, 8, 28),
+      sign * .115, 0, 0, 0, Math.PI / 2); // rim ring, YZ plane
+    hubParts.push([ring[0], ring[1], [4.2, 3.9, 3.5]]);
+    let total = bp.count;
+    const flat = hubParts.map(([g, m, mul]) => {
+      const f = (g.index ? g.toNonIndexed() : g).applyMatrix4(m);
+      total += f.attributes.position.count;
+      return { f, mul };
+    });
+    const pos = new Float32Array(total * 3);
+    const nor = new Float32Array(total * 3);
+    const uv = new Float32Array(total * 2);
+    const col = new Float32Array(total * 3).fill(1);
+    pos.set(bp.array as Float32Array);
+    nor.set(bn.array as Float32Array);
+    uv.set(bu.array as Float32Array);
+    let o = bp.count;
+    for (const { f, mul } of flat) {
+      const n = f.attributes.position.count;
+      pos.set(f.attributes.position.array as Float32Array, o * 3);
+      nor.set(f.attributes.normal.array as Float32Array, o * 3);
+      for (let i = 0; i < n; i++) {
+        uv.set([cu, cv], (o + i) * 2);
+        col.set(mul, (o + i) * 3);
+      }
+      o += n;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    w.geometry = geo;
+    w.material = mat;
+  }
+  mesh.userData.busHubs = true;
 }
 
 /** Drive68 lane11: dress EVERY vehicle instance, not only the
@@ -958,9 +1753,44 @@ export function setDoorAngle(mesh: THREE.Group, angle: number) {
  *  spawnVehicleMesh); every step is idempotent, glass clones
  *  once per material, and clearing glass on traffic/parked is
  *  what makes the occupant / interior visible at all. */
+/** Drive93 lane-seated: glass pane in each REAR_WINDOWS aperture
+ *  (assets.ts discard cuts the opening; without a pane it reads
+ *  as a hole, with one as the rear window the real gaadi has).
+ *  Same clear-glass law as ensureCabGlass: opacity .07, pale
+ *  blue-grey, no depth write, env glint capped .35 — the hero
+ *  reads through it dead-rear, the pane only catches light.
+ *  One merged draw per gaadi (ptruck cargo+cab panes merge),
+ *  no shadow. Idempotent per mesh; fallback body gets panes
+ *  inside its cleared glass box until the GLB swaps in, then
+ *  dressVehicle re-runs on the real mesh (userData is per-mesh,
+ *  so the swapped mesh gets its own panes exactly once). */
+const rearPaneMat = new THREE.MeshStandardMaterial({
+  name: 'rear_pane', color: 0x9fb6bd, transparent: true,
+  opacity: .07, roughness: .08, metalness: 0,
+  envMapIntensity: .35, depthWrite: false, side: THREE.DoubleSide });
+export function ensureRearWindowPanes(mesh: THREE.Group,
+    id: SeatedVehicleId) {
+  const rects = REAR_WINDOWS[id];
+  if (!rects?.length || mesh.userData.rearWindowPanes) return;
+  const parts = rects.map(w => {
+    const geo = new THREE.PlaneGeometry(w.x1 - w.x0, w.y1 - w.y0);
+    const m = new THREE.Matrix4()
+      .makeRotationX(Math.atan(w.tilt ?? 0))
+      .setPosition((w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2,
+        w.paneZ ?? (w.z0 + w.z1) / 2);
+    return [geo, m] as [THREE.BufferGeometry, THREE.Matrix4];
+  });
+  const panes = new THREE.Mesh(mergedGeo(parts), rearPaneMat);
+  panes.name = 'rear_window_pane';
+  panes.castShadow = false;
+  mesh.add(panes);
+  mesh.userData.rearWindowPanes = panes;
+}
+
 export function dressVehicle(mesh: THREE.Group, id: SeatedVehicleId) {
   ensureSteerWheel(mesh, id);
   ensureContactProps(mesh, id);
+  ensureRearWindowPanes(mesh, id); // Drive93 dead-rear hero window
   if (id === 'cycle') {
     // Swept-bar grips replace the GLB flat-bar leather grips
     // (Drive34); hide them on every instance, not just player's.
@@ -977,6 +1807,11 @@ export function dressVehicle(mesh: THREE.Group, id: SeatedVehicleId) {
     }
   }
   ensureCabGlass(mesh, id);
+  ensureBusDoorPanel(mesh, id); // Drive83 lane06: bus door outline
+  ensureCodeDoorPanel(mesh, id); // Drive126: thar/rpickup/ptruck/ttruck doors
+  ensureBusInterior(mesh, id); // Drive94: hollow shell -> interior
+  ensureBusBoard(mesh, id); // Drive94: destination board text
+  ensureBusHubs(mesh, id); // Drive94: hub detail, 0 extra draws
 }
 
 export function updateSteerVisual(mesh: THREE.Group, id: SeatedVehicleId,
@@ -1290,12 +2125,18 @@ export const DRIVER_SURFACES: Record<VehicleId,
   cycle:   { seat: .875, foot: .269, src: 'prop saddle sit zone/pedal pad top=sole' },
   scooter: { seat: .881, foot: .321, src: 'glb saddle mid .872-.890/floorboard' },
   tractor: { seat: 1.361, foot: .769, src: 'glb dished cushion centre z-.48 (cheeks 1.378)/footboard' },
-  auto:    { seat: .776, foot: .283, src: 'glb cushion plateau/floor' },
-  pickup:  { seat: .640, foot: .460, src: 'tub cushion/pan (hollow shell)' },
+  auto:    { seat: .690, foot: .283, src: 'shipped tuk cushion top ~.69 (Drive96)/floor' },
+  pickup:  { seat: .698, foot: .501, src: 'tub cushion/pan (hollow shell, Drive86 x1.09)' },
   truck:   { seat: 1.120, foot: .620, src: 'tub bench/pan (hollow shell)' },
   sedan:   { seat: .615, foot: .418, src: 'glb cushion/floor (Digiboy)' },
   lorry:   { seat: .717, foot: .519, src: 'glb cushion/pedal ridge z1.58 (Digiboy)' },
   bike:    { seat: .785, foot: .286, src: 'glb seat slope at z-.30/pegs (Digiboy)' },
+  bus:     { seat: 1.350, foot: .800, src: 'tub bench/pan (hollow shell, Drive79 proposed)' },
+  ptruck:  { seat: 1.420, foot: .850, src: 'tub bench/pan (hollow shell, Drive79 proposed)' },
+  thar:    { seat: .950, foot: .520, src: 'tub cushion/pan (hollow shell, Drive79 proposed)' },
+  rpickup: { seat: .950, foot: .550, src: 'tub cushion/pan (hollow shell, Drive79 proposed)' },
+  willys:  { seat: .780, foot: .420, src: 'tub cushion/pan (Drive126, was air)' },
+  ttruck:  { seat: 1.550, foot: .950, src: 'tub bench/pan (Drive126, was air)' },
 };
 /** Butt gap within [-31,+21]mm (compression to float; tractor
  *  +20mm float is the known worst, cushion measured 7cm ahead
@@ -1484,16 +2325,16 @@ export const PASSENGER_SEATS: Record<VehicleId, PassengerSeat[]> = {
     // Cab passenger mirrors driver contact geometry — cushion top
     // .64, floor pan .46; w87 tub recentring (above) puts both
     // under x=.38 / feet x=.52,.24 instead of off the edge.
-    P('pickup-cab', 'cab', [.38, .64, .15],
-      [.52, .46, .42], [.24, .46, .42], [.52, .92, .36], [.24, .92, .36], .10),
+    P('pickup-cab', 'cab', [.414, .698, .164],
+      [.567, .501, .458], [.262, .501, .458], [.567, 1.003, .392], [.262, 1.003, .392], .10), // Drive86 x1.09
     // Bed rail top ray .987 at x.58 (rail x .50..68, floor .701);
     // old socket .95 was 3.7cm INSIDE the rail, feet .78 dangling
     // 7.9cm over the floor with the outer foot in the wall slope.
     // Perch on the rail, feet inboard on the bed floor.
-    P('pickup-bed-l', 'bed', [.58, .985, -1.55],
-      [.44, .70, -1.15], [.28, .70, -1.15], [.72, 1.24, -1.34], [.44, 1.24, -1.34], .08),
-    P('pickup-bed-r', 'bed', [-.58, .985, -1.55],
-      [-.28, .70, -1.15], [-.44, .70, -1.15], [-.44, 1.24, -1.34], [-.72, 1.24, -1.34], .08),
+    P('pickup-bed-l', 'bed', [.632, 1.074, -1.690],
+      [.480, .763, -1.254], [.305, .763, -1.254], [.785, 1.352, -1.461], [.480, 1.352, -1.461], .08), // Drive86 x1.09
+    P('pickup-bed-r', 'bed', [-.632, 1.074, -1.690],
+      [-.305, .763, -1.254], [-.480, .763, -1.254], [-.480, 1.352, -1.461], [-.785, 1.352, -1.461], .08),
   ],
   truck: [P('truck-cab', 'cab', [.45, 1.12, 1.54],
     [.62, .62, 1.86], [.28, .62, 1.86], [.62, 1.38, 1.76], [.28, 1.38, 1.76], .10)],
@@ -1514,6 +2355,18 @@ export const PASSENGER_SEATS: Record<VehicleId, PassengerSeat[]> = {
     [.48, .47, 1.45], [.20, .47, 1.45], [.48, .992, 1.20], [.20, .992, 1.20], .10)],
   bike: [P('bike-pillion', 'pillion', [0, .82, -.70],
     [.17, .34, -.53], [-.17, .34, -.53], [.18, 1.04, -.50], [-.18, 1.04, -.50], .30)],
+  bus: [P('bus-cab', 'cab', [.65, 1.35, 3.45],
+    [.82, .80, 3.86], [.48, .80, 3.86], [.82, 1.58, 3.76], [.48, 1.58, 3.76], .10)],
+  ptruck: [P('ptruck-cab', 'cab', [.55, 1.42, 2.40],
+    [.72, .85, 2.82], [.38, .85, 2.82], [.72, 1.68, 2.72], [.38, 1.68, 2.72], .10)],
+  thar: [P('thar-cab', 'cab', [.42, .95, .10],
+    [.59, .52, .52], [.25, .52, .52], [.59, 1.16, .42], [.25, 1.16, .42], .10)],
+  rpickup: [P('rpickup-cab', 'cab', [.45, .95, .30],
+    [.62, .55, .72], [.28, .55, .72], [.62, 1.14, .62], [.28, 1.14, .62], .10)],
+  willys: [P('willys-cab', 'cab', [.38, .78, -.55],
+    [.54, .42, -.05], [.22, .42, -.05], [.54, .93, -.22], [.22, .93, -.22], .12)],
+  ttruck: [P('ttruck-cab', 'cab', [.55, 1.55, 2.90],
+    [.72, .95, 3.32], [.38, .95, 3.32], [.72, 1.78, 3.27], [.38, 1.78, 3.27], .10)],
 };
 
 /** Drive32 w33 proof staging resolver for ?passenger=<value> (w32
@@ -1591,13 +2444,21 @@ export const PASSENGER_SURFACES: Record<string,
   'tractor-mudguard-l': { butt: 1.168, footL: .660, footR: .660, src: 'glb mudguard/prop step' },
   'auto-bench-l': { butt: .808, footL: .307, footR: .285, src: 'glb bench/floor' },
   'auto-bench-r': { butt: .808, footL: .285, footR: .307, src: 'glb bench/floor' },
-  'pickup-cab': { butt: .640, footL: .460, footR: .460, src: 'tub cushion/pan' },
-  'pickup-bed-l': { butt: .987, footL: .701, footR: .701, src: 'glb rail/floor' },
-  'pickup-bed-r': { butt: .987, footL: .701, footR: .701, src: 'glb rail/floor' },
+  'pickup-cab': { butt: .698, footL: .501, footR: .501, src: 'tub cushion/pan (Drive86 x1.09)' },
+  'pickup-bed-l': { butt: 1.076, footL: .764, footR: .764, src: 'glb rail/floor (Drive86 x1.09)' },
+  'pickup-bed-r': { butt: 1.076, footL: .764, footR: .764, src: 'glb rail/floor (Drive86 x1.09)' },
   'truck-cab': { butt: 1.120, footL: .620, footR: .620, src: 'tub cushion/pan' },
   'sedan-cab': { butt: .615, footL: .418, footR: .418, src: 'glb cushion/floor (Digiboy AABB)' },
   'lorry-cab': { butt: .717, footL: .472, footR: .472, src: 'glb cushion/floor (Digiboy AABB)' },
   'bike-pillion': { butt: .826, footL: .344, footR: .344, src: 'glb seat/pegs (Digiboy AABB)' },
+  // Drive79 kept-assets: proposed cab geometry (seat table above),
+  // NOT ray-measured — screenshot/raycast gate owed before claiming.
+  'bus-cab': { butt: 1.350, footL: .800, footR: .800, src: 'proposed cab geometry (unmeasured)' },
+  'ptruck-cab': { butt: 1.420, footL: .850, footR: .850, src: 'proposed cab geometry (unmeasured)' },
+  'thar-cab': { butt: .950, footL: .520, footR: .520, src: 'proposed cab geometry (unmeasured)' },
+  'rpickup-cab': { butt: .950, footL: .550, footR: .550, src: 'proposed cab geometry (unmeasured)' },
+  'willys-cab': { butt: .780, footL: .420, footR: .420, src: 'proposed cab geometry (unmeasured)' },
+  'ttruck-cab': { butt: 1.550, footL: .950, footR: .950, src: 'proposed cab geometry (unmeasured)' },
 };
 
 /** Butt/feet gap gate: |socket - measured surface| <= 2cm on all

@@ -15,11 +15,13 @@ const chk = (n: string, ok: boolean, d = '') => {
 };
 // Mirror of main.ts FOOTPRINT (main owns the table; keep in sync).
 const FP = {
-  pickup: { half: 1.4, r: .95 }, cycle: { half: .45, r: .32 },
+  pickup: { half: 1.53, r: 1.04 }, cycle: { half: .45, r: .32 },
   tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
   auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
   sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 },
   bike: { half: .60, r: .36 },
+  bus: { half: 3.6, r: 1.25 }, ptruck: { half: 2.7, r: 1.22 },
+  thar: { half: 1.1, r: .96 }, rpickup: { half: 1.35, r: 1.02 }, willys: { half: .85, r: .90 }, ttruck: { half: 3.19, r: 1.27 }, // Drive95
 } as const;
 
 // --- indoor: every enterable building centre is 'building', even

@@ -195,7 +195,7 @@ export interface ClassSpec {
   hands: 1 | 2;
   alignS: number; reachS: number; graspS: number; liftS: number;
   totalS: [number, number];      // T1 §8 input->carrying band
-  carrySpeedCap: number;         // m/s, T1 §4 (A run, B jog, C/D walk)
+  carryWalkMps: number; carrySprintMps: number; // Drive126 M4 single source (m/s)
   strideFactor: number;          // T1 §4
   leanDeg: number;               // counterbalance magnitude, T1 §4
   stanceM: number;               // hero->object stance distance, T1 §2
@@ -205,16 +205,16 @@ export interface ClassSpec {
 }
 export const CLASSES: Record<PickupClass, ClassSpec> = {
   A: { massKg: [0.2, 2], hands: 1, alignS: 0.3, reachS: 0.35, graspS: 0.15,
-       liftS: 0.42, totalS: [0.9, 1.3], carrySpeedCap: 5.2, strideFactor: 0.9,
+       liftS: 0.42, totalS: [0.9, 1.3], carryWalkMps: 1.6, carrySprintMps: 4.6, strideFactor: 0.9,
        leanDeg: 3, stanceM: 0.42, anticipationDipM: 0.01, lagMs: 40, word: 'light' },
   B: { massKg: [2, 8], hands: 2, alignS: 0.35, reachS: 0.45, graspS: 0.16,
-       liftS: 0.75, totalS: [1.4, 2.0], carrySpeedCap: 3.0, strideFactor: 0.75,
+       liftS: 0.75, totalS: [1.4, 2.0], carryWalkMps: 1.45, carrySprintMps: 3.0, strideFactor: 0.75,
        leanDeg: 4, stanceM: 0.48, anticipationDipM: 0.03, lagMs: 60, word: 'medium' },
   C: { massKg: [8, 20], hands: 2, alignS: 0.45, reachS: 0.55, graspS: 0.2,
-       liftS: 1.15, totalS: [2.0, 3.0], carrySpeedCap: 1.5, strideFactor: 0.6,
+       liftS: 1.15, totalS: [2.0, 3.0], carryWalkMps: 1.25, carrySprintMps: 1.5, strideFactor: 0.6,
        leanDeg: 5, stanceM: 0.52, anticipationDipM: 0.05, lagMs: 80, word: 'heavy' },
   D: { massKg: [5, 15], hands: 1, alignS: 0.45, reachS: 0.55, graspS: 0.2,
-       liftS: 1.25, totalS: [2.0, 3.0], carrySpeedCap: 1.5, strideFactor: 0.6,
+       liftS: 1.25, totalS: [2.0, 3.0], carryWalkMps: 1.25, carrySprintMps: 1.5, strideFactor: 0.6,
        leanDeg: 6, stanceM: 0.5, anticipationDipM: 0.05, lagMs: 80, word: 'heavy' },
 };
 
@@ -857,9 +857,14 @@ export class PickupFSM {
       && this.state === 'carry' && this.carryS > 0
       && (this.carryS % 11) < 0.05 && this.carryS > 5;
   }
-  start(cls: PickupClass, gripHeightM: number) {
+  start(cls: PickupClass, gripHeightM: number, aligned = false) {
     this.cls = cls; this.gripHeightM = gripHeightM;
-    this.state = 'align'; this.tS = 0; this.carryS = 0;
+    // Drive126 M3: already at stance (err <.15m, yaw <12deg, judged
+    // by caller) starts at reach, saving alignS (.30-.45s) on a
+    // clean approach. Pose enters at reach values (ikW .35, spine
+    // half-hinge) — tester: watch first-frame snap vs old align ramp.
+    this.state = aligned ? 'reach' : 'align';
+    this.tS = 0; this.carryS = 0;
     this.lag = 0; this.lagV = 0; this.dipHoldM = 0;
     this.dipReleaseM = 0; this.lagHoldM = 0;
     this.mirrorLower = false;
@@ -1128,10 +1133,13 @@ export class PickupFSM {
   }
 }
 
-// Carry gait/speed enforcement values for the integrator (T1 §4):
-// cap is a hard cap, sprint input while C/D gives strain, no gain.
-export function carrySpeed(cls: PickupClass, wantMps: number):
-  { speedMps: number; strained: boolean } {
-  const cap = CLASSES[cls].carrySpeedCap;
-  return { speedMps: Math.min(wantMps, cap), strained: wantMps > cap + 0.3 };
+// Drive126 M4: ONE carry-speed table (was two cap systems that
+// disagreed: heavy 1.4 vs 1.5, normal sprint 4.6 authored / 3.0
+// effective). Sprint values = old effective speeds (no par break
+// except heavy 1.4->1.5); B/C walk penalised = felt weight.
+// `strained` had no consumer outside its own test — dropped
+// (FSM strained getter for C-after-30s is separate, untouched).
+export function carrySpeed(cls: PickupClass, sprint: boolean): number {
+  const c = CLASSES[cls];
+  return sprint ? c.carrySprintMps : c.carryWalkMps;
 }

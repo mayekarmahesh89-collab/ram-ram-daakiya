@@ -218,6 +218,24 @@ export const WORLD_CENSUS_D59W10 = {
 // fleet, Digiboy or not.
 export const VEHICLE_FAR_CULL_M = 55;
 export const VEHICLE_DETAIL_CULL_M = 70;
+// Drive86 lane-perf: parked-role gaadis swap to the decimated far
+// proxy at 35 m (player/traffic keep 70 — a moving gaadi popping
+// at 35 m reads, a parked one at 35 m in a village street does
+// not; chase cam is <14 m so a hijacked parked gaadi is core
+// again long before it moves). Far-detail (seat/rim/interior)
+// hides at 30 m parked. D85 modelled -25 main draws at spawn198
+// for parked proxy 70->35; shadow part superseded by the shadow
+// proxy below (do not double-count).
+export const PARKED_PROXY_CULL_M = 35;
+export const PARKED_FAR_CULL_M = 30;
+// Drive86: sole vehicle shadow caster = decimated proxy geometry
+// on this layer. Main camera stays layer 0 (never draws it);
+// sun.shadow.camera enables 0+1 (testLoop) so world casters on
+// layer 0 and vehicle shadow proxies on layer 1 both submit.
+// three r170 WebGLShadowMap tests object.layers vs the shadow
+// camera's layers (verified in node_modules source). Geometry is
+// shared with the far proxy: +0 VRAM for the shadow copy.
+export const SHADOW_PROXY_LAYER = 1;
 export const VEHICLE_WHOLE_CULL_M = 170;
 export const VEHICLE_WHOLE_SHOW_M = 160; // hysteresis re-show
 
@@ -267,4 +285,165 @@ export const WORLD_CENSUS_D68L14 = {
     worstTris: { pose: 'bridge-e-h270', draws: 86, tris: 253_236 },
     meanDraws: 71.6, meanTris: 196_171 },
   residualD59: { draws: 54, tris: 67_876 },
+} as const;
+
+// Drive78 lane16 fresh census (Node buildWorld, tools/perf-census.mjs,
+// base f62b966, 41 poses, main+shadow). World only; full-frame adds
+// the SAME Drive59 residual (54 draws/67,876 tris) — still an
+// estimate, a booted-bundle renderer.info frame remains owed
+// (SwiftShader FPS invalid; counts would be scene facts).
+// Spawn estimate 136 draws/298,910 tris: inside Master Plan law
+// (150/350k, headroom 14/51,090) but 6 draws OVER the stricter
+// vram.ts code cap (130) and only 1,090 tris under its 300k.
+// Worst-draws pose estimate 139/303,151 and worst-tris 135/306,536
+// bust both code caps, still inside law. MEASURED_SPAWN_SOUTH
+// (111/259,887) is therefore stale as a current budget — kept only
+// as Drive59 delivery evidence; do not quote it as today's frame.
+// Worst spawn offenders (main+shadow): props-core-mid 39,756 tris
+// (19,878 x2 passes), props-core-s 26,840, trees-leafCards 20,024
+// (10,012 x2); shadow pass alone 18 draws/61,516 tris (27%).
+// Experiment rejected: splitting props-core W/E saved 1,780 spawn
+// tris but cost +5 draws (87/229,254) — draws bind, not tris.
+export const WORLD_CENSUS_D78L16 = {
+  lawDraws: 150, lawTris: 350_000,
+  resident: { draws: 111, tris: 462_102, meshes: 111 },
+  spawn198: { draws: 82, tris: 231_034, mainDraws: 64,
+    mainTris: 169_518, shadowDraws: 18, shadowTris: 61_516 },
+  worstDraws: { pose: 'spawn-h180', draws: 85, tris: 235_275 },
+  worstTris: { pose: 'bridge-e-h270', draws: 81, tris: 238_660 },
+  meanDraws: 68.3, meanTris: 194_982,
+  residualD59: { draws: 54, tris: 67_876 },
+} as const;
+
+// Drive85 perf (lane-perf PATCH-SPEC, applied by integrator):
+// Drive83 computed census (shadows ON, NOT booted renderer.info;
+// excl traffic/NPC/animals/birds/FX) + Drive84 delta (cab-glass
+// +1 main bus/ptruck/rpickup, bus door panel +1 main, tris
+// ~conserved; proxy-tier behaviour unverified, hence deltaMax).
+// residualD59 (54/67,876) is superseded as a budget — computed
+// non-world is 148/194,222 at spawn198, ~2.7x residual draws.
+// Computed frame busts law 150/350k and code cap 130/300k;
+// fleet134 is a near-model main-only ratchet, not a frame budget.
+// Booted census still owed; D68/D78 blocks above are delivery
+// evidence only, never quote 136/298,910 as today's frame.
+export const WORLD_CENSUS_D85PERF = {
+  lawDraws: 150, lawTris: 350_000,
+  codeDraws: 130, codeTris: 300_000,
+  fleetNearCeiling: 134, // perf-gate.mjs; main-only ratchet, accept owed
+  resident: { draws: 111, tris: 462_678, meshes: 111 },
+  spawn198World: { draws: 82, tris: 231_610, mainDraws: 64,
+    mainTris: 170_094, shadowDraws: 18, shadowTris: 61_516 },
+  // Computed frame at D83 base; D84 adds deltaMax draws (cab-glass/
+  // bus-door, tris ~conserved). Interim ratchet ceiling = draws +
+  // deltaMax at worst pose; lower it in the commit that lands a
+  // measured reduction, never raise silently.
+  computedFrame: {
+    spawn198: { draws: 230, tris: 425_832, deltaMax: 2,
+      mainDraws: 160, shadowDraws: 70,
+      nonWorldDraws: 148, nonWorldTris: 194_222,
+      fleetShadowDraws: 52, fleetShadowTris: 60_912 },
+    spawnH180: { draws: 249, tris: 448_043, deltaMax: 2,
+      mainDraws: 179, shadowDraws: 70,
+      nonWorldDraws: 164, nonWorldTris: 212_192 },
+    dakgharH180: { draws: 237, tris: 446_620, deltaMax: 2 },
+    bridgeEH270: { draws: 129, tris: 397_680, deltaMax: 2 },
+    spawnH0: { draws: 160, tris: 271_569, deltaMax: 0 },
+  },
+} as const;
+
+// Drive86 lane-perf measured reduction (Node, real GLBs through
+// treatVehicle+mergeSameMaterial+buildFarProxy, variant 0):
+// BUG FOUND: buildFarProxy shared src attributes; normalized-
+// uint16 TEXCOORD_0 (Digiboy/Mint) beside float32 uv made
+// mergeGeometries fail and the proxy silently never built for
+// sedan/lorry/bus/thar/ptruck/rpickup/tractor — full core prims
+// submitted to the 170 m whole-cull. Float-copying attributes
+// fixes it; core<3 gate replaced by proxyTris<coreTris.
+// Shadow: decimated proxy (.22 m cell) on SHADOW_PROXY_LAYER is
+// the sole vehicle caster; parked-role proxy/detail at 35 m,
+// far-detail 30 m (player/traffic 70/55 unchanged).
+// One-of-each 13 types, shadow pass: 51 draws/152,386 tris ->
+// 24/21,059. Spawn198 projection applies those ratios to the
+// D85 computed fleet shadow (52/60,912) and the D85 parked-35
+// main model (-25 draws, tris unpriced there): ~178 draws,
+// tris <= ~373k. PROJECTION, not a census — booted renderer.info
+// still owed; law 150/350k still bust, caps unchanged.
+export const PERF_D86 = {
+  shadowOneOfEachBefore: { draws: 51, tris: 152_386 },
+  shadowOneOfEachAfter: { draws: 24, tris: 21_059 },
+  weldSaveMB: 1.32, // bus+ptruck soup weld, cache-shared
+  spawn198Projected: { draws: 178, trisCeiling: 373_000 },
+} as const;
+
+// Drive87 lane-perf: next levers after D86 (spawn198 projected
+// ~178 draws / <=~373k tris, law 150/350k still bust; tester VRAM
+// 192.8MB vs 96 cap). Measured on base 2eb57bf (Node census
+// tools/perf-census.mjs spawn198 world 82/231,610 = D85 record;
+// vram-measure GLB pool 53.32MB, world scene bytes geo 10.50 +
+// tex 9.92MB, so VRAM_BASE_MB=61 is stale by ~20MB — honest-base
+// re-plan is Ratin's call, not shipped silently here):
+//  - dakghar shadow exact-merge proxy: 12 cast prims -> 1 shadow
+//    draw, identical tris/depth (position-only merge, FrontSide).
+//  - props shadow decimation .12m cell (~1.4 shadow texels at
+//    1024/88m): spawn props shadow 39,652 -> 19,339 tris;
+//    resident props shadow 51,966 -> 26,099. Main props cast off;
+//    proxy on SHADOW_PROXY_LAYER, AABB cull still applies.
+//  - leafCards shadow subsample 1-in-3 instanced proxy: spawn
+//    leaf shadow 10,012 -> ~3,338 tris; main cards cast off (also
+//    drops shadow-keep instances from the main pass).
+//  - Mint vehicle texture cap at load: ptruck/thar diffuse
+//    1024->512, bus/ptruck/thar normal+orm 512->256 = -14.0MB
+//    VRAM (bus diffuse kept 1024: Haryana livery text; hero
+//    basecolor + dakghar fascia kept). Visual A/B owed in Chrome
+//    for props/leaf shadow density + texture softness.
+// Measured after (tools/perf-census.mjs, layer-aware since this
+// lane): world spawn198 82/231,610 -> 82/197,109 (main
+// 64/170,094 -> 64/164,000, shadow 18/61,516 -> 18/33,109);
+// every pose tris down 10.4k-54.0k, draws equal or -1/-2.
+// Spawn198 projection: draws 178-11 = ~167, tris <=~373k-34.5k
+// = <=~338.5k. Law draws still bust, tris inside law on
+// projection only — booted census still owed.
+export const PROPS_SHADOW_CELL_M = .12;
+export const LEAF_SHADOW_EVERY = 3;
+export const PERF_D87 = {
+  dakgharShadowDrawsBefore: 12, dakgharShadowDrawsAfter: 1,
+  propsShadowSpawnBefore: 39_652, propsShadowSpawnAfter: 19_339,
+  propsShadowResidentBefore: 51_966, propsShadowResidentAfter: 26_099,
+  leafShadowSpawnBefore: 10_012, leafShadowSpawnAfter: 3_338,
+  worldSpawn198Before: { draws: 82, tris: 231_610 },
+  worldSpawn198After: { draws: 82, tris: 197_109 },
+  textureCapSaveMB: 14.0,
+  spawn198Projected: { draws: 167, trisCeiling: 338_500 },
+} as const;
+
+// Drive94 lane-perf: measured with tools/perf-vehicles.mjs (real
+// GLBs through treatVehicle+attachTruckPaint+mergeSameMaterial+
+// buildFarProxy, dummy decoded maps so merge eligibility matches
+// the browser; weldSoup omitted, draw-neutral). One-of-each 13
+// types: near 133 -> 128 draws (pickup lamp merge majority-parent
+// fix, 22 -> 17; tris identical 171,464), shadow 34 -> 14 draws
+// (one merged position-only shadow mesh per vehicle, alpha-test
+// groups excepted — truck stays 2; shadow tris identical
+// 20,877), far proxy 40 -> 38 (truck/lorry side decals share a
+// material). Truck-paint decal textures: per-panel map+bump
+// clones uploaded the 2048x1024 side canvas 4x + 1536x1024 rear
+// 2x PER INSTANCE (~58.7MB); UV-baked crop + singleton materials
+// = 2 uploads total (~18.7MB), saving >=40MB resident, more with
+// truck+lorry+traffic co-resident. Shadow geometry bytes
+// one-of-each 532,438 -> 246,594. Spawn198 projection from
+// PERF_D87's ~167: shadow -1 per gaadi in the shadow frustum
+// (tractor -8) and pickup detail -5 when shown puts it at
+// ~142-149 draws, tris ceiling unchanged <=338.5k — inside the
+// 150/350k law on projection only, still over the 130/300k code
+// caps; booted renderer.info census still owed, caps unchanged.
+export const PERF_D94 = {
+  fleetNearBefore: 133, fleetNearAfter: 128,
+  fleetNearTris: 171_464,
+  pickupNearBefore: 22, pickupNearAfter: 17,
+  fleetShadowBefore: 34, fleetShadowAfter: 14,
+  fleetShadowTris: 20_877,
+  fleetProxyBefore: 40, fleetProxyAfter: 38,
+  shadowBytesBefore: 532_438, shadowBytesAfter: 246_594,
+  decalTexMBBefore: 58.7, decalTexMBAfter: 18.7,
+  spawn198ProjectedDraws: [142, 149],
 } as const;

@@ -1,23 +1,37 @@
 // Drive59 w01 — enterable village houses (all six house-a/b).
+// Drive126 (GAPS blocker 5): houses are no longer six identical
+// single rooms with a secret back door. Each house gets a variant
+// partition wall with a real door gap (two rooms), mirrored/shifted
+// furniture with matching colliders, an accent colour, and a REAL
+// front door under the porch (collider gap in buildings.ts, GLB
+// wall-tri cut + liner split in testLoop, hinged leaf in main.ts).
+// The veranda door stays as the second entry.
 // Measured from house-a.glb / house-b.glb (identical geometry, triangle
 // section 2026-12-22): the real door is in the VERANDA (-z local) wall,
 // opening x[-3.15,-1.91] y[0.29,2.24] in wall z=-2.60 (inner face
-// -2.32), sill = veranda platform top .286. The +z porch is decorative
-// (front wall z=3.54 is solid across). A trim door leaf (slatted panel
+// -2.32), sill = veranda platform top .286. The +z porch door bay is
+// x[-2.79,-1.55] in front wall z=3.54 (porch mass centre -2.17).
+// A trim door leaf (slatted panel
 // y[.40,1.29], x[-3.09,-2.02], z~-2.60) fills the lower opening in the
 // GLB; testLoop drops those tris from the instanced trim geometry and
 // Drive63 lane10: main.ts hangs a real B/tap hinged leaf in the gap
 // (houseDoorLeaf below, ships open) — no static fake leaf.
 // Wall block x[-6.435,6.084] z[-2.600,3.542], inner faces front z=3.37,
 // back z=-2.32, floor/plinth top y=.29. Pure data/math, no three.js:
-// buildings.ts HOUSE_COLLIDERS carries the wall segments, testLoop
-// registers openings + interior visuals, main.ts prompt/camera.
-import { BUILDINGS, type BuildingPlacement } from './buildings.ts';
+// buildings.ts HOUSE_COLLIDERS carries the shared wall segments,
+// houseVariantColliders below the per-house partition/furniture,
+// testLoop registers openings + interior visuals, main.ts prompt/camera.
+import { BUILDINGS, type BuildingPlacement,
+  type HouseColliderSpec } from './buildings.ts';
 import { clampInteriorCamera, stepInteriorLens, interiorExitTarget,
   type InteriorRoom } from './dakghar.ts';
 
 export const HOUSE_DOOR = {
   lx: -2.53, lz: -2.60, width: 1.24, sillY: .29, headY: 2.24,
+} as const;
+/** Drive126 front door under the porch (+z wall). */
+export const HOUSE_FRONT_DOOR = {
+  lx: -2.17, lz: 3.456, width: 1.24, sillY: .29, headY: 2.24,
 } as const;
 /** Local interior bounds (inner wall faces). */
 export const HOUSE_INNER = {
@@ -43,6 +57,11 @@ export function houseDoorWorld(b: BuildingPlacement) {
   const p = houseToWorld(b, HOUSE_DOOR.lx, HOUSE_DOOR.lz);
   return { ...p, dirX: Math.sin(b.rotY), dirZ: Math.cos(b.rotY) };
 }
+/** World front-door centre + unit inward direction (local -z). */
+export function houseFrontDoorWorld(b: BuildingPlacement) {
+  const p = houseToWorld(b, HOUSE_FRONT_DOOR.lx, HOUSE_FRONT_DOOR.lz);
+  return { ...p, dirX: -Math.sin(b.rotY), dirZ: -Math.cos(b.rotY) };
+}
 /** Drive63 lane10: hinged leaf for the B/tap door verb (main.ts
  *  addHouseDoor). Hinge = east jamb (-1.91,-2.46 wall centre), leaf
  *  1.16m fills the 1.24m gap when shut (closedDir = local -x in
@@ -63,6 +82,17 @@ export function houseDoorLeaf(b: BuildingPlacement) {
     centreX: centre.x, centreZ: centre.z, baseY: .30, height: 1.92,
     label: (HOUSE_LABELS[b.id] ?? b.id) + ' darwaza' };
 }
+/** Drive126 front leaf: hinge east jamb (-1.55,3.46), swings INSIDE
+ *  (local -z, sign -1 mirrors the veranda leaf). Ships open. */
+export function houseFrontDoorLeaf(b: BuildingPlacement) {
+  const hinge = houseToWorld(b, -1.55, 3.46);
+  const centre = houseFrontDoorWorld(b);
+  return { hingeX: hinge.x, hingeZ: hinge.z, length: 1.16,
+    dirX: -Math.cos(b.rotY), dirZ: Math.sin(b.rotY),
+    sign: -1 as const, baseRotY: Math.PI + b.rotY,
+    centreX: centre.x, centreZ: centre.z, baseY: .30, height: 1.92,
+    label: (HOUSE_LABELS[b.id] ?? b.id) + ' saamne darwaza' };
+}
 export const insideHouseLocal = (lx: number, lz: number) =>
   lx > HOUSE_INNER.minX && lx < HOUSE_INNER.maxX &&
   lz > HOUSE_INNER.minZ && lz < HOUSE_INNER.maxZ;
@@ -71,6 +101,8 @@ export interface HouseDoorState {
   house: BuildingPlacement; lx: number; lz: number;
   inside: boolean; /** within E step-through range of the door */
   atDoor: boolean; doorDist: number;
+  /** Drive126: which door the hero is at ('back' veranda / 'front'). */
+  door: 'back' | 'front';
 }
 /** Nearest house whose door the hero is at (either side), or inside.
  *  atDoor: door column only — |lx-doorX| < .72 (gap half-width .62
@@ -86,36 +118,28 @@ export function houseDoorState(x: number, z: number): HouseDoorState | null {
     const { lx, lz } = houseToLocal(house, x, z);
     const inside = insideHouseLocal(lx, lz);
     const doorDist = Math.hypot(lx - HOUSE_DOOR.lx, lz - HOUSE_DOOR.lz);
-    const atDoor = Math.abs(lx - HOUSE_DOOR.lx) < .72 &&
+    const frontDist = Math.hypot(lx - HOUSE_FRONT_DOOR.lx,
+      lz - HOUSE_FRONT_DOOR.lz);
+    const atBack = Math.abs(lx - HOUSE_DOOR.lx) < .72 &&
       doorDist < 1.45 && lz > -4.3 && lz < -.9;
+    const atFront = Math.abs(lx - HOUSE_FRONT_DOOR.lx) < .72 &&
+      frontDist < 1.45 && lz > 2.2 && lz < 5.1;
+    const atDoor = atBack || atFront;
     if (!inside && !atDoor) continue;
-    if (!best || doorDist < best.doorDist)
-      best = { house, lx, lz, inside, atDoor, doorDist };
+    const dist = Math.min(doorDist, frontDist);
+    if (!best || dist < best.doorDist)
+      best = { house, lx, lz, inside, atDoor, doorDist: dist,
+        door: atFront && frontDist <= doorDist ? 'front' : 'back' };
   }
   return best;
 }
-/** Drive68 lane01 + Drive70 lane06: the GLB houses' only real door
- *  is round the back (veranda, -z local); the +z porch every
- *  mission doorstep faces (Amro's taught doorstep is local
- *  lx=-2.93, lz=+8.48 at house-a-se) is decorative and its front
- *  wall solid, so a player at the obvious front found no prompt
- *  and no way in ("can't enter houses"). Drive68 hinted only the
- *  porch column within lz<6.4 — measured Drive70 sweep: 6/25 of
- *  the frontage at wall distance, 0/25 at doorstep distance, so
- *  the normal front approach (centre, ladder side lx=3.4, or the
- *  doorstep itself) still showed nothing. Hint now covers the
- *  whole frontage (wall block lx[-6.435,6.084]) out to lz 9.2,
- *  past the doorstep; sweep-verified no prop/fleet/seat/other
- *  door sits in that zone for any of the six houses. main.ts
- *  shows an info line pointing round the back; never at the real
- *  door, inside, or off the frontage. */
+/** Drive126: the front porch has a real door now, so the Drive68/70
+ *  "darwaza peeche hai" hint is retired. Kept as a null-returning
+ *  export so main.ts prompt wiring stays a one-line diff; the
+ *  front-door E prompt (houseDoorState door:'front') replaces it. */
 export function houseFrontHint(x: number, z: number):
     { house: BuildingPlacement; label: string } | null {
-  for (const house of HOUSES) {
-    const { lx, lz } = houseToLocal(house, x, z);
-    if (lx > -6.4 && lx < 6.1 && lz > 3.54 && lz < 9.2)
-      return { house, label: HOUSE_LABELS[house.id] ?? house.id };
-  }
+  void x; void z;
   return null;
 }
 /** E step-through target: outside -> just inside (lz=-1.55, clear of
@@ -128,6 +152,15 @@ export function houseStepThrough(x: number, z: number,
       id: string } | null {
   const st = houseDoorState(x, z);
   if (!st || !st.atDoor || !doorOpen) return null; // shut leaf: no E-through
+  if (st.door === 'front') {
+    const entering = st.lz > HOUSE_INNER.maxZ;
+    const p = houseToWorld(st.house, HOUSE_FRONT_DOOR.lx,
+      entering ? 2.55 : 4.15);
+    const d = houseFrontDoorWorld(st.house);
+    const heading = Math.atan2(entering ? d.dirX : -d.dirX,
+      entering ? d.dirZ : -d.dirZ);
+    return { ...p, heading, entering, id: st.house.id + '-front' };
+  }
   const entering = st.lz < HOUSE_INNER.minZ;
   const p = houseToWorld(st.house, HOUSE_DOOR.lx, entering ? -1.55 : -3.55);
   const d = houseDoorWorld(st.house);
@@ -188,7 +221,7 @@ export function clampHouseCamera(b: BuildingPlacement,
   const cc = toCanon(b, cam.x, cam.z), hc = toCanon(b, hero.x, hero.z);
   const r = clampInteriorCamera({ x: cc.x, y: cam.y, z: cc.z }, hc,
     heading === undefined ? undefined : canonHeading(b, heading),
-    HOUSE_ROOM);
+    houseRoomFor(b)); // Drive126 partition keep-out
   if (r.blend <= 0) return { ...cam, blend: 0,
     lookX: hero.x, lookY: r.lookY, lookZ: hero.z };
   const p = fromCanon(b, r.x, r.z), l = fromCanon(b, r.lookX, r.lookZ);
@@ -203,7 +236,7 @@ export function stepHouseLens(b: BuildingPlacement,
   const lc = toCanon(b, lens.x, lens.z), tc = toCanon(b, target.x, target.z);
   const hc = toCanon(b, hero.x, hero.z);
   const r = stepInteriorLens({ x: lc.x, y: lens.y, z: lc.z },
-    { x: tc.x, y: target.y, z: tc.z }, dt, HOUSE_ROOM, hc);
+    { x: tc.x, y: target.y, z: tc.z }, dt, houseRoomFor(b), hc);
   const p = fromCanon(b, r.x, r.z);
   return { x: p.x, y: r.y, z: p.z };
 }
@@ -212,7 +245,7 @@ export function houseExitTarget(b: BuildingPlacement,
     chase: { x: number; y: number; z: number }) {
   const lc = toCanon(b, lens.x, lens.z), cc = toCanon(b, chase.x, chase.z);
   const r = interiorExitTarget({ x: lc.x, y: lens.y, z: lc.z },
-    { x: cc.x, y: chase.y, z: cc.z }, HOUSE_ROOM);
+    { x: cc.x, y: chase.y, z: cc.z }, houseRoomFor(b));
   const p = fromCanon(b, r.x, r.z);
   return { x: p.x, y: r.y, z: p.z };
 }
@@ -276,3 +309,159 @@ export const HOUSE_INTERIOR_BOXES: HouseBox[] = [
   { name: 'lamp-shade', w: .48, h: .2, d: .48, x: -.2, y: 2.38, z: .5, c: post },
   { name: 'lamp-bulb', w: .15, h: .15, d: .15, x: -.2, y: 2.24, z: .5, c: [1.2, 1.0, .62] },
 ];
+
+// ---- Drive126 per-house variants ----------------------------------
+// Six houses, six interiors: partition wall x=px with a 1.0m door
+// gap at z=doorZ (two rooms: baithak + rasoi/store), furniture
+// mirrored on three houses and shifted clear of the partition on
+// all six, accent colour on partition dado / rug / lamp / name
+// board. Colliders derive from the same transformed boxes, so
+// visual = collider by construction. GLB shell stays shared
+// (instanced); identity is interior + front-door dressing + tint.
+export interface HouseVariant {
+  px: number; doorZ: number; mirror: boolean;
+  accent: [number, number, number]; rooms: string;
+}
+export const HOUSE_VARIANTS: Record<string, HouseVariant> = {
+  'house-a-ne': { px: 1.15, doorZ: -1.2, mirror: false,
+    accent: indigo, rooms: 'baithak + rasoi (east)' },
+  'house-b-nw': { px: -0.85, doorZ: 1.4, mirror: true,
+    accent: post, rooms: 'rasoi (west) + baithak' },
+  'house-b-ne': { px: 2.05, doorZ: 0.2, mirror: false,
+    accent: [.72, .50, .14], rooms: 'baithak + store (east)' },
+  'house-a-sw': { px: -1.65, doorZ: -0.6, mirror: true,
+    accent: [.16, .28, .14], rooms: 'store (west) + baithak' },
+  'house-a-se': { px: 0.45, doorZ: 2.0, mirror: false,
+    accent: dado, rooms: 'baithak + rasoi (east)' },
+  'house-b-s': { px: -1.15, doorZ: 0.9, mirror: true,
+    accent: [.42, .32, .20], rooms: 'rasoi (west) + baithak' },
+};
+export const houseVariant = (b: BuildingPlacement): HouseVariant =>
+  HOUSE_VARIANTS[b.id] ?? HOUSE_VARIANTS['house-a-ne'];
+const FURNITURE = ['almari', 'almari-door-l', 'almari-door-r', 'shelf',
+  'shelf-board-1', 'shelf-board-2', 'charpai-top', 'charpai-blanket',
+  'charpai-pillow', 'trunk', 'trunk-lid', 'chauki-top', 'chauki-legs',
+  'rug', 'rug-inner', 'lamp-shade', 'lamp-bulb'];
+/** Variant interior + front-door dressing boxes (house-local). */
+export function houseInteriorBoxesFor(b: BuildingPlacement): HouseBox[] {
+  const v = houseVariant(b);
+  const out: HouseBox[] = [];
+  for (const bx of HOUSE_INTERIOR_BOXES) {
+    if (bx.name === 'liner-front') {
+      // Split around the front door gap x[-2.79,-1.55] + lintel.
+      out.push({ ...bx, name: 'liner-front-w', w: 3.36, x: -4.47 });
+      out.push({ ...bx, name: 'liner-front-e', w: 7.43, x: 2.115 });
+      out.push({ name: 'liner-front-lintel', w: 1.24, h: .35, d: .06,
+        x: HOUSE_FRONT_DOOR.lx, y: 2.42, z: 3.33, c: lime });
+      continue;
+    }
+    if (bx.name === 'dado-front') {
+      out.push({ ...bx, name: 'dado-front-w', w: 3.36, x: -4.47 });
+      out.push({ ...bx, name: 'dado-front-e', w: 7.43, x: 2.115 });
+      continue;
+    }
+    const nb = { ...bx, c: [...bx.c] as [number, number, number] };
+    if (FURNITURE.includes(bx.name)) {
+      if (v.mirror) nb.x = -bx.x - .36; // mirror about room centre -.18
+      // Mirrored charpai would land on the veranda-door landing.
+      if (v.mirror && bx.name.startsWith('charpai')) nb.x += 2.21;
+      // Shift tall furniture clear of the partition wall.
+      if (bx.h > .5 && Math.abs(nb.x - v.px) < bx.w / 2 + .42)
+        nb.x = v.px + (nb.x >= v.px ? 1 : -1) * (bx.w / 2 + .48);
+      nb.x = Math.max(HOUSE_INNER.minX + bx.w / 2 + .05,
+        Math.min(HOUSE_INNER.maxX - bx.w / 2 - .05, nb.x));
+      if (bx.name === 'rug' || bx.name === 'lamp-shade')
+        nb.c = [...v.accent] as [number, number, number];
+    }
+    out.push(nb);
+  }
+  // Partition: two segments + lintel + accent dado, door gap 1.0m.
+  const z0 = HOUSE_INNER.minZ, z1 = HOUSE_INNER.maxZ;
+  const g0 = v.doorZ - .5, g1 = v.doorZ + .5;
+  const segBox = (name: string, za: number, zb: number): HouseBox =>
+    ({ name, w: .12, h: 2.31, d: zb - za, x: v.px, y: 1.445,
+      z: (za + zb) / 2, c: lime });
+  out.push(segBox('partition-a', z0, g0), segBox('partition-b', g1, z1));
+  out.push({ name: 'partition-lintel', w: .12, h: .31, d: 1.0,
+    x: v.px, y: 2.445, z: v.doorZ, c: lime });
+  out.push({ name: 'partition-dado-a', w: .14, h: .8, d: g0 - z0,
+    x: v.px, y: .69, z: (z0 + g0) / 2, c: v.accent });
+  out.push({ name: 'partition-dado-b', w: .14, h: .8, d: z1 - g1,
+    x: v.px, y: .69, z: (g1 + z1) / 2, c: v.accent });
+  out.push({ name: 'partition-frame-a', w: .3, h: 2.0, d: .14,
+    x: v.px, y: 1.29, z: g0, c: wood });
+  out.push({ name: 'partition-frame-b', w: .3, h: 2.0, d: .14,
+    x: v.px, y: 1.29, z: g1, c: wood });
+  // Front-door dressing: frame, name board (accent), step tiers
+  // (visuals for the porch-ramp colliders in buildings.ts), pots.
+  out.push({ name: 'front-jamb-w', w: .16, h: 2.05, d: .30,
+    x: -2.87, y: 1.32, z: 3.50, c: wood });
+  out.push({ name: 'front-jamb-e', w: .16, h: 2.05, d: .30,
+    x: -1.47, y: 1.32, z: 3.50, c: wood });
+  out.push({ name: 'front-lintel', w: 1.62, h: .18, d: .30,
+    x: HOUSE_FRONT_DOOR.lx, y: 2.38, z: 3.50, c: wood });
+  out.push({ name: 'name-board', w: 1.5, h: .42, d: .08,
+    x: HOUSE_FRONT_DOOR.lx, y: 2.72, z: 3.58, c: v.accent });
+  out.push({ name: 'porch-step-2-vis', w: 1.7, h: .19, d: .4,
+    x: HOUSE_FRONT_DOOR.lx, y: .095, z: 4.942, c: [.52, .41, .29] });
+  out.push({ name: 'porch-step-1-vis', w: 2.1, h: .095, d: .4,
+    x: HOUSE_FRONT_DOOR.lx, y: .0475, z: 5.342, c: [.52, .41, .29] });
+  out.push({ name: 'veranda-step-2-vis', w: 3.1, h: .19, d: .4,
+    x: HOUSE_DOOR.lx, y: .095, z: -4.72, c: [.52, .41, .29] });
+  out.push({ name: 'veranda-step-1-vis', w: 3.5, h: .095, d: .4,
+    x: HOUSE_DOOR.lx, y: .0475, z: -5.12, c: [.52, .41, .29] });
+  const potSide = v.mirror ? -1 : 1;
+  out.push({ name: 'front-pot', w: .42, h: .55, d: .42,
+    x: HOUSE_FRONT_DOOR.lx + potSide * 1.15, y: .275, z: 4.05,
+    c: dado });
+  return out;
+}
+/** Variant colliders: partition segments + transformed furniture.
+ *  Names are variant-* so testLoop load-fail can unregister them. */
+export function houseVariantColliders(
+    b: BuildingPlacement): HouseColliderSpec[] {
+  const v = houseVariant(b);
+  const boxes = houseInteriorBoxesFor(b);
+  const z0 = HOUSE_INNER.minZ, z1 = HOUSE_INNER.maxZ;
+  const g0 = v.doorZ - .5, g1 = v.doorZ + .5;
+  const out: HouseColliderSpec[] = [
+    { name: 'variant-partition-a', cx: v.px, cz: (z0 + g0) / 2,
+      hw: .06, hd: (g0 - z0) / 2, y0: .29, y1: 2.6,
+      cls: 'hard', material: 'brick' },
+    { name: 'variant-partition-b', cx: v.px, cz: (g1 + z1) / 2,
+      hw: .06, hd: (z1 - g1) / 2, y0: .29, y1: 2.6,
+      cls: 'hard', material: 'brick' },
+  ];
+  const spec: Record<string, Partial<HouseColliderSpec>> = {
+    almari: { cls: 'hard', material: 'wood' },
+    shelf: { cls: 'hard', material: 'wood' },
+    'charpai-top': { cls: 'climbable', material: 'wood',
+      stepUp: .55, role: 'smallprop' },
+    trunk: { cls: 'hard', material: 'wood', role: 'smallprop' },
+    'chauki-top': { cls: 'hard', material: 'wood', role: 'smallprop' },
+  };
+  for (const bx of boxes) {
+    const s = spec[bx.name];
+    if (!s) continue;
+    out.push({ name: 'variant-' + bx.name.replace('-top', ''),
+      cx: bx.x, cz: bx.z, hw: bx.w / 2, hd: bx.d / 2,
+      y0: .29, y1: bx.y + bx.h / 2, cls: 'hard', material: 'wood',
+      ...s } as HouseColliderSpec);
+  }
+  return out;
+}
+/** Interior camera room for a house: HOUSE_ROOM + partition keep-out
+ *  (canonical frame: partition x=px -> canon x=-px, door gap stays
+ *  glideable via the two segment boxes). */
+export function houseRoomFor(b: BuildingPlacement): InteriorRoom {
+  const v = houseVariant(b);
+  const z0 = HOUSE_INNER.minZ, z1 = HOUSE_INNER.maxZ;
+  const g0 = v.doorZ - .5, g1 = v.doorZ + .5;
+  return { ...HOUSE_ROOM,
+    keepout: [...HOUSE_ROOM.keepout,
+      canonBox(v.px - .1, v.px + .1, z0, g0, 2.6),
+      canonBox(v.px - .1, v.px + .1, g1, z1, 2.6)],
+    visual: [...HOUSE_ROOM.visual,
+      [-v.px - .1, -v.px + .1, -g0, -z0],
+      [-v.px - .1, -v.px + .1, -z1, -g1]] };
+}

@@ -3,7 +3,7 @@ declare const process: any;
 import { gaitFor, gaitRate, liftFor, stanceGroundY, footstepStride,
   skatePct, cadenceSpm, rateClampHit, turnCap, yawAccelCap, shuffleSpeed, bankFor, footAccelCap,
   breathScaleFor, turnStepDeg, cadenceSpmAtSpeed, heroArmBoost, heroArmWidth, heroRunArmBoost, heroSwingGate, heroFootDorsiflex, heroHipYaw, heroKneeDrive, heroCounterYaw, counterYawPhase, heroLean, heroCounterRoll, heroStanceNarrow, gaitPace, heroPelvisDamp, heroBobDamp, heroFlightWarp, runWarpAtSpeed, heroElbowFlex, heroGaitWeights, plantDemandM, createJumpCrouch, stepJumpCrouch, heroCrouchPose, heroAirPose, RUN_WARP_AVG, RUN_FLIGHT_FRACTION, RUN_WARP_CONTACT,
-  WALK_AUTHORED, RUN_AUTHORED } from './heroGait.ts';
+  WALK_AUTHORED, RUN_AUTHORED, airRateDamp, GAIT_FADE_S, gaitFadePhaseOffsetS } from './heroGait.ts';
 
 let pass = 0, fail = 0;
 const chk = (name: string, ok: boolean) => {
@@ -31,7 +31,7 @@ chk('run->walk 1.9', gaitFor('Run_Loop', 1.9, 1.9, false) === 'Walk_Loop');
 
 // Rates: walk cap, sprint compromise, reverse, dialogue.
 chk('walk cap rate (Drive60 brisk bump)', near(gaitRate('Walk_Loop', 1.6, false), 1.212, .01));
-chk('sprint base rate .795 @4.6 (Drive67 cadence law)', near(gaitRate('Run_Loop', 4.6, false), .795, .01));
+chk('sprint base rate .759 @4.6 (Drive94 warp carries cycle)', near(gaitRate('Run_Loop', 4.6, false), .759, .01));
 chk('reverse negative', gaitRate('Walk_Loop', -1.2, false) < 0);
 chk('rate clamp hi', gaitRate('Walk_Loop', 9, false) === 2.1);
 chk('rate clamp lo', gaitRate('Walk_Loop', -9, false) === -1.3);
@@ -87,7 +87,7 @@ chk('run stride default 1.65 (Drive63 effective cadence)', footstepStride('Run_L
 // 167->80 @2.6 stride-matched): 140 -> 125spm, drop 122 -> 126.
 chk('walk cadence 112 at cap (Drive60, was 107)', near(cadenceSpm('Walk_Loop', gaitRate('Walk_Loop', 1.6, false)), 112, 2));
 chk('walk cadence bridge hi 140 @2.6', near(cadenceSpm('Walk_Loop', gaitRate('Walk_Loop', 2.6, false)), 140, 3));
-chk('run base cadence 78 @2.6 (Drive68 warp live, eff 179)', near(cadenceSpm('Run_Loop', gaitRate('Run_Loop', 2.6, false)), 78, 3));
+chk('run base cadence 90 @2.6 (Drive93 warp, eff ~179)', near(cadenceSpm('Run_Loop', gaitRate('Run_Loop', 2.6, false)), 90, 3));
 // Drive60 w01: engage is now a deliberate cadence STEP UP
 // (walk 140 -> run eff 153 @2.6; 135 -> 151 @2.35 engage) —
 // run must read distinct, not bridged into fast walk. Step
@@ -109,10 +109,10 @@ chk('drop cadence step <=26% @2.2 (Drive68)',
   Math.abs(cadenceSpmAtSpeed('Walk_Loop', 2.2) -
     cadenceSpmAtSpeed('Run_Loop', 2.2)) <=
     .26 * cadenceSpmAtSpeed('Run_Loop', 2.2));
-chk('run eff cadence jog/fragile/sprint 183/189/198 (Drive68)',
-  near(cadenceSpmAtSpeed('Run_Loop', 3.0), 183, 3) &&
-  near(cadenceSpmAtSpeed('Run_Loop', 3.6), 189, 3) &&
-  near(cadenceSpmAtSpeed('Run_Loop', 4.6), 198, 3));
+chk('run eff cadence jog/fragile/sprint 185/192/205 (Drive94)',
+  near(cadenceSpmAtSpeed('Run_Loop', 3.0), 185, 3) &&
+  near(cadenceSpmAtSpeed('Run_Loop', 3.6), 192, 3) &&
+  near(cadenceSpmAtSpeed('Run_Loop', 4.6), 205, 3));
 // Plant-lock budget: correction demand .806*|1.43-v/r| walk
 // (62% stance of 1.30s loop), .084*|5.55-v/r| run (12% contact
 // of .70s loop) must stay at the PLANT_MAX_CORR .22m cap across
@@ -123,25 +123,24 @@ chk('run eff cadence jog/fragile/sprint 183/189/198 (Drive68)',
 chk('bridge plant demand within .23m cap (warp-aware run)',
   [1.6, 2.0, 2.2, 2.6].every(v =>
     .806 * Math.abs(1.43 - v / gaitRate('Walk_Loop', v, false)) <= .23) &&
-  [2.2, 2.35, 2.6, 3.0, 3.6, 4.6].every(v =>
-    .084 * Math.abs(5.55 - v / (gaitRate('Run_Loop', v, false) * runWarpAtSpeed(v).contact)) <= .23) &&
-  .084 * Math.abs(5.55 - 5.0 / (gaitRate('Run_Loop', 5.0, false) * RUN_WARP_CONTACT)) <= .22);
-chk('run stride cadence-derived .87@2.6 1.39@4.6 (Drive68)',
+  [2.2, 2.35, 2.6, 3.0, 3.6, 4.6, 5.0].every(v =>
+    plantDemandM('Run_Loop', v) <= .22)); // Drive93: governing fn, cap unchanged
+chk('run stride cadence-derived .87@2.6 1.35@4.6 (Drive94)',
   near(footstepStride('Run_Loop', 2.6), .87, .03) &&
-  near(footstepStride('Run_Loop', 4.6), 1.39, .03) &&
+  near(footstepStride('Run_Loop', 4.6), 1.35, .03) &&
   footstepStride('Run_Loop') === 1.65);
 chk('reverse run exact linear (no boost)',
   near(gaitRate('Run_Loop', -3, false), -3 / 5.55, 1e-9));
-chk('sprint base cadence 136 @4.6 (eff 185 with warp, Drive67)', near(cadenceSpm('Run_Loop', gaitRate('Run_Loop', 4.6, false)), 136, 2));
+chk('sprint base cadence 130 @4.6 (eff 205 with warp, Drive94)', near(cadenceSpm('Run_Loop', gaitRate('Run_Loop', 4.6, false)), 130, 2));
 chk('clamp hit bail walk', rateClampHit('Walk_Loop', 9));
 chk('no clamp sprint', !rateClampHit('Run_Loop', 4.6));
 chk('no clamp walk cap', !rateClampHit('Walk_Loop', 1.6));
 // Drive43 arm equalisation + lean laws (pure; sweep proof is in
 // personAnim.test.ts on the real hero.glb). Drive44 w03 gains
 // .38/.28 (counter-yaw carries the hands, see heroGait.ts).
-chk('arm boost amplifies L, damps R, anti-phase s',
-  near(heroArmBoost(.15, -.22, 1.1).l, -.084, .001) &&
-  near(heroArmBoost(.15, -.22, 1.1).r, .035, .001) &&
+chk('arm boost amplifies L, damps R, anti-phase s (Drive96 gains)',
+  near(heroArmBoost(.15, -.22, 1.1).l, -.233, .001) &&
+  near(heroArmBoost(.15, -.22, 1.1).r, .009, .001) &&
   heroArmBoost(.15, -.22, 1.1).s === 1);
 chk('arm boost pace-gated + reverse-safe',
   heroArmBoost(.15, -.22, .1).l === 0 &&
@@ -175,10 +174,14 @@ chk('counter-yaw hips opposite thorax, follow override',
       near(f.hips, c.hips / 2, 1e-9) &&
       counterYawPhase(.15, -.22, 1.1, false) === 1 &&
       counterYawPhase(.15, -.22, .1, false) === 0; })());
-chk('lean walk/run/reverse bounded (Drive58 sprint lean)',
-  near(heroLean(1.6, false), .046, .002) &&
-  near(heroLean(4.6, true), .094, .001) && heroLean(5.0, true) === .095 &&
-  heroLean(-1, false) === -.01);
+// Drive96 lane-walk: heroLean is a correction against the
+// clips' inherent trunk pitch (Walk ~4.7deg / Run ~12.1deg
+// FK), not added lean on an upright clip — run values are
+// spine extension. Totals FK-gated in drive96Walk.test.ts.
+chk('lean correction walk/run/reverse bounded (Drive96)',
+  near(heroLean(1.6, false), -.070, .002) &&
+  near(heroLean(4.6, true), -.295, .002) && heroLean(5.0, true) === -.288 &&
+  heroLean(2.35, true) < -.32 && heroLean(-1, false) === -.01);
 // Drive37 W02 turn law: rest/walk/sprint caps, honest sprint arc.
 // Drive44 w03 rest cap 1.9 -> 1.55 (stepping turn, see heroGait).
 chk('turnCap rest', near(turnCap(0), 1.55));
@@ -206,9 +209,11 @@ const stopDist = (v0: number) => {
   while (v > 0) { d += v * dt; v = Math.max(0, v - footAccelCap(v, 0, false) * dt); }
   return d;
 };
-chk('walk stop 0.18-0.26m (was 0.14)', stopDist(1.6) > .18 && stopDist(1.6) < .26);
-chk('sprint stop 1.25-1.6m (was 1.18)', stopDist(4.6) > 1.25 && stopDist(4.6) < 1.6);
-chk('accel cap start', footAccelCap(0, 1.6, false) === 5.5);
+chk('walk stop 0.27-0.34m final plant (Drive79, was .21 freeze)', stopDist(1.6) > .27 && stopDist(1.6) < .34);
+chk('sprint stop 1.45-1.75m (Drive79 walk-band tail)', stopDist(4.6) > 1.45 && stopDist(4.6) < 1.75);
+chk('accel cap start 3.4 ~one step to walk cap (Drive79)', footAccelCap(0, 1.6, false) === 3.4);
+chk('accel cap stop walk 4.2 / sprint 7.5 (Drive79)',
+  footAccelCap(1.6, 0, false) === 4.2 && footAccelCap(4.6, 0, false) === 7.5);
 chk('accel cap heavy', footAccelCap(0, 1.4, true) === 3.2);
 chk('decel to walk cap', footAccelCap(4.6, 1.6, false) === 7);
 chk('reverse brake cap', footAccelCap(1.6, -1.2, false) === 7);
@@ -219,9 +224,9 @@ chk('breath tractor 8mm ~0.27', near(breathScaleFor(.008), .267, .01));
 chk('breath floor inside clamp', breathScaleFor(-.01) === .15);
 chk('cadence walk@2.6 ~140 (Drive53 bridge)',
   near(cadenceSpmAtSpeed('Walk_Loop', 2.6), 140, 3));
-chk('cadence run eff @2.6 ~179 (Drive68 law+warp)',
-  near(cadenceSpmAtSpeed('Run_Loop', 2.6), 179, 3));
-chk('cadence run eff @sprint 4.6 ~198 (Drive68)', near(cadenceSpmAtSpeed('Run_Loop', 4.6), 198, 3));
+chk('cadence run eff @2.6 ~180 (Drive94 law+warp)',
+  near(cadenceSpmAtSpeed('Run_Loop', 2.6), 180, 3));
+chk('cadence run eff @sprint 4.6 ~205 (Drive94)', near(cadenceSpmAtSpeed('Run_Loop', 4.6), 205, 3));
 chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
 
 // Drive46 w04 counter-roll: opposes 55% of measured pelvis roll
@@ -229,8 +234,8 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
 {
   const cr = heroCounterRoll(.07, 1.12); // ~4deg pelvis amp, walk cap
   const spineTotal = cr.spine + cr.spine1 + cr.spine2;
-  chk('counter-roll spine opposes 40% pelvis (Drive60)', near(spineTotal, -.40 * .07, 1e-9));
-  chk('counter-roll neck extra 12% (Drive60)', near(cr.neck, -.12 * .07, 1e-9));
+  chk('counter-roll spine opposes 50% pelvis (Drive96)', near(spineTotal, -.50 * .07, 1e-9));
+  chk('counter-roll neck extra 16% (Drive96)', near(cr.neck, -.16 * .07, 1e-9));
   chk('counter-roll sign flips with pelvis',
     heroCounterRoll(-.07, 1.12).spine > 0 && cr.spine < 0);
   chk('counter-roll off at shuffle rate', heroCounterRoll(.07, .1).spine === 0);
@@ -268,8 +273,8 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   // Left hand forward / right back (c=+.20) at sprint rate .83:
   // L Z- amplifies, R Z+ damps, equal magnitude, pace 1 (w02).
   const b = heroRunArmBoost(.42, .02, .83);
-  chk('run arm boost signs + sprint magnitude (Drive63 gains)',
-    near(b.l, -.26, .001) && near(b.r, .06, .001));
+  chk('run arm boost signs + sprint magnitude (Drive96 gains)',
+    near(b.l, -.470, .001) && near(b.r, -.190, .001));
   chk('run arm boost antisymmetric in phase',
     near(heroRunArmBoost(.02, .42, .83).l, -b.l, 1e-9) &&
     near(heroRunArmBoost(.02, .42, .83).r, -b.r, 1e-9));
@@ -283,10 +288,10 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   // correction (pace .80) instead of .29 — the baked asymmetry
   // is rate-invariant, so engage ratio was .75 (FK probe).
   chk('run arm boost engage carries correction (pace .80)',
-    near(Math.abs(heroRunArmBoost(.42, .02, .47).l), .208, .002));
+    near(Math.abs(heroRunArmBoost(.42, .02, .47).l), .376, .002));
   chk('run arm boost differential clamped',
-    near(heroRunArmBoost(2, -2, 1.1).l, -.39, 1e-9) &&
-    near(heroRunArmBoost(2, -2, 1.1).r, .09, 1e-9));
+    near(heroRunArmBoost(2, -2, 1.1).l, -.705, 1e-9) &&
+    near(heroRunArmBoost(2, -2, 1.1).r, -.285, 1e-9));
 }
 
 // Drive51 w02 pace ramp regression: clip pose amplitude is
@@ -303,8 +308,13 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   // Drive53 w01: slow arm damp is common-mode, so the left
   // offset flips sign (net damp, not boost) while staying
   // comparable in magnitude; sweep proof in personAnim.test.ts.
+  // Drive96: with the upright-trunk L gain the left offset no
+  // longer flips sign at slow rate; assert it is damped to
+  // under half its cap magnitude instead (FK sweep proof in
+  // personAnim Drive53: .25-.30m at 0.5 m/s).
   chk('slow walk 0.5 arm damp net-damps both hands',
-    heroArmBoost(.15, -.22, slow).l > 0 &&
+    Math.abs(heroArmBoost(.15, -.22, slow).l)
+      < .5 * Math.abs(heroArmBoost(.15, -.22, cap).l) &&
     heroArmBoost(.15, -.22, slow).r > heroArmBoost(.15, -.22, cap).r &&
     heroArmBoost(.15, -.22, 1.1).l < 0);
   chk('slow walk 0.5 counter-yaw phase >=65% of cap (was 25%)',
@@ -355,9 +365,14 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   chk('reverse brisk symmetric',
     near(gaitRate('Walk_Loop', -1.6, false),
       -gaitRate('Walk_Loop', 1.6, false), 1e-9));
-  chk('lean totals: walk cap ~3.4deg, sprint ~8.0deg (incl group)',
-    near((heroLean(1.67, false) + .012) * 180 / Math.PI, 3.4, .2) &&
-    near((heroLean(4.6, true) + .045) * 180 / Math.PI, 8.0, .2));
+  // Drive96: totals must include clip-inherent trunk pitch
+  // (CLIP_TRUNK_LEAN_*); the old form omitted it and read
+  // 3.4/8.2deg while the screen showed 6.2/16.7deg.
+  // Trunk response is ~1/3 of the law value (spine split,
+  // heroGait Drive96 note), hence heroLean/3 in the totals.
+  chk('lean totals incl clip+group: walk cap ~4deg, sprint ~9deg',
+    near((heroLean(1.6, false) / 3 + .081 + .012) * 180 / Math.PI, 4.0, .3) &&
+    near((heroLean(5.0, true) / 3 + .212 + .045) * 180 / Math.PI, 9.2, .3));
 }
 
 // Drive58 w06 duck-walk + distinct run (FK proof in
@@ -386,8 +401,8 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   chk('hip yaw walk base .065 swing .125, run .07/.12 (Drive60)',
     near(heroHipYaw(.13, 1.12, false), .065, 1e-9) &&
     near(heroHipYaw(.28, 1.12, false), .125, 1e-9) &&
-    near(heroHipYaw(.13, .83, true), .07, 1e-9) &&
-    near(heroHipYaw(.30, .83, true), .12, 1e-9) &&
+    near(heroHipYaw(.13, .83, true), .01, 1e-9) &&
+    near(heroHipYaw(.30, .83, true), .06, 1e-9) &&
     heroHipYaw(.28, .1, false) === 0);
   // Knee drive: run thigh -.24 mid-drive, zero at strike
   // (ankle ahead) and in stance; walk smaller, shin flexes
@@ -408,9 +423,9 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
     near(cadenceSpmAtSpeed('Run_Loop', 2.35), 176, 3) &&
     cadenceSpmAtSpeed('Run_Loop', 2.35) <=
       1.32 * cadenceSpmAtSpeed('Walk_Loop', 2.35));
-  chk('sprint 5.0: eff cadence ~202, stride ~1.48, skate raw <32 plant-absorbed',
-    near(cadenceSpmAtSpeed('Run_Loop', 5.0), 202, 3) &&
-    near(footstepStride('Run_Loop', 5.0), 1.48, .04) &&
+  chk('sprint 5.0: eff cadence ~210, stride ~1.43, skate raw <32 plant-absorbed',
+    near(cadenceSpmAtSpeed('Run_Loop', 5.0), 210, 3) &&
+    near(footstepStride('Run_Loop', 5.0), 1.43, .04) &&
     skatePct('Run_Loop', 5.0) < 32);
   chk('run stride/cadence distinct from walk cap (>1.65x stride, Drive68)',
     footstepStride('Run_Loop', 5.0) >
@@ -419,12 +434,12 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
       1.6 * cadenceSpmAtSpeed('Walk_Loop', 1.6));
   chk('accel burst above walk cap, start unchanged',
     footAccelCap(2.5, 5.0, false) === 7 &&
-    footAccelCap(0, 5.0, false) === 5.5 &&
+    footAccelCap(0, 5.0, false) === 3.4 &&
     footAccelCap(2.5, 5.0, true) === 3.2);
   chk('plant demand inside cap at new engage/drop',
     .806 * Math.abs(1.43 - 2.35 / gaitRate('Walk_Loop', 2.35, false)) <= .23 &&
-    .084 * Math.abs(5.55 - 2.35 / (gaitRate('Run_Loop', 2.35, false) * runWarpAtSpeed(2.35).contact)) <= .23 &&
-    .084 * Math.abs(5.55 - 5.0 / (gaitRate('Run_Loop', 5.0, false) * RUN_WARP_CONTACT)) <= .22);
+    plantDemandM('Run_Loop', 2.35) <= .22 &&
+    plantDemandM('Run_Loop', 5.0) <= .22); // Drive93 governing fn
 }
 
 // Drive60 w01 duck round 2 + jump/crouch pure laws (FK proof
@@ -447,11 +462,15 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   // k .50 slow walk / .05 brisk+sprint / .38 jog engage.
   // pp after: walk .5 20mm, 1.6 38mm; run 2.35 55mm, 5.0 85mm
   // (was 40mm every walk speed, 89mm every run speed).
-  chk('bob damp k by speed, mean untouched (Drive66)',
+  // Drive93: run bob anti-phase in clip, k>1 inverts it
+  // (contact-side dy clamp -.055 engage, -.0498 sprint;
+  // trough dev -.046 lifts +.07 clamp). Walk pins unchanged.
+  chk('bob damp walk + run inversion + sprint drop (Drive66/93/94)',
     near(heroBobDamp(.892, .5, false), -.010, 1e-9) &&
     near(heroBobDamp(.892, 1.6, false), -.001, 1e-9) &&
-    near(heroBobDamp(.9165, 2.35, true), -.01691, 1e-4) &&
-    near(heroBobDamp(.9165, 5.0, true), -.002225, 1e-6) &&
+    near(heroBobDamp(.9165, 2.35, true), -.0556, 1e-3) &&
+    near(heroBobDamp(.9165, 5.0, true), -.0948, 1e-3) &&
+    near(heroBobDamp(.826, 2.35, true), .07, 1e-9) &&
     heroBobDamp(.872, .5, false) === 0 &&
     near(heroBobDamp(.5, .5, false), .030, 1e-9) &&
     heroBobDamp(.892, -.5, false) === heroBobDamp(.892, .5, false));
@@ -462,32 +481,33 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   // formula fraction .818 overstates measured both-airborne
   // 65.7% sprint / 52% engage — formula is a rate-law input,
   // not a measured airborne claim.
-  chk('flight warp contact/flight/avg/fraction (Drive68 sprint)',
-    heroFlightWarp(.025, .20) === .80 &&
-    near(heroFlightWarp(.12, .20), 1.60, 1e-9) &&
-    near(RUN_WARP_AVG, 1.455, .01) &&
-    near(RUN_FLIGHT_FRACTION, .818, .01));
+  // Drive93: sprint flight warp 1.60 -> 2.00, model fraction
+  // .818 -> .677 (FK both-air .632 -> .554, drive93Run).
+  chk('flight warp contact/flight/avg/fraction (Drive94 sprint)',
+    heroFlightWarp(.025, .20) === .40 &&
+    near(heroFlightWarp(.12, .20), 2.60, 1e-9) &&
+    near(RUN_WARP_AVG, 1.546, .01) &&
+    near(RUN_FLIGHT_FRACTION, .521, .01));
   // Drive64 lane06: warp spends idle jog plant budget —
   // airborne fraction 57.4% at engage, 62.8% @3.6, 69.5%
   // sprint; contact/foot 168ms engage (was 120), cadence and
   // stride targets unchanged, demand inside .22 everywhere.
-  chk('jog warp endpoints (Drive68, warp live)',
-    near(runWarpAtSpeed(2.35).flightFraction, .680, .01) &&
-    near(runWarpAtSpeed(3.6).flightFraction, .769, .01) &&
-    near(runWarpAtSpeed(5.0).flightFraction, .818, .01) &&
-    near(heroFlightWarp(.12, .20, 2.35), 3.05, 1e-9) &&
-    near(heroFlightWarp(.025, .20, 2.35), .72, 1e-9));
+  chk('jog warp endpoints (Drive94, warp live)',
+    near(runWarpAtSpeed(2.35).flightFraction, .480, .01) &&
+    near(runWarpAtSpeed(3.6).flightFraction, .497, .01) &&
+    near(runWarpAtSpeed(5.0).flightFraction, .521, .01) &&
+    near(heroFlightWarp(.12, .20, 2.35), 3.60, 1e-9) &&
+    near(heroFlightWarp(.025, .20, 2.35), .48, 1e-9));
   // Measured FK (probe, personMesh translating): contact
   // 168ms engage / 107 sprint, both-airborne 52% / 65.7%,
   // cadence 173 / 195spm. Law cadence asserted here.
-  chk('jog contact/cadence law (Drive68 measured FK in REPORT)',
+  chk('jog contact/cadence law (Drive94 measured FK in REPORT)',
     near(cadenceSpmAtSpeed('Run_Loop', 2.35), 176, 3) &&
-    near(cadenceSpmAtSpeed('Run_Loop', 3.6), 189, 3) &&
-    near(footstepStride('Run_Loop', 3.6), 1.15, .03));
-  chk('warp demand inside plant cap whole band (Drive64)',
+    near(cadenceSpmAtSpeed('Run_Loop', 3.6), 192, 3) &&
+    near(footstepStride('Run_Loop', 3.6), 1.12, .03));
+  chk('warp demand inside plant cap whole band (Drive93)',
     [2.0, 2.35, 3.0, 3.6, 4.6, 5.0].every(v =>
-      .084 * Math.abs(5.55 - v / (gaitRate('Run_Loop', v, false) *
-        runWarpAtSpeed(v).contact)) <= .22));
+      plantDemandM('Run_Loop', v) <= .22));
   chk('run base rate monotonic 2..5 (Drive64)',
     (() => { let p = -1;
       for (let v = 2; v <= 5; v += .1) {
@@ -523,9 +543,39 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   for (let i = 0; i < 30; i++) stepJumpCrouch(jc3, 1 / 60, false, false, true);
   chk('crouch ramps in ~.2s and out', crouched > .95 && jc3.crouch < .05);
   chk('crouch/air pose magnitudes bounded',
-    heroCrouchPose(1).hipsDrop === -.27 &&
+    // Drive82 lane12 FK: hipsDrop -.27 sank sole ~-.145m, past
+    // the +-40mm ground-IK clamp; -.19/-.92/1.08/foot -.16
+    // puts sole ~-.033m (IK-replantable), flat sole.
+    heroCrouchPose(1).hipsDrop === -.19 &&
+    heroCrouchPose(1).foot === -.16 &&
     heroCrouchPose(0).thigh === 0 &&
-    Math.abs(heroAirPose(1, 3).thighL) > Math.abs(heroAirPose(1, 3).thighR));
+    // Drive79: standing = symmetric, moving apex = scissor.
+    heroAirPose(1, 3, 0).thighL === heroAirPose(1, 3, 0).thighR &&
+    Math.abs(heroAirPose(1, 0, 4).thighL) > Math.abs(heroAirPose(1, 0, 4).thighR) &&
+    heroAirPose(1, 4.35, 4).elbow > 0 &&
+    heroAirPose(1, 4.35, 4).foot > 0 && heroAirPose(1, -4.35, 4).foot < 0 &&
+    heroAirPose(1, 4.35, 4).armOut < heroAirPose(1, 4.35, 0).armOut &&
+    heroAirPose(0, 4.35, 4).thighL === 0);
+  // Drive82 lane12 extension channel: extend (vy +4.35) legs
+  // straighter/trailing than apex tuck, brace (vy -4.35) legs
+  // reach down (shin straighter than tuck, dorsiflex), arms
+  // swing forward both ends (armBack restored — Drive81 lane07
+  // comment had swallowed the field), apex = old tuck, and
+  // channels continuous in vy (no pose pop mid-arc).
+  const extP = heroAirPose(1, 4.35, 0), apexP = heroAirPose(1, 0, 0),
+    brcP = heroAirPose(1, -4.35, 0);
+  let airCont = true;
+  for (let vy = 4.35; vy > -4.35; vy -= .25) {
+    const p0 = heroAirPose(1, vy, 0), p1 = heroAirPose(1, vy - .25, 0);
+    for (const kk of ['thighL', 'shinL', 'armBack', 'foot', 'spine'] as const)
+      if (Math.abs(p0[kk] - p1[kk]) > .12) airCont = false;
+  }
+  chk('jump extension channel extend/tuck/brace',
+    extP.thighL > .1 && extP.shinL < .2 && extP.foot > .4 &&
+    apexP.thighL === -.55 && apexP.shinL === .75 &&
+    brcP.shinL < apexP.shinL && brcP.foot < -.2 &&
+    extP.armBack < -.35 && brcP.armBack < -.2 &&
+    Math.abs(apexP.armBack) < .01 && airCont);
 }
 
 // Drive65 laneE: carrying must not kill warp/leg/pelvis laws.
@@ -539,8 +589,8 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   chk('gait weights unladen all full',
     unladen.leg === 1 && unladen.arm === 1 &&
     unladen.trunk === 1 && unladen.lean === 1);
-  chk('gait weights carrying: leg full, arm/lean off, trunk .4',
-    carry.leg === 1 && carry.arm === 0 && carry.lean === 0 &&
+  chk('gait weights carrying: leg/lean full (Drive125 #2), arm off, trunk .4',
+    carry.leg === 1 && carry.arm === 0 && carry.lean === 1 &&
     near(carry.trunk, .4, 1e-9));
   chk('gait weights seated/idle gate everything',
     heroGaitWeights(0, 0, 0).leg === 0 &&
@@ -554,11 +604,11 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
   // airborne are the warped-law values, not the raw clip's.
   chk('carry run cadence/stride/airborne = warped law',
     carry.leg > .99 &&
-    near(cadenceSpmAtSpeed('Run_Loop', 4.6), 198, 3) &&
-    near(footstepStride('Run_Loop', 4.6), 1.39, .03) &&
-    near(runWarpAtSpeed(4.6).flightFraction, .818, .01) &&
-    near(cadenceSpmAtSpeed('Run_Loop', 3.6), 189, 3) &&
-    near(runWarpAtSpeed(3.6).flightFraction, .769, .01));
+    near(cadenceSpmAtSpeed('Run_Loop', 4.6), 205, 3) &&
+    near(footstepStride('Run_Loop', 4.6), 1.35, .03) &&
+    near(runWarpAtSpeed(4.6).flightFraction, .518, .01) &&
+    near(cadenceSpmAtSpeed('Run_Loop', 3.6), 192, 3) &&
+    near(runWarpAtSpeed(3.6).flightFraction, .497, .01));
   // @ts-ignore node builtin in test
   const { readFileSync } = await import('node:fs');
   const assetsSrc = readFileSync(
@@ -584,10 +634,12 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
     [.5, .8, 1.0, 1.43, 1.6, 2.0, 2.35].every(v =>
       plantDemandM('Walk_Loop', v) <= .23) &&
     plantDemandM('Idle_Loop', 1) === 0);
-  chk('plant demand peaks jog mid-band, not sprint (Drive67)',
-    near(plantDemandM('Run_Loop', 3.0), .217, .01) &&
+  // Drive93 demand proxy refit (excursion mismatch, eff
+  // warp): peaks .082 mid-band, FK slide asserted drive93Run.
+  chk('plant demand fitted excursion, inside cap (Drive94)',
+    near(plantDemandM('Run_Loop', 3.6), .163, .01) &&
     plantDemandM('Run_Loop', 2.35) < .15 &&
-    plantDemandM('Run_Loop', 5.0) < .20);
+    plantDemandM('Run_Loop', 5.0) < .22);
   chk('bank by speed at turn cap 6.5/8.6/11.5deg (Drive67)',
     near(Math.abs(bankFor(turnCap(1.6), 1.6)) * 180 / Math.PI, 6.5, .3) &&
     near(Math.abs(bankFor(turnCap(2.35), 2.35)) * 180 / Math.PI, 8.6, .3) &&
@@ -599,11 +651,32 @@ chk('cadence idle 0', cadenceSpmAtSpeed('Idle_Loop', 0) === 0);
         const st = footstepStride('Run_Loop', v);
         if (c < pc || st < ps) return false; pc = c; ps = st; }
       return true; })());
-  chk('flight fraction falls toward jog, sprint clip-bound (Drive68)',
-    runWarpAtSpeed(2.35).flightFraction < .70 &&
-    runWarpAtSpeed(3.0).flightFraction < .73 &&
-    runWarpAtSpeed(5.0).flightFraction > .80);
+  chk('flight fraction model near human band (Drive94)',
+    runWarpAtSpeed(2.35).flightFraction < .50 &&
+    runWarpAtSpeed(3.0).flightFraction < .51 &&
+    runWarpAtSpeed(5.0).flightFraction > .48 &&
+    runWarpAtSpeed(5.0).flightFraction < .56);
 }
 
+// Drive87 jump clip-rate damp rides eased air weight.
+chk('airRateDamp endpoints + clamp (Drive87)',
+  airRateDamp(0) === 1 && near(airRateDamp(1), .35, 1e-9)
+  && airRateDamp(-1) === 1 && near(airRateDamp(2), .35, 1e-9)
+  && near(airRateDamp(.5), .675, 1e-9));
+// Drive89 fade/phase: engage walk136->run164spm, durations
+// 1.30/.70, effective rates = cadence/2 * duration.
+{
+  const wR = 136 / 120 * 1.30, rR = 164 / 120 * .70;
+  const off = gaitFadePhaseOffsetS(1.30, wR, .70, rR);
+  const drift = (164 - 136) / 120 * GAIT_FADE_S; // cycles
+  chk('gait fade .24s + half-drift pre-offset (Drive89)',
+    GAIT_FADE_S === .24 && off < 0
+    && near(-off / .70, drift / 2, 1e-9)
+    && drift < .06); // max phase err .028cyc=.056 step
+  chk('gait fade offset reverses on drop, guards bad input',
+    gaitFadePhaseOffsetS(.70, rR, 1.30, wR) > 0
+    && gaitFadePhaseOffsetS(0, 1, .7, 1) === 0
+    && gaitFadePhaseOffsetS(1.3, NaN, .7, 1) === 0);
+}
 console.log(`heroGait: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);

@@ -351,37 +351,27 @@ ok(entered === 6 && exited === 6,
   ok(landmarkDoorState(30, 30) === null,
     'landmark state null far away');
 }
-// Drive68 lane01: decorative-front wayfinding + hut prompt wiring.
-// The real door is veranda-side (-z); mission doorsteps face the
-// solid +z front, where the hero previously got no prompt at all.
+// Drive126: front porch door is real now — E state at the porch,
+// step-through both ways, and the old "darwaza peeche hai" hint is
+// retired (houseFrontHint always null).
 for (const b of HOUSES) {
-  const porch = houseToWorld(b, -2.17, 5.2); // hero stop at porch mass
-  const hint = houseFrontHint(porch.x, porch.z);
-  ok(!!hint && hint.house.id === b.id && hint.label.length > 3,
-    `${b.id} front-porch hint names the house (${hint?.label})`);
-  const doorSide = houseToWorld(b, HOUSE_DOOR.lx, -3.55);
-  ok(houseFrontHint(doorSide.x, doorSide.z) === null,
-    `${b.id} no front hint at the real door`);
-  const inside = houseToWorld(b, 0, 0.5);
-  ok(houseFrontHint(inside.x, inside.z) === null,
-    `${b.id} no front hint inside`);
-  // Drive70 lane06: hint covers the WHOLE frontage out to
-  // doorstep distance (was porch column lz<6.4 only: 6/25 of the
-  // frontage, 0/25 at the taught doorstep lx=-2.93/lz=8.48).
-  for (const [lx, lz, what] of [[0, 5.2, 'front centre'],
-      [3.4, 5.2, 'ladder side'], [-2.93, 8.48, 'mission doorstep'],
-      [-6, 4.2, 'front west end'], [5.8, 8.8, 'front east far']] as const) {
-    const fp = houseToWorld(b, lx, lz);
-    ok(houseFrontHint(fp.x, fp.z)?.house.id === b.id,
-      `${b.id} front hint at ${what} (lx=${lx} lz=${lz})`);
+  const porch = houseToWorld(b, -2.17, 4.6);
+  const stF = houseDoorState(porch.x, porch.z);
+  ok(!!stF && stF.atDoor && stF.door === 'front' && !stF.inside,
+    `${b.id} front-door prompt state at porch`);
+  const stepF = houseStepThrough(porch.x, porch.z);
+  ok(!!stepF && stepF.entering && stepF.id === b.id + '-front',
+    `${b.id} E steps in the front door`);
+  if (stepF) {
+    const l = houseToLocal(b, stepF.x, stepF.z);
+    ok(l.lz < HOUSE_INNER.maxZ && l.lz > 2.2,
+      `${b.id} front E landing inside (lz ${l.lz.toFixed(2)})`);
+    const stepOutF = houseStepThrough(stepF.x, stepF.z);
+    ok(!!stepOutF && !stepOutF.entering,
+      `${b.id} E steps out the front door`);
   }
-  for (const [lx, lz, what] of [[0, 9.6, 'beyond doorstep range'],
-      [7.5, 5.2, 'off the frontage east'], [-7.5, 5.2, 'off west'],
-      [0, -5, 'behind the house']] as const) {
-    const fp = houseToWorld(b, lx, lz);
-    ok(houseFrontHint(fp.x, fp.z) === null,
-      `${b.id} no front hint ${what}`);
-  }
+  ok(houseFrontHint(porch.x, porch.z) === null,
+    `${b.id} front hint retired (door is here)`);
 }
 ok(houseFrontHint(0, 0) === null, 'front hint null far away');
 {

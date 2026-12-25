@@ -13,7 +13,7 @@ const chk = (name: string, ok: boolean, d = '') => {
 };
 const DOOR = (Object.keys(ENTRY) as EntryVehicleId[])
   .filter(id => ENTRY[id].kind === 'door');
-chk('4 door vehicles', DOOR.length === 4, DOOR.join(','));
+chk('6 door vehicles (Drive84: thar/rpickup joined fleet, pre-existing red at e85e8da)', DOOR.length === 6, DOOR.join(','));
 
 // Worst pre-fix: frame grab stayed on the driver B-pillar while
 // the root crossed from the passenger sill — hand target up to

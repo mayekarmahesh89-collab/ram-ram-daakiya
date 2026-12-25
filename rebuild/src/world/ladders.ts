@@ -24,12 +24,12 @@
 //    Walk bounds inset by hero r.35 from the parapet inner
 //    faces (x +-4.65, z -4.13..4.13) so support, clamp and the
 //    wall collider agree instead of fighting.
-//  - haveli: cornice slab top y=7.10 (16.5x7.5 box at y6.95),
-//    kangura merlons to y=7.645 at z=+-3.55 / x=+-7.9. Ladder
-//    on the back wall at lx=5.5 (front has veranda columns,
-//    chhajja, jharokha, chabutra); 5.5 sits in a merlon gap
-//    (merlons at integer x, .45 wide). Roof furniture circles
-//    (chhatris, sintex, dish) push the hero out on the roof.
+//  - haveli: cornice slab top y=7.10, kangura merlons to y=7.645.
+//    Drive126 compound: ladder moves to the NEW back wall
+//    (lz=-9.5, base lz=-10.55 outside the compound; the old base
+//    lz=-4.55 lands inside back-2). Roof walk bounds cover the
+//    compound with a courtyard hole (no walking on air over the
+//    open courtyard). 5.5 sits in a merlon gap (integer x, .45 wide).
 //
 // Local frame = building frame (THREE rotY): local (lx,lz) ->
 // world (x + lx cos + lz sin, z - lx sin + lz cos), the same map
@@ -71,6 +71,8 @@ const HOUSE = {
   bounds: { minX: -3.55, maxX: 3.55, minZ: -3.20, maxZ: 3.85 },
   parapet: false, obstacles: [] as RoofObstacle[],
   outwardL: [0, 1] as const,
+  hole: undefined as { minX: number; maxX: number;
+    minZ: number; maxZ: number } | undefined,
 };
 const DAKGHAR = {
   kind: 'flat' as RoofKind,
@@ -79,19 +81,25 @@ const DAKGHAR = {
   bounds: { minX: -4.28, maxX: 4.28, minZ: -3.76, maxZ: 3.76 },
   parapet: true, obstacles: [] as RoofObstacle[],
   outwardL: [1, 0] as const,
+  hole: undefined as { minX: number; maxX: number;
+    minZ: number; maxZ: number } | undefined,
 };
 const HAVELI = {
   kind: 'flat' as RoofKind,
-  baseL: [5.5, -4.55] as const, topL: [5.5, -3.85] as const, topY: 7.80,
-  topOutL: [5.5, -2.95] as const, flatY: 7.10,
-  bounds: { minX: -7.55, maxX: 7.55, minZ: -3.15, maxZ: 3.15 },
+  baseL: [5.5, -10.55] as const, topL: [5.5, -9.85] as const, topY: 7.80,
+  topOutL: [5.5, -8.95] as const, flatY: 7.10,
+  bounds: { minX: -7.55, maxX: 7.55, minZ: -9.15, maxZ: 3.15 },
   parapet: true,
   obstacles: [
     { lx: -7.2, lz: 2.9, r: .95 }, { lx: 7.2, lz: 2.9, r: .95 }, // chhatris
-    { lx: -5.5, lz: -1.6, r: .85 },                              // sintex
-    { lx: 5.8, lz: -2.0, r: .40 },                               // dish pole
+    { lx: -7.2, lz: -8.9, r: .95 }, { lx: 7.2, lz: -8.9, r: .95 }, // back chhatris
+    { lx: -5.5, lz: -7.6, r: .85 },                              // sintex
+    { lx: 5.8, lz: -8.0, r: .40 },                               // dish pole
   ] as RoofObstacle[],
   outwardL: [0, -1] as const,
+  // Open courtyard: no roof support over it (fall to gallery/floor).
+  hole: { minX: -3.5, maxX: 3.5, minZ: -5.5, maxZ: .5 } as
+    { minX: number; maxX: number; minZ: number; maxZ: number } | undefined,
 };
 
 /** One ladder per registry building. Houses share the front-slope
@@ -132,6 +140,10 @@ export const leanDepth = (l: Ladder): number =>
 export function roofYAt(l: Ladder, lx: number, lz: number): number | null {
   const b = l.bounds;
   if (lx < b.minX || lx > b.maxX || lz < b.minZ || lz > b.maxZ) return null;
+  const hole = (l as { hole?: { minX: number; maxX: number;
+    minZ: number; maxZ: number } }).hole;
+  if (hole && lx > hole.minX && lx < hole.maxX
+      && lz > hole.minZ && lz < hole.maxZ) return null;
   if (l.kind === 'flat') return l.flatY;
   return 5.272 - (2.433 / 3.60) * Math.abs(lz - 0.35);
 }

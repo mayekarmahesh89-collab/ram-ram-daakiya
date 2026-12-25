@@ -30,15 +30,18 @@ const ok = (c: boolean, m: string) => {
 
 // FOOTPRINT mirror (main.ts) — seed validity is judged on it.
 const FP: Record<string, { half: number; r: number }> = {
-  pickup: { half: 1.4, r: .95 }, cycle: { half: .45, r: .32 },
+  pickup: { half: 1.53, r: 1.04 }, cycle: { half: .45, r: .32 },
   tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
   auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
   sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 },
   bike: { half: .60, r: .36 },
+  bus: { half: 3.6, r: 1.25 }, ptruck: { half: 2.7, r: 1.22 },
+  thar: { half: 1.2, r: .95 }, rpickup: { half: 1.5, r: 1.0 }, // Drive79 fleet
+  willys: { half: .85, r: .90 }, ttruck: { half: 3.19, r: 1.27 }, // Drive95 main FOOTPRINT
 };
 ok(PARKED_SEED.length === FLEET_IDS.length
   && FLEET_IDS.every(id => PARKED_SEED.some(s => s.id === id)),
-  'one seed per type, all nine');
+  'one seed per type, all fifteen (Drive95)');
 for (const s of PARKED_SEED) {
   ok(spawnGroundBlock(s.x, s.z, s.heading, FP[s.id]) === null,
     `seed ${s.id} ground-clear as authored (${s.x},${s.z})`);
@@ -54,13 +57,13 @@ for (let i = 0; i < PARKED_SEED.length; i++)
 const tacoma = PARKED_SEED.find(s => s.id === 'pickup')!;
 ok(Math.hypot(tacoma.x + 16.2, tacoma.z - 54) < 20,
   'Tacoma within 20m of hero spawn (was 59m)');
-ok(vehicleLabel('pickup') === 'Tacoma pickup', 'Tacoma label');
-ok(enterPrompt('E', 'pickup', 'parked', false).includes('Tacoma'),
-  'enter prompt names Tacoma');
+ok(vehicleLabel('pickup') === 'double-cab pickup', 'pickup label de-badged');
+ok(enterPrompt('E', 'pickup', 'parked', false).includes('double-cab pickup'),
+  'enter prompt names double-cab pickup');
 ok(enterPrompt('E', 'sedan', 'traffic', false).includes('sedan taxi'),
   'hijack prompt names sedan taxi');
 ok(refusalPrompt({ reason: 'occupied', id: 'pickup', kmh: 0 }, 'E')
-  .includes('Tacoma'), 'refusal names Tacoma');
+  .includes('double-cab pickup'), 'refusal names double-cab pickup');
 
 // Entry: sedan + bike, both sides, parked-empty and traffic-hijack.
 for (const id of ['sedan', 'bike'] as const) {

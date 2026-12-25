@@ -396,36 +396,76 @@ export interface NpcVariant {
   valMul: number; satMul: number;
   bulkMul: number; armMul: number; counterMul: number;
   leanMul: number; cadenceMul: number;
+  // Drive126 lane-npc: identity fields. Variant used to rotate
+  // saturated cloth only, so same-GLB villagers shared identical
+  // face/skin/hair (4 women, 3 farmers = clones at dialogue
+  // range). skinMul scales baked skin verts, hairGrey mixes hair
+  // verts toward warm grey, clothWear drives material jitter +
+  // shader dust (theme.ts NPC_DETAIL_LAW), pattern picks the
+  // cloth weave pattern (0 plain/1 check/2 stripe/3 border).
+  skinMul: number; hairGrey: number;
+  clothWear: number; pattern: number;
+  // Drive80 laneG (regen of Drive79 laneG): stature. Drive61 varied
+  // colour/bulk/cadence but every same-GLB villager stood the
+  // identical height (4 women 1.627m, 3 farmers 1.748m — elder Tau
+  // as tall as Balwan, both over the 1.72m hero). heightMul scales
+  // the whole group in personMesh (bundle + blob shadow are group
+  // children, so they scale together); main multiplies authoredWalk
+  // by it, because stride length scales with the body — cadence and
+  // foot-slide are unchanged. Bounded +-3%: proportions stay the
+  // GLB's own, nobody becomes a child or a giant. Sunita/Dadi = 1
+  // exactly (Sunita is the personAnim FK probe subject; Dadi is
+  // seat-pinned, scaling her would sink her into the charpai).
+  heightMul: number;
 }
 const VARIANT_IDENTITY: NpcVariant = { hueShift: 0, valMul: 1,
   satMul: 1, bulkMul: 1, armMul: 1, counterMul: 1, leanMul: 1,
-  cadenceMul: 1 };
+  cadenceMul: 1, heightMul: 1, skinMul: 1, hairGrey: 0,
+  clothWear: .5, pattern: 0 };
 const VARIANTS: Record<string, Partial<NpcVariant>> = {
-  // npc-woman x4: teal/coral dyes rotate apart, builds differ
+  // npc-woman x4: dyes/builds differ + distinct skin/hair/wear/
+  // pattern each (Sunita = identity anchor, FK probe subject)
   'Sunita':   {},
   'Amro':     { hueShift: 14, valMul: .92, bulkMul: 1.35,
                 armMul: .85, counterMul: .9, leanMul: 1.15,
-                cadenceMul: .985 },
+                cadenceMul: .985, heightMul: .97,
+                skinMul: .94, hairGrey: .45, clothWear: .7,
+                pattern: 3 },
   'Kamla':    { hueShift: -13, valMul: 1.06, satMul: 1.08,
                 bulkMul: .8, armMul: 1.15, leanMul: .9,
-                cadenceMul: 1.015 },
+                cadenceMul: 1.015, heightMul: 1.02,
+                skinMul: .90, hairGrey: .05, clothWear: .9,
+                pattern: 1 },
   'Rajbala':  { hueShift: 24, valMul: .96, satMul: .9,
                 bulkMul: 1.15, armMul: .95, counterMul: 1.15,
-                cadenceMul: 1.008 },
+                cadenceMul: 1.008, heightMul: .985,
+                skinMul: 1.04, hairGrey: .15, clothWear: .55,
+                pattern: 2 },
   // npc-farmer x3: saffron pagdi / olive kurta rotate apart
   'Tau Ramphal': { hueShift: -6, valMul: .95, bulkMul: 1.2,
-                armMul: .9, leanMul: 1.1, cadenceMul: .99 },
+                armMul: .9, leanMul: 1.1, cadenceMul: .99,
+                heightMul: .97, skinMul: .92, hairGrey: .6,
+                clothWear: .75, pattern: 2 },
   'Balwan':   { hueShift: 12, valMul: 1.05, bulkMul: 1.45,
-                armMul: 1.12, counterMul: 1.1, cadenceMul: 1.012 },
+                armMul: 1.12, counterMul: 1.1, cadenceMul: 1.012,
+                heightMul: 1.02, skinMul: .88, hairGrey: 0,
+                clothWear: .95, pattern: 1 },
   'Driver':   { hueShift: -16, valMul: .9, satMul: .92,
                 bulkMul: .85, armMul: 1.05, leanMul: .95,
-                cadenceMul: 1.018 },
+                cadenceMul: 1.018, heightMul: .99,
+                skinMul: 1.02, hairGrey: .1, clothWear: .4,
+                pattern: 0 },
   // single-GLB cast: mild individuality, identity stays close
-  'Ramesh':   { hueShift: 8, armMul: 1.1, cadenceMul: 1.01 },
+  'Ramesh':   { hueShift: 8, armMul: 1.1, cadenceMul: 1.01,
+                skinMul: .97, hairGrey: .2, clothWear: .3,
+                pattern: 2 },
   'Seth Banwari': { hueShift: -8, valMul: 1.04, armMul: .88,
-                leanMul: 1.12, cadenceMul: .988 },
+                leanMul: 1.12, cadenceMul: .988, heightMul: .99,
+                skinMul: 1.07, hairGrey: .35, clothWear: .15,
+                pattern: 3 },
   'Dadi Phoolwati': { hueShift: 10, valMul: .96, armMul: .85,
-                cadenceMul: .982 },
+                cadenceMul: .982, skinMul: 1.03, hairGrey: .85,
+                clothWear: .6, pattern: 3 },
 };
 export function npcVariant(name: string): NpcVariant {
   if (!name) return { ...VARIANT_IDENTITY };
@@ -438,8 +478,31 @@ export function npcVariant(name: string): NpcVariant {
   return { hueShift: (u(0) - .5) * 28, valMul: .92 + u(8) * .14,
     satMul: .92 + u(16) * .16, bulkMul: .85 + u(4) * .5,
     armMul: .87 + u(12) * .26, counterMul: .9 + u(20) * .2,
-    leanMul: .9 + u(6) * .25, cadenceMul: .984 + u(14) * .032 };
+    leanMul: .9 + u(6) * .25, cadenceMul: .984 + u(14) * .032,
+    heightMul: .97 + u(10) * .06,
+    skinMul: .9 + u(18) * .16, hairGrey: u(22) * .5,
+    clothWear: u(26), pattern: Math.floor(u(2) * 4) % 4 };
 }
+
+// Drive80 laneG: measured bind-pose crown per cast GLB (POSITION
+// maxY parsed from the shipped files: dadi 1.552, woman 1.627,
+// shopkeeper 1.687, postman 1.711, farmer 1.748; hero 1.72).
+// Dialogue framing used a flat crown 1.72 / eye 1.58 for every
+// non-Dadi NPC, aiming the two-shot 9.3cm over Sunita's head and
+// under Balwan's. Crown/eye now follow the person (eye = crown
+// -.14, the old 1.72/1.58 offset). Dadi keeps her seated
+// constants in main (eye 1.28); npcCrownHeight('Dadi Phoolwati')
+// is her standing bind height, not the seated read.
+const CAST_CROWN_M: Record<string, number> = {
+  'Ramesh': 1.711, 'Sunita': 1.627, 'Amro': 1.627, 'Kamla': 1.627,
+  'Rajbala': 1.627, 'Tau Ramphal': 1.748, 'Balwan': 1.748,
+  'Driver': 1.748, 'Seth Banwari': 1.687, 'Dadi Phoolwati': 1.552,
+};
+export function npcCrownHeight(name: string): number {
+  return (CAST_CROWN_M[name] ?? 1.70) * npcVariant(name).heightMul;
+}
+export const npcEyeHeight = (name: string): number =>
+  npcCrownHeight(name) - .14;
 
 /** Drive61 spine lean (rad, + = top forward; FK sign: spine_01
  *  premultiply X+ moves Head +Z = facing, npc-woman/farmer).

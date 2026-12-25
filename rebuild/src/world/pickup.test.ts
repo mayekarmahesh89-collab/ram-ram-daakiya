@@ -445,10 +445,12 @@ for (const cls of ['A', 'B', 'C', 'D'] as const) {
   chk('liftCentre high rest descends unfloored',
     liftCentre(high, carryB, 0.5, -0.02)[1] < high[1] - 0.1);
 }
-// Speed caps + strain.
-chk('C sprint capped to walk + strain',
-  carrySpeed('C', 5).speedMps === CLASSES.C.carrySpeedCap && carrySpeed('C', 5).strained);
-chk('A run allowed', carrySpeed('A', 5).speedMps === 5 && !carrySpeed('A', 5).strained);
+// Drive126 M4: one carry-speed table (walk/sprint per class).
+chk('M4 carry table A/B/C/D walk+sprint',
+  carrySpeed('A', false) === 1.6 && carrySpeed('A', true) === 4.6
+  && carrySpeed('B', false) === 1.45 && carrySpeed('B', true) === 3.0
+  && carrySpeed('C', false) === 1.25 && carrySpeed('C', true) === 1.5
+  && carrySpeed('D', false) === 1.25 && carrySpeed('D', true) === 1.5);
 {
   const { fsm } = runFsm('C', 40);
   chk('C strained after 30s carry', fsm.strained);

@@ -283,5 +283,26 @@ const obs = (ankleX: number, ankleZ: number, sole: number, ankle: number,
       1 / 60, true, -1, 1.6));
   chk('interrupted step lift decays', rOut.lift <= .002);
 }
+// Drive90: smootherstep weight at 240Hz. Linear ramp: IK
+// target dipped 9.8mm behind plant and its velocity jumped
+// +1.4 -> 0 m/s in the frame w reached 1. Smootherstep:
+// dip ~7mm, end velocity step <.1 m/s, w still full in 28ms.
+{
+  const s = createPlant();
+  let minT = 9, prevT = 0, prevV = 0, endStep = 0;
+  for (let i = 0; i < 12; i++) {
+    const out = stepPlant(s, obs(0, .28 - 1.4 * i / 240, .01, .14,
+      0, 1.6 * i / 240, 1 / 240));
+    minT = Math.min(minT, out.targetZ);
+    const v = (out.targetZ - prevT) * 240;
+    if (i > 0 && s.w === 1 && endStep === 0)
+      endStep = Math.abs(v - prevV);
+    prevT = out.targetZ; prevV = v;
+  }
+  chk('plant ramp dip/end-velocity smooth (Drive90)',
+    s.w === 1 && minT > .272 && endStep < .6);
+  if (!(minT > .272 && endStep < .6))
+    console.log('  minT', minT.toFixed(4), 'endStep', endStep.toFixed(3));
+}
 console.log(`heroFootplant: ${pass} PASS, ${fail} FAIL`);
 if (fail) process.exit(1);

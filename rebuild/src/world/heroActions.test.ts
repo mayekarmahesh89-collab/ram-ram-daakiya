@@ -2,10 +2,10 @@
 // Run: node --experimental-strip-types src/world/heroActions.test.ts
 declare const process: any;
 import {
-  JUMP, jumpApexM, jumpAirS, createJump, pressJump, releaseJump, stepJump,
+  JUMP, jumpApexM, jumpAirS, createJump, pressJump, releaseJump, stepJump, airLift,
   jumpPose, CROUCH, createCrouch, stepCrouch, crouchHeightM,
-  crouchSpeedCap, crouchPose, canStand, stepCamCrouchDrop,
-  crouchJumpV0Scale, DOOR, createDoor, toggleDoor,
+  crouchSpeedCap, crouchPose, canStand, stepCamCrouchDrop, createCamCrouchDrop,
+  crouchJumpV0Scale, stepAirPosePhase, DOOR, createDoor, toggleDoor,
   stepDoor, doorAngleRad, doorIsOpen, vehicleDoorAutoClose, leafGeom,
   circleLeafPush, heroBlocksDoor, leafSweepBlocks, pickDoor, doorPrompt,
   type DoorCandidate,
@@ -107,7 +107,7 @@ const DT = 1 / 60;
 {
   const s = createCrouch();
   for (let i = 0; i < 30; i++) stepCrouch(s, DT, true);
-  chk('crouch reaches full in ~0.14s', s.amount === 1);
+  chk('crouch reaches full in ~0.20s smootherstep (Drive91)', s.amount === 1);
   chk('crouch height 1.15m', near(crouchHeightM(1), CROUCH.crouchHeightM));
   chk('stand height 1.72m', near(crouchHeightM(0), CROUCH.standHeightM));
   chk('crouch-walk cap 0.95, sprint denied',
@@ -115,20 +115,22 @@ const DT = 1 / 60;
     && crouchSpeedCap(1.6, 0.5) < 1.6 && crouchSpeedCap(1.6, 0) === 1.6);
   const p = crouchPose(1);
   // Drive62 lane07: group layer is a top-up on the w01 bone pose
-  // (hips -.27m + spine .34rad), not a second full crouch. Old
+  // (hips -.19m + spine .46rad, Drive82 lane12), not a second
+  // full crouch. Old
   // .42rad/.74 stacked to head ~0.85m / trunk 44deg / 26% shrink.
   chk('crouch group pose is top-up, not double crouch',
     p.pitch > 0.05 && p.pitch < 0.15 && p.scaleY > 0.82 && p.scaleY < 0.9,
     `pitch=${p.pitch} scaleY=${p.scaleY}`);
   // Modelled head height with both layers (hips .95, trunk .77,
-  // bone hipsDrop -.27, bone spine .34rad; group T*R*S): must
-  // land near the 1.15m crouch collider, not under it.
-  const headY = p.scaleY * ((0.95 - 0.27) + 0.77 * Math.cos(0.34))
-    * Math.cos(p.pitch) - 0.77 * Math.sin(0.34) * Math.sin(p.pitch);
+  // bone hipsDrop -.19, bone spine .46rad Drive82 lane12 FK
+  // re-solve — old -.27 sank the sole past the ground-IK clamp;
+  // group T*R*S): must land near the 1.15m crouch collider.
+  const headY = p.scaleY * ((0.95 - 0.19) + 0.77 * Math.cos(0.46))
+    * Math.cos(p.pitch) - 0.77 * Math.sin(0.46) * Math.sin(p.pitch);
   chk('crouch head height ~collider 1.15m (was ~0.85)',
     headY > 1.1 && headY < 1.25, headY.toFixed(3));
-  chk('crouch trunk pitch total ~25deg (was 44)',
-    (p.pitch + 0.34) * 57.3 > 20 && (p.pitch + 0.34) * 57.3 < 30);
+  chk('crouch trunk pitch total ~32deg (was 44, then 25)',
+    (p.pitch + 0.46) * 57.3 > 28 && (p.pitch + 0.46) * 57.3 < 36);
   const land = jumpPose({ ...createJump(0), squash: 0.72 });
   chk('landing group squash is a hint (bone dip does the work)',
     land.stretchY > 0.96 && land.stretchY < 1, land.stretchY.toFixed(3));
@@ -262,9 +264,12 @@ const DT = 1 / 60;
 {
   // Camera target drop: full .32m, rate-capped so chase.ts
   // landing-thump (drop>=.16 && prevVy<-.45) can never fire.
+  // Drive91: phase/trapezoid API (velocity zero at ends,
+  // peak still .44); full drop .91s was .73 linear.
   let drop = 0, worstVy = 0, tFull = -1;
+  const camState = createCamCrouchDrop();
   for (let i = 0; i < 120; i++) {
-    const next = stepCamCrouchDrop(drop, 1, DT);
+    const next = stepCamCrouchDrop(camState, 1, DT);
     worstVy = Math.min(worstVy, -(next - drop) / DT); drop = next; // target.y vy
     if (tFull < 0 && drop >= CROUCH.camDropM - 1e-9) tFull = (i + 1) * DT;
   }
@@ -272,13 +277,13 @@ const DT = 1 / 60;
     drop.toFixed(3));
   chk('cam drop rate never crosses thump vy -.45', worstVy >= -.45,
     worstVy.toFixed(3));
-  chk('cam drop full in ~.73s (glide, not snap)',
-    tFull > .6 && tFull < .85, tFull.toFixed(3));
+  chk('cam drop full in ~.91s trapezoid (Drive91, was .73 linear)',
+    tFull > .8 && tFull < 1.0, tFull.toFixed(3));
   let up = drop;
-  for (let i = 0; i < 120; i++) up = stepCamCrouchDrop(up, 0, DT);
+  for (let i = 0; i < 120; i++) up = stepCamCrouchDrop(camState, 0, DT);
   chk('cam drop releases to 0 on stand', up === 0);
   chk('cam drop half-crouch = .16m',
-    near(stepCamCrouchDrop(0, .5, 10), .16, 1e-9));
+    near(stepCamCrouchDrop(createCamCrouchDrop(), .5, 10), .16, 1e-9));
   // Crouch-jump: .8x v0 => .64x apex (.717 -> .459m).
   chk('crouch-jump v0 scale .8 full / 1 standing',
     crouchJumpV0Scale(1) === .8 && crouchJumpV0Scale(0) === 1);
@@ -308,6 +313,83 @@ const DT = 1 / 60;
   for (let i = 0; i < 120; i++)
     hop = Math.max(hop, stepJump(h, DT, 0, true).lift);
   chk('short-hop apex < .25m', hop > .05 && hop < .25, hop.toFixed(3));
+}
+// --- Drive79 laneE: rendered Y continuous across support change ---
+{
+  // Jump from ground (support 0) over a .64 crate: at t=.30 the
+  // support under XZ jumps to .64 while foot.offset eases up at
+  // stepFootState climb rate. Old lift=y-groundY dipped the body
+  // ~.6m in one substep; airLift(y, terrain+offset) must render
+  // base+lift == y every substep (no dip, no pop), and the arc
+  // itself must be smooth through takeoff/apex/landing (per-step
+  // |dy| bounded by vy*dt, no teleport).
+  const s = createJump(0); pressJump(s);
+  let offset = 0, maxErr = 0, maxStep = 0, prevY = 0, landed = false;
+  for (let i = 0; i < 120 && !landed; i++) {
+    const support = i * DT > .30 ? .64 : 0;
+    const ev = stepJump(s, DT, support, true);
+    offset += Math.max(-2.6 * DT, Math.min(2.6 * DT, support - offset));
+    if (s.air) {
+      maxErr = Math.max(maxErr, Math.abs(offset + airLift(s.y, offset) - s.y));
+      maxStep = Math.max(maxStep, Math.abs(s.y - prevY));
+    }
+    prevY = s.y; landed = ev.landed;
+  }
+  chk('air render Y == ballistic y across crate edge (no dip/pop)',
+    maxErr < 1e-9, maxErr.toFixed(6));
+  chk('jump arc per-step dy bounded (no takeoff/apex teleport)',
+    maxStep <= JUMP.v0 * DT + 1e-9, maxStep.toFixed(4));
+  chk('lands on crate top .64', landed && s.y === .64);
+  chk('airLift clamps below base', airLift(.5, .64) === 0 && airLift(.8, .64) > .15);
+}
+// Drive89 landing squash envelope: derivative continuous at
+// the .12s peak (was exp decay: 0 -> -3.6/s in one frame),
+// monotone decay, <10% peak by .45s after touchdown.
+{
+  const s = createJump(0); pressJump(s);
+  let landed = false, peak = 0, prev = 0, maxStep = 0, at45 = -1;
+  for (let i = 0; i < 240; i++) {
+    const ev = stepJump(s, DT, 0, true);
+    if (ev.landed) landed = true;
+    if (landed) {
+      peak = Math.max(peak, s.squashEased);
+      if (s.squashT > .115 && s.squashT < .14) // peak window only
+        maxStep = Math.max(maxStep, Math.abs(s.squashEased - prev));
+      if (s.squashT >= .45 && at45 < 0) at45 = s.squashEased;
+    }
+    prev = s.squashEased;
+  }
+  // Drive90 sin^2 ramp: step approaching peak .047 (velocity
+  // continuous, zero AT peak) vs exp-decay snap .058 AFTER it.
+  chk('squash envelope no peak snap, settles (Drive89)',
+    landed && peak > .6 && maxStep < .05 && at45 >= 0
+    && at45 < .1 * peak,
+    `peak ${peak.toFixed(3)} maxStep ${maxStep.toFixed(3)} at45 ${at45.toFixed(3)}`);
+}
+// Drive90: squash ramp velocity zero at touchdown (was sin:
+// 9.5/s jump full hop) + air-pose weight smootherstep.
+{
+  const s = createJump(0); pressJump(s);
+  let landed = false, first = -1, peak = 0;
+  for (let i = 0; i < 240; i++) {
+    const ev = stepJump(s, DT, 0, true);
+    if (ev.landed) landed = true;
+    else if (landed && first < 0) first = s.squashEased;
+    if (landed) peak = Math.max(peak, s.squashEased);
+  }
+  chk('squash ramp eases in from touchdown (Drive90)',
+    landed && peak > .6 && first >= 0 && first < .06 * peak, // sin ramp was .22*peak
+    `first ${first.toFixed(4)} peak ${peak.toFixed(3)}`);
+  let ph = 0, w1 = 0, wFull = 0;
+  for (let i = 0; i < 6; i++) {
+    const r = stepAirPosePhase(ph, true, DT); ph = r.phase;
+    if (i === 0) w1 = r.weight; wFull = r.weight;
+  }
+  let out1 = 0;
+  { const r = stepAirPosePhase(ph, false, DT); out1 = r.weight; }
+  chk('air pose weight: gentle takeoff, full .09s, soft land',
+    w1 < .08 && wFull === 1 && out1 > .98,
+    `w1 ${w1.toFixed(3)} full ${wFull} out1 ${out1.toFixed(3)}`);
 }
 console.log(fail ? `\n${fail} FAIL` : '\nALL PASS');
 process.exit(fail ? 1 : 0);

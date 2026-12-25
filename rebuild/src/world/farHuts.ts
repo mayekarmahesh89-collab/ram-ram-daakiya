@@ -168,7 +168,7 @@ export interface HutColliderSpec {
   y0: number; y1: number;
   cls: 'hard' | 'steppable' | 'climbable' | 'nonSolid';
   material: 'mud' | 'wood' | 'straw';
-  stepUp?: number; nonSolidReason?: string;
+  stepUp?: number; nonSolidReason?: string; role?: string;
 }
 export const HUT_COLLIDERS: HutColliderSpec[] = [
   { name: 'wall-front-w', dx: -1.625, dz: 1.61, hw: .375, hd: .09,
@@ -194,11 +194,11 @@ export const HUT_COLLIDERS: HutColliderSpec[] = [
     stepUp: .35 },
   { name: 'charpai', dx: .95, dz: -.95, hw: .85, hd: .42,
     y0: .12, y1: .55, cls: 'climbable', material: 'wood',
-    stepUp: .55 },
+    stepUp: .55, role: 'smallprop' }, // Drive94 loose furniture
   { name: 'trunk', dx: -1.35, dz: -1.15, hw: .42, hd: .26,
-    y0: .12, y1: .62, cls: 'hard', material: 'wood' },
+    y0: .12, y1: .62, cls: 'hard', material: 'wood', role: 'smallprop' },
   { name: 'matka', dx: 1.5, dz: 1.05, hw: .24, hd: .24,
-    y0: .12, y1: .72, cls: 'hard', material: 'mud' },
+    y0: .12, y1: .72, cls: 'hard', material: 'mud', role: 'smallprop' },
   { name: 'roof', dx: 0, dz: 0, hw: 2.2, hd: 1.9,
     y0: 2.6, y1: 4.4, cls: 'nonSolid', material: 'straw',
     nonSolidReason: 'thatch roof above wall top, eaves overhead' },

@@ -415,6 +415,42 @@ chk('canter sustainable: W from canter+ holds 6.5, from trot stays trot',
   chk('dog flees a gallop approach, not trot-up greeting',
     Math.hypot(d1.x, d1.z) > 4.5,
     `dog at (${d1.x.toFixed(1)},${d1.z.toFixed(1)}) spd=${d1.spd.toFixed(2)}`);
+  // Drive78 lane09: moving approach — radial flee sent goat/dog
+  // straight down the rider's track (latAtPass 0.00, minD ~0 at
+  // canter AND 60 km/h gallop; fixed 5 m trigger = 0.30 s at
+  // gallop). Now speed-scaled trigger + lateral dodge: both
+  // clear the horse capsule (capR .40 + goat .22/dog .19) with
+  // margin by the time the rider reaches their station.
+  for (const [sp, v] of [['goat', 16.67], ['dog', 16.67],
+      ['goat', 6.5], ['dog', 6.5]] as const) {
+    const t = an.snapshot().find(a => a.sp === sp)!;
+    park(t.id); an.stage(t.id, 0, 0, 0); an.release(t.id);
+    const rawT = (an as any).animals.find((a: any) => a.id === t.id);
+    let pz = -40, react = -1, latPass = -1, minD = 1e9;
+    for (let i = 0; i < 60 * (55 / v + 2) && pz <= 12; i++) {
+      pz += v / 60;
+      if (react < 0 && rawT.state !== 'dodge' && rawT.state !== 'flee') {
+        rawT.x = 0; rawT.z = 0; rawT.vx = 0; rawT.vz = 0;
+        rawT.tx = 0; rawT.tz = 0; rawT.state = 'graze'; rawT.t = 9;
+        rawT.spd = 0; rawT.curSpd = 0; }
+      an.step(1 / 60, { x: 0, z: pz, speed: v, onFoot: true });
+      minD = Math.min(minD, Math.hypot(rawT.x, rawT.z - pz));
+      if (react < 0 && (rawT.state === 'dodge'
+          || rawT.state === 'flee')) react = -pz;
+      if (latPass < 0 && pz >= 0) latPass = Math.abs(rawT.x); }
+    chk(`Drive78 ${sp} clears ridden approach v=${v} laterally`,
+      latPass > .9 && minD > .9 && (v < 10 || react > 9),
+      `react=${react.toFixed(1)}m latPass=${latPass.toFixed(2)} minD=${minD.toFixed(2)}`);
+  }
+  // Drive78 lane09: crawl gait no-skate (was sweep -51% @0.5 m/s).
+  let worstCrawl = 0;
+  for (let v = .2; v <= 1; v += .01) { const g = horseGait(v);
+    worstCrawl = Math.max(worstCrawl,
+      Math.abs(2 * .95 * Math.sin(g.amp) * g.freq / g.duty / v - 1)); }
+  chk('Drive78 crawl gait sweep matched (was -51% @0.5m/s)',
+    worstCrawl < .06 && Math.abs(horseGait(1).freq - .68) < 1e-9
+    && horseGait(0).freq === 0,
+    `worst=${(worstCrawl * 100).toFixed(1)}% f(.5)=${horseGait(.5).freq.toFixed(2)}`);
 }
 
 // --- Drive66 lane02: stride-matched cadence, rider sync/blend,
@@ -766,12 +802,18 @@ chk('Drive66 herdScrubFrac buffalo@60 capped .65, creep 0, glance half',
           + riderBob(16.67, ph).seatLift - hb;
         lo = Math.min(lo, g); hi = Math.max(hi, g); }
       return lo > .09 && hi < .15; })());
-  chk('Drive70 saddle bob itself: suspension lift at gallop, ' +
-      'drop-only at trot, breath at idle',
+  // Drive79 laneH: trot pin changed drop-only -> suspension
+  // lift band (barrel rises through both diagonal suspensions;
+  // was flat-bottomed under the posting rider). Gallop/idle
+  // assertions unchanged.
+  chk('Drive70/79 saddle bob: suspension lift gallop+trot, ' +
+      'breath at idle',
     Math.max(...Array.from({ length: 72 }, (_, i) =>
       horseBodyBob(16.67, i / 72 * 6.283))) > .07
     && Math.max(...Array.from({ length: 72 }, (_, i) =>
-      horseBodyBob(3.2, i / 72 * 6.283))) <= 0
+      horseBodyBob(3.2, i / 72 * 6.283))) > .008
+    && Math.max(...Array.from({ length: 72 }, (_, i) =>
+      horseBodyBob(3.2, i / 72 * 6.283))) < .03
     && Math.abs(horseBodyBob(0, 0, 1)) <= .004); }
 
 // Drive71 lane03: saddle sync actually wired (Drive70 landed

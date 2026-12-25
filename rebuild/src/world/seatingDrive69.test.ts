@@ -150,10 +150,10 @@ for (const id of IDS) {
   mesh.add(cab, shield, lens);
   dressVehicle(mesh, 'pickup');
   const arr = cab.material as THREE.MeshStandardMaterial[];
-  ok(arr[0].opacity === .2 && arr[0].depthWrite === false,
+  ok(arr[0].opacity === .07 && arr[0].depthWrite === false,
     'array-material cab pane cleared, hero visible (Drive69)');
   ok(arr[1].opacity === 1, 'array paint slot untouched (Drive69)');
-  ok((shield.material as THREE.MeshStandardMaterial).opacity === .2,
+  ok((shield.material as THREE.MeshStandardMaterial).opacity === .07,
     'windshield-name pane cleared (Drive69)');
   ok((lens.material as THREE.MeshStandardMaterial).opacity === .35,
     'headlight lens not cleared (Drive69)');
@@ -183,8 +183,10 @@ for (const id of IDS) {
     } else if (id === 'auto') {
       const model = new THREE.Group(); model.rotation.y = Math.PI;
       const column = new THREE.Group();
-      column.position.set(0, .27, -1.04);
-      column.rotation.x = 19.21 * Math.PI / 180;
+      // Drive96: column from SEAT.auto (authored 25deg rake, pivot
+      // y .20); GLB node cross-checked in drive95Vehicles.test.
+      column.position.set(-s.pivot[0], s.pivot[1], -s.pivot[2]);
+      column.rotation.x = Math.atan2(-s.pivotAxis[2], s.pivotAxis[1]);
       const pivot = new THREE.Group();
       column.add(pivot); model.add(column); mesh.add(model);
       mesh.userData.steerPivot = pivot; visual = pivot;

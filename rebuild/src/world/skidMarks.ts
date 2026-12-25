@@ -72,9 +72,10 @@ export function markFadeAlpha(base: number, ageS: number,
  *  feathers out as the tyre regrips instead of stippling on/off at
  *  one binary threshold. */
 export function nextMarking(prev: boolean, intensity: number,
-                            gate: boolean): boolean {
+                            gate: boolean, start = .25,
+                            tail = .12): boolean {
   const i = clamp01(intensity);
-  return prev ? i > .12 : (gate && i > .25);
+  return prev ? i > tail : (gate && i > start);
 }
 
 export interface PaintGateInput {

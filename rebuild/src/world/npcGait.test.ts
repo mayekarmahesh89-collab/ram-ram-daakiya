@@ -9,7 +9,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
   npcCounterPose, npcGaitPace, COUNTER_ROLL_PHASE,
   vehicleThreat, shouldDodge, dodgeVelocity,
   hornReaction, waveDelay, useCarryClip, WALK_LOOP_DUR,
-  npcVariant, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
+  npcVariant, npcCrownHeight, npcEyeHeight, npcLean, npcBank, npcSwingGate, npcFootDorsiflex,
   npcKneeDrive, approachCorridor, HORSE_CORRIDOR, strollProfile,
   VEHICLE_CORRIDOR, NPC_ACCEL_SIDESTEP, homeReturnThreshold,
   NPC_HOME_SPEED, NPC_ACCEL_HOME } from './npcGait.ts';
@@ -332,6 +332,52 @@ chk('w10 parcel target still waits <7m (no delivery chase)',
       npcArmSwing(ARM_SWING_PHASE_L, .9).l - 1.15) < 1e-9 &&
     npcCounterPose(.55, .9, .85).yaw3 <
       npcCounterPose(.55, .9).yaw3);
+  // Drive126 lane-npc identity: same-GLB villagers differ in
+  // skin/hair/wear/pattern too (was cloth hue only = same face).
+  chk('lane-npc women/farmers distinct skin/hair/wear/pattern',
+    ['skinMul', 'hairGrey', 'clothWear', 'pattern'].every(k =>
+      distinct(women, k) === 4 && distinct(farmers, k) === 3),
+    women.map(v => v.pattern).join('/') + ' ' +
+    farmers.map(v => v.pattern).join('/'));
+  chk('lane-npc identity fields bounded, Sunita anchor exact',
+    ['Sunita', 'Amro', 'Kamla', 'Rajbala', 'Tau Ramphal',
+      'Balwan', 'Driver', 'Ramesh', 'Seth Banwari',
+      'Dadi Phoolwati', 'Stranger X', ''].every(n => {
+        const v = npcVariant(n);
+        return v.skinMul >= .88 && v.skinMul <= 1.08
+          && v.hairGrey >= 0 && v.hairGrey <= .85
+          && v.clothWear >= 0 && v.clothWear <= 1
+          && [0, 1, 2, 3].includes(v.pattern); })
+    && npcVariant('Sunita').skinMul === 1
+    && npcVariant('').pattern === 0);
+}
+{ // Drive80 laneG stature: same-GLB villagers differ in height,
+  // bounded +-3%, Sunita/Dadi/hero identity, crown/eye follow the
+  // measured GLB heights (woman 1.627, farmer 1.748, hero 1.72).
+  const women = ['Sunita', 'Amro', 'Kamla', 'Rajbala'];
+  const farmers = ['Tau Ramphal', 'Balwan', 'Driver'];
+  const distinctH = (ns: string[]) =>
+    new Set(ns.map(n => npcCrownHeight(n).toFixed(3))).size;
+  chk('laneG women/farmers all distinct heights',
+    distinctH(women) === 4 && distinctH(farmers) === 3,
+    women.map(n => npcCrownHeight(n).toFixed(3)).join('/') + ' ' +
+    farmers.map(n => npcCrownHeight(n).toFixed(3)).join('/'));
+  chk('laneG heightMul bounded, identity anchors exact',
+    [...women, ...farmers, 'Ramesh', 'Seth Banwari',
+      'Dadi Phoolwati', 'Stranger X', ''].every(n => {
+        const m = npcVariant(n).heightMul;
+        return m >= .97 && m <= 1.03; })
+    && npcVariant('Sunita').heightMul === 1
+    && npcVariant('Dadi Phoolwati').heightMul === 1
+    && npcVariant('').heightMul === 1);
+  chk('laneG crown/eye measured, not flat 1.72/1.58',
+    Math.abs(npcCrownHeight('Sunita') - 1.627) < 1e-9
+    && Math.abs(npcEyeHeight('Sunita') - 1.487) < 1e-9
+    && npcCrownHeight('Balwan') > 1.72
+    && npcCrownHeight('Tau Ramphal') < npcCrownHeight('Balwan')
+    && Math.abs(npcEyeHeight('Kamla')
+      - (npcCrownHeight('Kamla') - .14)) < 1e-9,
+    `Sunita eye ${npcEyeHeight('Sunita').toFixed(3)} Balwan crown ${npcCrownHeight('Balwan').toFixed(3)}`);
 }
 // Drive61 wA lean/bank laws: spine lean small on top of main's
 // group pitch, carry reduced, pace-gated; bank into the turn

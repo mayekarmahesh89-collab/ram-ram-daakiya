@@ -15,21 +15,34 @@
 // squash in main.ts) until a Jump/Crouch clip is authored.
 
 // ---- Jump ------------------------------------------------------------
-// GTA-ish hop, not moon gravity: v0 4.35 m/s, g 13.2 m/s^2 gives
-// apex 0.72 m (clears bunds .34, chabutra .32, crate .64 at the top
-// of the arc), air time 0.66 s. Release Space early = short hop
+// GTA-ish hop, not moon gravity: v0/g/apex/airtime are single-
+// sourced in jumpLaw.ts (Drive86; apex .72 m clears bunds .34,
+// chabutra .32, crate .64 at the top of the arc). Release Space
+// early = short hop
 // (vy cut), press slightly before landing = buffered re-jump, run
 // off a ledge = 0.10 s coyote window. Landing on a higher support
 // (crate/chabutra top) is main.ts supplying a higher groundY.
+import { JUMP_V0, JUMP_G, JUMP_RELEASE_CUT_VY, JUMP_CARRY_V0_SCALE,
+  landingSquash } from './jumpLaw.ts';
 export const JUMP = {
-  v0: 4.35,          // takeoff velocity m/s
-  g: 13.2,           // gravity m/s^2 (heavier than 9.81: snappy arc)
+  v0: JUMP_V0,       // takeoff velocity m/s (jumpLaw)
+  g: JUMP_G,         // gravity m/s^2 (jumpLaw)
   coyoteS: 0.10,     // grace after leaving ground without jumping
   bufferS: 0.12,     // press this early before landing still jumps
-  releaseCutVy: 1.6, // variable height: early release caps rise
+  releaseCutVy: JUMP_RELEASE_CUT_VY, // early release caps rise
   ledgeDropM: 0.18,  // ground falling away more than this = airborne
-  carryV0Scale: 0.82,// parcel in arms: lower hop (heavy = no jump, main)
+  carryV0Scale: JUMP_CARRY_V0_SCALE, // parcel hop (heavy = no jump, main)
 } as const;
+/** Render lift above the CURRENT rendered base (terrain +
+ *  eased foot.offset), not above the support. Drive79 laneE:
+ *  lift was y-groundY while the body rendered at
+ *  terrain+footOff+lift; crossing a crate edge mid-air jumped
+ *  groundY up .64m in one substep, lift dropped .64m, footOff
+ *  eased up over ~.3s — the body visibly dipped mid-jump (and
+ *  popped up jumping off an edge). base+airLift(y,base) == y
+ *  for any base <= y, so support changes cannot move the body. */
+export const airLift = (y: number, baseY: number): number =>
+  Math.max(0, y - baseY);
 export const jumpApexM = (v0: number = JUMP.v0) => v0 * v0 / (2 * JUMP.g);
 export const jumpAirS = (v0: number = JUMP.v0) => 2 * v0 / JUMP.g;
 
@@ -51,13 +64,20 @@ export interface JumpState {
   // absorption. Physics (apex/air/landVy) unchanged.
   posePitch: number;
   poseStretch: number;
+  // Drive91: pose spring velocities. Exp ease stepped pitch
+  // velocity 0 -> 2.36 rad/s in the takeoff frame (pitch
+  // .039 rad frame 1) and again at landing; critically
+  // damped spring (omega 14) starts/ends at zero velocity.
+  posePitchVel: number;
+  poseStretchVel: number;
   squashPeak: number;
   squashT: number; // seconds since touchdown (Infinity = none)
   squashEased: number; // envelope output for pose (main landW)
 }
 export const createJump = (groundY = 0): JumpState => ({
   y: groundY, vy: 0, air: false, coyote: 0, buffer: 0, squash: 0, airT: 0,
-  posePitch: 0, poseStretch: 1, squashPeak: 0, squashT: Infinity, squashEased: 0,
+  posePitch: 0, poseStretch: 1, posePitchVel: 0, poseStretchVel: 0,
+  squashPeak: 0, squashT: Infinity, squashEased: 0,
 });
 /** Space pressed (edge, not repeat): arm the buffer. */
 export function pressJump(s: JumpState): void { s.buffer = JUMP.bufferS; }
@@ -88,9 +108,20 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
   // body renders. Was: full dip in the touchdown frame.
   s.squash = Math.max(0, s.squash - dt * 5);
   s.squashT += dt;
+  // Drive89: decay was exp(-5u) — derivative jumped 0 ->
+  // -5*peak (-3.6/s full hop) at the .12s peak, so landW
+  // (bone dip) reversed at full speed in one frame: landing
+  // absorption snapped into recovery. Rational decay has
+  // zero derivative at the peak, similar integral, and is
+  // <10% of peak by .45s total.
+  // Drive90: ramp was sin: squash velocity jumped 0 ->
+  // 13.1*peak (9.5/s full hop) in the touchdown frame, so
+  // landW bone dip started at full speed. sin^2 keeps the
+  // .12s peak time/height, velocity zero at touchdown and
+  // at peak (load builds, then absorption crests).
   s.squashEased = s.squashT < .12
-    ? s.squashPeak * Math.sin(Math.PI / 2 * s.squashT / .12)
-    : Math.max(0, s.squashPeak * Math.exp(-(s.squashT - .12) * 5));
+    ? s.squashPeak * Math.sin(Math.PI / 2 * s.squashT / .12) ** 2
+    : s.squashPeak / (1 + ((s.squashT - .12) / .11) ** 2);
   if (!s.air) {
     if (groundY < s.y - JUMP.ledgeDropM) {
       // Walked/ran off a ledge: fall, with coyote grace to still jump.
@@ -120,7 +151,7 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
       s.coyote = JUMP.coyoteS;
       // Squash scales with touchdown speed, capped: a ledge drop
       // thumps, a hop barely dips. Buffered press re-jumps next step.
-      s.squashPeak = Math.min(1, ev.fallSpeed / 6);
+      s.squashPeak = landingSquash(ev.fallSpeed); // jumpLaw-derived
       s.squash = s.squashPeak; s.squashT = 0; s.squashEased = 0;
     }
   }
@@ -129,11 +160,32 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
     const pitchT = s.air ? 0.10 + 0.14 * k : 0;
     const stretchT = s.air ? 1 + 0.03 * Math.max(0, k)
       : 1 - 0.04 * s.squashEased;
-    const e = 1 - Math.exp(-dt / .09);
-    s.posePitch += (pitchT - s.posePitch) * e;
-    s.poseStretch += (stretchT - s.poseStretch) * e; }
+    // Drive91 critically damped spring, omega 14 (settle
+    // ~.3s, apex pitch still level by .33s): velocity zero
+    // at takeoff/landing target steps, peak ~1.2 rad/s.
+    const om = 14;
+    s.posePitchVel += (om * om * (pitchT - s.posePitch)
+      - 2 * om * s.posePitchVel) * dt;
+    s.posePitch += s.posePitchVel * dt;
+    s.poseStretchVel += (om * om * (stretchT - s.poseStretch)
+      - 2 * om * s.poseStretchVel) * dt;
+    s.poseStretch += s.poseStretchVel * dt; }
   ev.lift = Math.max(0, s.y - groundY);
   return ev;
+}
+/** Drive90 air-pose weight law (main.ts jcAirW). Was linear
+ *  dt*22 in / dt*10 out: weight velocity jumped 0 -> 22/s at
+ *  takeoff, first frame w=.37, so air-pose bone channels
+ *  (thigh ~1 rad) snapped ~.37 rad in 16ms — the takeoff
+ *  glitch. Phase + smootherstep: w' zero at both ends, full
+ *  in .09s (89% by ~.075s, before apex .33s), out in .20s
+ *  (landing blend into squash). Caller keeps the phase. */
+export const AIR_POSE_IN_S = .09, AIR_POSE_OUT_S = .20;
+export function stepAirPosePhase(phase: number, air: boolean,
+    dt: number): { phase: number; weight: number } {
+  const p = Math.max(0, Math.min(1, phase
+    + (air ? dt / AIR_POSE_IN_S : -dt / AIR_POSE_OUT_S)));
+  return { phase: p, weight: p * p * p * (p * (p * 6 - 15) + 10) };
 }
 /** Procedural air pose (no Jump clip in hero.glb): lean into the
  *  rise, level at apex, brace on the fall. Pitch rad, + = forward. */
@@ -161,13 +213,14 @@ export function jumpPose(s: JumpState): { pitch: number; stretchY: number } {
 // so low lintels/clotheslines/clutter overhead stop blocking; the
 // hero may not stand back up into a solid (canStand).
 export const CROUCH = {
-  ratePerS: 7,        // amount 0..1 per second
+  ratePerS: 5,        // Drive91 phase 0..1 per second (.20s crouch)
   walkCapMps: 0.95,   // full-crouch ground speed cap
   standHeightM: 1.72, // hero collider height (resolveWorld 1.7 today)
   crouchHeightM: 1.15,
   // Drive62 lane07 pose de-stack: these group offsets compose
   // ON TOP of the Drive60 w01 bone pose (heroGait heroCrouchPose:
-  // hips -.27m, spine +.34rad, thigh/shin flex, FK-measured in
+  // hips -.19m, spine +.46rad since Drive82 lane12 FK re-solve;
+  // was -.27/.34, sole buried past ground-IK clamp), FK-measured in
   // personAnim.test.ts WITHOUT the group layer). At the old
   // .74/.42 the two full crouches stacked: modelled head height
   // ~0.85m (collider crouchHeightM 1.15), trunk pitch ~44deg,
@@ -184,14 +237,28 @@ export const CROUCH = {
                       // so a pose-rate (7/s) camera drop thumped
                       // on every crouch. .44 never crosses it.
 } as const;
-/** Chase-target crouch drop, rate-capped (see camDropRateMps).
- *  Full drop in .32/.44 = .73s: a glide, not a snap or a thump. */
-export function stepCamCrouchDrop(cur: number, amount: number,
-  dt: number): number {
-  const want = CROUCH.camDropM
-    * Math.max(0, Math.min(1, amount));
-  const d = want - cur, maxD = CROUCH.camDropRateMps * Math.max(0, dt);
-  return cur + Math.max(-maxD, Math.min(maxD, d));
+/** Chase-target crouch drop (see camDropRateMps). Drive91:
+ *  linear rate cap stepped camera-target velocity 0 -> .44
+ *  m/s at crouch toggle and .44 -> 0 at full drop. Phase +
+ *  trapezoid shape (20% ramps): peak velocity still .44
+ *  (thump invariant), full drop in .91s (was .73 linear),
+ *  velocity zero at both ends. Caller owns the phase state;
+ *  phase chases crouch amount so partial crouch drops
+ *  proportionally (shape(.5) = .5). */
+export interface CamCrouchDrop { phase: number }
+export const createCamCrouchDrop = (): CamCrouchDrop =>
+  ({ phase: 0 });
+export function stepCamCrouchDrop(s: CamCrouchDrop,
+  amount: number, dt: number): number {
+  const want = Math.max(0, Math.min(1, amount));
+  const rate = CROUCH.camDropRateMps / (CROUCH.camDropM * 1.25);
+  const d = want - s.phase, maxD = rate * Math.max(0, dt);
+  s.phase += Math.max(-maxD, Math.min(maxD, d));
+  const p = s.phase, r = .2;
+  const shape = p < r ? p * p / (2 * r * (1 - r))
+    : p > 1 - r ? 1 - (1 - p) * (1 - p) / (2 * r * (1 - r))
+    : (p - r / 2) / (1 - r);
+  return CROUCH.camDropM * shape;
 }
 /** Takeoff v0 scale from crouch amount: crouch-jump is 0.8x v0
  *  (apex .64x, jump.ts anchor), standing is 1. main.ts multiplies
@@ -199,16 +266,39 @@ export function stepCamCrouchDrop(cur: number, amount: number,
  *  the full standing arc. */
 export const crouchJumpV0Scale = (amount: number): number =>
   1 - 0.2 * Math.max(0, Math.min(1, amount));
-export interface CrouchState { amount: number; toggled: boolean }
-export const createCrouch = (): CrouchState => ({ amount: 0, toggled: false });
+export interface CrouchState {
+  amount: number; toggled: boolean;
+  /** Drive91 smootherstep phase (amount = smootherstep(phase)).
+   *  Linear amount stepped pose velocity 0 -> 7/s at toggle
+   *  (hips 1.33 m/s instantly) and dead-stopped at full. */
+  phase: number;
+}
+export const createCrouch = (): CrouchState =>
+  ({ amount: 0, toggled: false, phase: 0 });
 /** Advance amount toward want (0/1). headroomOk=false pins a crouched
  *  hero down even after the key is released (under a low solid). */
 export function stepCrouch(s: CrouchState, dt: number, want: boolean,
   headroomOk = true): number {
   const target = want || !headroomOk ? 1 : 0;
-  const d = target - s.amount, maxD = CROUCH.ratePerS * Math.max(0, dt);
-  s.amount += Math.max(-maxD, Math.min(maxD, d));
-  s.amount = Math.max(0, Math.min(1, s.amount));
+  // Drive91: phase + smootherstep, full crouch in .20s (was
+  // .14 linear; peak amount velocity 9.4/s mid-crouch, zero
+  // at toggle/full/stand). External amount writes (stage
+  // freeze, mode resets) resync phase by inversion so the
+  // next step never jumps amount back toward a stale phase.
+  const sstep = (p: number) =>
+    p * p * p * (p * (p * 6 - 15) + 10);
+  if (Math.abs(sstep(s.phase) - s.amount) > 1e-6) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (sstep(mid) < s.amount) lo = mid; else hi = mid;
+    }
+    s.phase = (lo + hi) / 2;
+  }
+  const d = target - s.phase, maxD = CROUCH.ratePerS * Math.max(0, dt);
+  s.phase += Math.max(-maxD, Math.min(maxD, d));
+  s.phase = Math.max(0, Math.min(1, s.phase));
+  s.amount = sstep(s.phase);
   return s.amount;
 }
 export const crouchHeightM = (amount: number): number =>

@@ -17,12 +17,15 @@ const near = (a: number, b: number, eps = 0.02) => Math.abs(a - b) <= eps;
 const DT = 1 / 60;
 
 // --- apex law: realistic, load-scaled, water-gated ---
-chk('standing apex 0.42m (fit adult, not superhero)', JUMP_APEX === 0.42);
-chk('normal parcel apex .34', jumpApex('normal', 0, 0) === 0.34);
-chk('fragile apex .30', jumpApex('fragile', 0, 0) === 0.30);
-chk('heavy apex .22 laboured hop', jumpApex('heavy', 0, 0) === 0.22);
-chk('crouch-jump 0.8x', near(jumpApex('none', 1, 0), 0.336, 1e-9));
-chk('ankle water drags 0.6x', near(jumpApex('none', 0, 0.15), 0.252, 1e-9));
+chk('standing apex = jumpLaw .717m (Drive86 single source)',
+  Math.abs(JUMP_APEX - 0.7167) < 1e-3, JUMP_APEX.toFixed(4));
+chk('normal parcel apex = apex*carryScale^2 .482',
+  near(jumpApex('normal', 0, 0), JUMP_APEX * 0.82 ** 2, 1e-9));
+chk('fragile apex = carry apex*.88',
+  near(jumpApex('fragile', 0, 0), JUMP_APEX * 0.82 ** 2 * 0.88, 1e-9));
+chk('heavy parcel: no jump (as main.ts)', jumpApex('heavy', 0, 0) === 0);
+chk('crouch-jump 0.8x apex', near(jumpApex('none', 1, 0), JUMP_APEX * 0.8, 1e-9));
+chk('ankle water drags 0.6x', near(jumpApex('none', 0, 0.15), JUMP_APEX * 0.6, 1e-9));
 chk('thigh-deep water: no jump', jumpApex('none', 0, 0.3) === 0);
 
 // --- jump trajectory at 60Hz: apex, airtime, landing ---
@@ -37,10 +40,10 @@ chk('thigh-deep water: no jump', jumpApex('none', 0, 0.3) === 0);
     apex = Math.max(apex, s.y); t += DT;
     if (ev.landedVy) landedVy = ev.landedVy;
   }
-  chk('simulated apex ~0.42m', near(apex, 0.42, 0.015), apex.toFixed(3));
-  chk('airtime ~0.59s', t > 0.53 && t < 0.65, t.toFixed(3));
+  chk('simulated apex ~jumpLaw .717m', near(apex, JUMP_APEX, 0.015), apex.toFixed(3));
+  chk('airtime ~0.66s', t > 0.60 && t < 0.72, t.toFixed(3));
   chk('lands grounded at support', s.mode === 'ground' && s.y === 0);
-  chk('landing impact ~2.87 m/s', near(landedVy, 2.87, 0.12),
+  chk('landing impact ~v0 4.35 m/s', near(landedVy, 4.35, 0.12),
     landedVy.toFixed(2));
   chk('landing dip absorbs', s.landDip > 0.4 && s.landDip <= 1,
     s.landDip.toFixed(2));
@@ -70,8 +73,8 @@ chk('thigh-deep water: no jump', jumpApex('none', 0, 0.3) === 0);
   let vy = 0;
   for (let i = 0; i < 120 && s2.mode === 'air'; i++)
     vy = stepJump(s2, DT, 0, false).landedVy || vy;
-  chk('1.2m ledge drop impact ~4.85 m/s, full dip',
-    near(vy, 4.85, 0.25) && s2.landDip === 1, vy.toFixed(2));
+  chk('1.2m ledge drop impact ~5.63 m/s, dip .94 (landingSquash)',
+    near(vy, 5.63, 0.25) && near(s2.landDip, 0.938, 0.03), vy.toFixed(2));
 }
 
 // --- crouch ---

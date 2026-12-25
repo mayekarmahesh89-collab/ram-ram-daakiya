@@ -30,6 +30,7 @@ export interface PlantState {
   planted: boolean;
   x: number; z: number;   // latched plant point (world XZ)
   w: number;              // IK blend weight 0..1 (ramped, no pop)
+  wp: number;             // Drive90 weight phase (w=smootherstep(wp))
   age: number;            // seconds since latch
   // Drive70 lane01: residual correction offset. A re-latch (age-out
   // after stopping, hip-reach release mid-stance, fresh latch with
@@ -52,13 +53,21 @@ export interface PlantState {
   // chase sway), and runs to an 8mm end deadband.
   gather: boolean;
   gatherTotal: number; // step length at gather start (m)
+  // Drive91: gather/offset glide velocities. Both were linear
+  // clamps: residual offset glided at 1.4 m/s then dead-
+  // stopped, gather started at .3*vmax and stopped at
+  // .3*vmax — foot target velocity steps at settle, the
+  // walk-stop shuffle tell. Accel-limited now (stepPlant).
+  gatherVel: number;
+  offsetVel: number;
   lift: number;        // current IK target raise (m, smoothed)
   still: number;       // continuous stopped time (s)
 }
 
 export function createPlant(): PlantState {
-  return { planted: false, x: 0, z: 0, w: 0, age: 0, ox: 0, oz: 0,
-    gather: false, gatherTotal: 0, lift: 0, still: 0 };
+  return { planted: false, x: 0, z: 0, w: 0, wp: 0, age: 0, ox: 0, oz: 0,
+    gather: false, gatherTotal: 0, gatherVel: 0, offsetVel: 0,
+    lift: 0, still: 0 };
 }
 
 export interface PlantObs {
@@ -77,6 +86,11 @@ export interface PlantObs {
   ankleFwdVel: number;
   originFwdVel: number;
   hipX: number; hipZ: number; // UpLeg joint world XZ (reach release)
+  // Drive94: hip height above ground plane (same frame as
+  // ankleDist). Reach release is leg geometry, not a constant:
+  // max horizontal hip-ankle = sqrt(leg^2 - dy^2). Optional for
+  // synthetic callers (absent = old .46 constant).
+  hipDist?: number;
   dt: number;
   enabled: boolean;    // false seated/entry/non-gait: release fast
 }
@@ -104,6 +118,22 @@ export const PLANT_MAX_CORR = .22;   // cap XZ correction (no leg stretch pop)
 // release let two-bone IK clamp ~55mm short at toe-off (ankle
 // dragged forward/up). .46 releases into the natural toe roll.
 export const PLANT_MAX_HIP_REACH = .46;
+// Drive94 lane-run: .46 assumed hip-ankle dy ~.64m (flat stance).
+// At sprint toe-off the ankle rises on a plantarflexed toe
+// (ankleDist ~.30, dy ~.56) and the same .776m leg honestly
+// reaches .54m horizontal — the constant released the plant
+// ~80mm before the leg ran out, truncating push-off. Reach now
+// from measured dy, capped [.40,.58], leg .776 at 99% (IK reach
+// .999, never a straight-leg pop). Walk dy ~.64-.70 reads
+// .40-.46, i.e. unchanged-or-tighter there.
+export function plantMaxHipReach(hipDist?: number,
+                                 ankleDist?: number): number {
+  if (hipDist === undefined || ankleDist === undefined)
+    return PLANT_MAX_HIP_REACH;
+  const dy = Math.abs(hipDist - ankleDist);
+  const horiz = Math.sqrt(Math.max(0, .776 * .776 - dy * dy));
+  return clamp(horiz * .99, .40, .58);
+}
 // Drive70 lane01: residual-offset decay speed (m/s) after a
 // re-latch, and stopped-gather speed: while the body is stopped
 // (|originFwdVel| < .08, same near-zero band as the sweep test) a
@@ -168,8 +198,14 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
     s.age += dt;
     const reach = Math.hypot(s.x - o.orgX, s.z - o.orgZ);
     const hipReach = Math.hypot(s.x - o.hipX, s.z - o.hipZ);
+    // Drive94: ankle height alone is not lift when the toe is
+    // still planted — sprint push-off ankle rises to ~.30m on
+    // a plantarflexed toe with soleDist ~0; the old ankle band
+    // released the plant mid-push-off. Sole clearly off, or
+    // ankle high AND sole past the latch band, is lift.
     const lift = o.soleDist > PLANT_SOLE_OFF
-      || o.ankleDist > PLANT_ANKLE_OFF;
+      || (o.ankleDist > PLANT_ANKLE_OFF
+        && o.soleDist > PLANT_SOLE_ON);
     // Drive71 lane02: stopped with the plant already within
     // the gather deadband of the ankle, age-out has nothing
     // to refresh — the old re-latch glided the foot that
@@ -183,8 +219,9 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
           <= PLANT_GATHER_LATE_MIN)
       s.age = 0;
     const ageOut = s.age > PLANT_MAX_AGE;
+    const maxHipReach = plantMaxHipReach(o.hipDist, o.ankleDist);
     if (lift || reach > PLANT_MAX_REACH
-        || hipReach > PLANT_MAX_HIP_REACH || ageOut) {
+        || hipReach > maxHipReach || ageOut) {
       s.planted = false; event = 'release';
       // Idle stand / slow walk: age release while still in contact
       // re-latches at the current ankle, not skate. The contact
@@ -195,9 +232,9 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
       // re-latch: that ratcheted the plant backward through toe-off.
       const ageRelatch = ageOut && !lift && sweeping
         && o.soleDist < PLANT_SOLE_OFF && o.ankleDist < PLANT_ANKLE_OFF
-        && hipReach <= PLANT_MAX_HIP_REACH;
+        && hipReach <= maxHipReach;
       if ((canLatch && reach <= PLANT_MAX_REACH
-          && hipReach <= PLANT_MAX_HIP_REACH) || ageRelatch) {
+          && hipReach <= maxHipReach) || ageRelatch) {
         s.planted = true; s.x = o.ankleX; s.z = o.ankleZ; s.age = 0; relatched = true;
         event = 'plant';
       }
@@ -224,32 +261,61 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
     }
     if (s.gather) {
       if (gd <= PLANT_GATHER_END) {
-        s.gather = false;
+        s.gather = false; s.gatherVel = 0;
       } else {
         s.gatherTotal = Math.max(s.gatherTotal, gd);
         const prog = clamp(1 - gd / s.gatherTotal, 0, 1);
         const arc = Math.sin(Math.PI * prog);
         const vmax = clamp(2.6 * s.gatherTotal, .34, .95);
-        const step = Math.min(gd, vmax * (.3 + .7 * arc) * dt);
-        s.x += gx / gd * step; s.z += gz / gd * step;
+        // Drive91: accel-limited gather velocity (7 m/s2)
+        // toward the old profile, end-tapered by remaining
+        // distance so the foot plants instead of stopping
+        // dead from .3*vmax at the 8mm deadband.
+        // 4 substeps so frame-avg velocity is the integral,
+        // not end-of-frame velocity (stepUp Drive91 note).
+        for (let i = 0; i < 4; i++) {
+          const hx = o.ankleX - s.x, hz = o.ankleZ - s.z;
+          const hd = Math.hypot(hx, hz);
+          if (hd <= PLANT_GATHER_END) break;
+          const hp = clamp(1 - hd / s.gatherTotal, 0, 1);
+          const vWant = Math.min(
+            vmax * (.3 + .7 * Math.sin(Math.PI * hp)), 13 * hd);
+          s.gatherVel += clamp(vWant - s.gatherVel,
+            -7 * dt / 4, 7 * dt / 4);
+          const step = Math.min(hd, s.gatherVel * dt / 4);
+          s.x += hx / hd * step; s.z += hz / hd * step;
+        }
         s.age = 0;
         liftTarget = clamp(.16 * s.gatherTotal, .010,
           PLANT_GATHER_LIFT) * arc;
       }
     }
   } else {
-    s.gather = false;
+    s.gather = false; s.gatherVel = 0;
   }
   // Drive70 lane01: a (re-)latch this call moved the plant onto
   // the ankle; keep the previously applied correction as a
   // residual offset so the target is continuous, then decay it.
-  if (relatched) { s.ox = pcx; s.oz = pcz; }
+  if (relatched) { s.ox = pcx; s.oz = pcz; s.offsetVel = 0; }
   const od = Math.hypot(s.ox, s.oz);
   if (od > 0) {
-    const decay = Math.min(od,
-      PLANT_OFFSET_SPEED * dt * (o.enabled ? 1 : 3));
-    s.ox -= s.ox / od * decay; s.oz -= s.oz / od * decay;
-  }
+    // Drive91: accel-limited decay (18 m/s2, braking curve
+    // sqrt(2*A*od)): glide speed ramps in/out instead of
+    // stepping 0 -> 1.4 m/s at re-latch and 1.4 -> 0 at
+    // settle. Peak speed and direction unchanged; a .22m
+    // residual settles in ~.21s (was .16 linear).
+    const cap = PLANT_OFFSET_SPEED * (o.enabled ? 1 : 3);
+    for (let i = 0; i < 4; i++) { // substeps: see gather note
+      const dNow = Math.hypot(s.ox, s.oz);
+      if (dNow <= 0) { s.offsetVel = 0; break; }
+      const vWant = Math.min(cap, Math.sqrt(36 * dNow));
+      s.offsetVel += clamp(vWant - s.offsetVel,
+        -18 * dt / 4, 18 * dt / 4);
+      const decay = Math.min(dNow, s.offsetVel * dt / 4);
+      s.ox -= s.ox / dNow * decay; s.oz -= s.oz / dNow * decay;
+      if (decay >= dNow) { s.offsetVel = 0; break; }
+    }
+  } else s.offsetVel = 0;
   // Drive71 lane02: a residual-offset glide while stopped (the
   // age-out path the late gather mostly pre-empts) also lifts
   // a little instead of dragging; rate-limited below, so the
@@ -278,9 +344,19 @@ export function stepPlant(s: PlantState, o: PlantObs): PlantOut {
   // incoming foot latches in double support before this, so the
   // handover bridge is not reopened.
   const clearLift = !s.planted && o.soleDist > PLANT_SOLE_OFF;
-  const rate = s.planted ? dt / .028
-    : dt / (o.enabled ? (clearLift ? .055 : .11) : .03);
-  s.w = clamp(s.w + (s.planted ? rate : -rate), 0, 1);
+  // Drive90: weight ramped LINEARLY, so IK-target velocity
+  // jumped at both ramp ends (dw/dt 0 -> 35.7/s at latch,
+  // -> 0 at w=1 with correction ~10-40mm already accrued =
+  // .4-1.4 m/s target-velocity step; same at release).
+  // Phase + smootherstep keeps durations (clear-lift .055 ->
+  // .045 so frame-1 release w=.71 still beats the old linear
+  // .70 and the foot is free sooner, 45ms) with dw/dt zero
+  // at latch, full weight, and free. Peak dw/dt 1.875/T.
+  const dur = s.planted ? .028
+    : o.enabled ? (clearLift ? .045 : .11) : .03;
+  s.wp = clamp(s.wp + (s.planted ? dt / dur : -dt / dur), 0, 1);
+  const wp = s.wp;
+  s.w = wp * wp * wp * (wp * (wp * 6 - 15) + 10);
   // Target: ankle XZ pulled toward the plant by w, correction
   // capped; residual re-latch offset added inside the same cap
   // (cap scaling is continuous, so it cannot reintroduce a snap).

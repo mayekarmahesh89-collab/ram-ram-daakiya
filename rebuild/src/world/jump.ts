@@ -3,11 +3,15 @@
 // main.ts owns input, registry queries and the pose adapter.
 //
 // Realism anchors (adult man, ~1.72m hero, no superhero numbers):
-//  - Standing vertical jump apex 0.42m (fit untrained adult
-//    0.35-0.45m). v0 = sqrt(2*g*h) = 2.87 m/s, airtime 0.59s at
-//    g = 9.81 both ways — no floaty fall multiplier, no double jump.
-//  - Carrying lowers it: normal parcel 0.34m, fragile 0.30m (he
-//    protects it), heavy 0.22m (laboured hop). Crouch-jump 0.8x.
+//  - Drive86: jump height/gravity are single-sourced in
+//    jumpLaw.ts — the shipped GTA hop (v0 4.35, g 13.2, apex
+//    .72m, airtime .66s), NOT the old 0.42m/2.87/9.81 law this
+//    file used to define while main.ts ran heroActions. This
+//    file's ballistic state is mantle/fall support; tryJump
+//    must agree with the shipped hop if it is ever wired in.
+//  - Carrying lowers it by JUMP_CARRY_V0_SCALE (apex x scale^2,
+//    fragile a further .88x, heavy = no jump, as in main.ts).
+//    Crouch-jump 0.8x apex.
 //    Wading deeper than ankle (0.25m) = no jump at all.
 //  - Crouch: hips drop ~0.34m (head ~1.38m), speed cap 0.95 m/s
 //    (crouch-walk, not a sprint), no sprint while crouched.
@@ -28,9 +32,11 @@
 //    mid-air sprint gain). Momentum is preserved, direction is
 //    mostly committed at takeoff, like a real jump.
 import { closestPoint2D, signedDist2D, type Collider } from './colliders.ts';
+import { JUMP_G, JUMP_APEX_M, JUMP_CARRY_V0_SCALE, jumpPhase,
+  landingSquash } from './jumpLaw.ts';
 
-export const GRAVITY = 9.81;
-export const JUMP_APEX = 0.42;
+export const GRAVITY = JUMP_G;
+export const JUMP_APEX = JUMP_APEX_M; // .717m, jumpLaw-derived
 export const CROUCH_SPEED = 0.95;      // m/s crouch-walk cap
 export const CROUCH_DROP = 0.34;       // hip/head drop at full crouch
 export const MANTLE_MIN_RISE = 0.42;   // below: step-up / jump
@@ -48,9 +54,10 @@ export type CarryClass = 'none' | 'normal' | 'fragile' | 'heavy';
 export function jumpApex(carry: CarryClass, crouchW: number,
   waterDepth: number): number {
   if (waterDepth > 0.25) return 0; // thigh-deep: no takeoff
-  const base = carry === 'heavy' ? 0.22
-    : carry === 'fragile' ? 0.30
-    : carry === 'normal' ? 0.34 : JUMP_APEX;
+  const carryApex = JUMP_APEX * JUMP_CARRY_V0_SCALE ** 2;
+  const base = carry === 'heavy' ? 0 // main.ts: heavy = no jump
+    : carry === 'fragile' ? carryApex * 0.88 // he protects it
+    : carry === 'normal' ? carryApex : JUMP_APEX;
   const wade = waterDepth > 0.08 ? 0.6 : 1; // ankle water drags
   return base * wade * (1 - 0.2 * Math.min(1, Math.max(0, crouchW)));
 }
@@ -146,9 +153,10 @@ export function stepJump(s: JumpState, dt: number, groundY: number,
       ev.landedVy = Math.sqrt(Math.max(0,
         s.vy * s.vy - 2 * GRAVITY * (groundY - s.y)));
       s.y = groundY; s.vy = 0; s.mode = 'ground';
-      // Dip scales with impact: a 0.42m jump lands at 2.87 m/s
-      // (dip .64), a 1.2m ledge drop at 4.85 m/s (full dip).
-      s.landDip = Math.min(1, ev.landedVy / 4.5);
+      // Dip = landingSquash (jumpLaw): full hop lands at v0
+      // (dip .725, same as heroActions squash), 1.2m ledge drop
+      // at sqrt(2*g*1.2)=5.63 m/s (dip .94).
+      s.landDip = landingSquash(ev.landedVy);
     }
   } else if (s.mode === 'mantle' && s.mantle) {
     s.mantle.t += dt;
@@ -257,7 +265,8 @@ export function jumpPose(s: JumpState): JumpPose {
     squat = 0.25 + 0.55 * Math.sin(k * Math.PI);
     pitch = 38 - 26 * k;
   } else if (s.mode === 'air') {
-    const tuck = s.vy > 0 ? 0.42 : Math.max(0.16, 0.42 + s.vy * 0.07);
+    const tuck = s.vy > 0 ? 0.42
+      : Math.max(0.16, 0.42 + 0.20 * jumpPhase(s.vy)); // jumpLaw phase
     squat = tuck;
     pitch = 10 + Math.min(12, Math.abs(s.vy) * 2.5);
   } else {

@@ -7,7 +7,7 @@ import { CROP_CULL_M, CANOPY_DETAIL_CULL_M, SPAWN_SOUTH,
   VEHICLE_FAR_CULL_M, VEHICLE_DETAIL_CULL_M, VEHICLE_WHOLE_CULL_M,
   VEHICLE_WHOLE_SHOW_M, vehicleLodTier, isVehicleFarDetail,
   GRID_CULL_CELL_M, GRID_CULL_NEAR_M, GRID_CULL_FAR_M, gridCullKey,
-  WORLD_CENSUS_D68L14,
+  WORLD_CENSUS_D68L14, WORLD_CENSUS_D78L16, WORLD_CENSUS_D85PERF,
   spawnSouthSaving, projectedSpawnSouthTris } from './perfCull.ts';
 import { TRI_CAP, DRAW_CAP } from './vram.ts';
 declare const process: any;
@@ -181,6 +181,51 @@ ok(gridCullKey(84, 0) !== gridCullKey(0, 84), 'grid x/z not aliased');
     'no visible read-back hysteresis');
   ok((tl.match(/box: distCullBox\(/g) ?? []).length === 4,
     'all 4 distance-cull registrations carry an AABB');
+}
+// Drive78 lane16 fresh census: law pass, code-cap draw bust named,
+// never silently re-baselined. Residual is the labelled D59 estimate.
+{ const C = WORLD_CENSUS_D78L16, R = C.residualD59;
+  ok(C.spawn198.draws + R.draws === 136
+    && C.spawn198.tris + R.tris === 298_910,
+    'D78 spawn estimate 136 draws / 298,910 tris');
+  ok(C.spawn198.draws + R.draws <= C.lawDraws
+    && C.spawn198.tris + R.tris <= C.lawTris,
+    'D78 spawn inside 150/350k law');
+  ok(C.spawn198.draws + R.draws > DRAW_CAP
+    && C.spawn198.tris + R.tris <= TRI_CAP,
+    'D78 spawn busts 130 code draw cap, inside 300k tri cap');
+  ok(C.worstDraws.draws + R.draws <= C.lawDraws
+    && C.worstTris.tris + R.tris <= C.lawTris,
+    'D78 worst poses inside law');
+  ok(C.worstTris.tris + R.tris > TRI_CAP,
+    'D78 worst-tris pose busts 300k code cap (named, not waived)');
+  ok(C.spawn198.shadowTris === 61_516
+    && C.resident.tris === 462_102,
+    'D78 shadow/resident census pinned'); }
+// Drive85 perf: computed census supersedes D59 residual/D78 estimate.
+{ const C = WORLD_CENSUS_D85PERF, F = C.computedFrame;
+  ok(C.spawn198World.mainDraws + C.spawn198World.shadowDraws
+      === C.spawn198World.draws
+    && C.spawn198World.mainTris + C.spawn198World.shadowTris
+      === C.spawn198World.tris,
+    'D85 world census main+shadow ties out');
+  ok(F.spawn198.mainDraws + F.spawn198.shadowDraws === F.spawn198.draws
+    && F.spawnH180.mainDraws + F.spawnH180.shadowDraws === F.spawnH180.draws,
+    'D85 computed frame main+shadow ties out (shadow 70 at spawn)');
+  ok(F.spawn198.draws - C.spawn198World.draws === F.spawn198.nonWorldDraws
+    && F.spawn198.tris - C.spawn198World.tris === F.spawn198.nonWorldTris,
+    'D85 computed non-world = frame - world (148/194,222)');
+  ok(F.spawn198.nonWorldDraws > 2 * WORLD_CENSUS_D78L16.residualD59.draws,
+    'D59 residual superseded: computed non-world >2x residual draws');
+  ok(F.spawn198.draws > C.lawDraws && F.spawn198.tris > C.lawTris
+    && F.spawnH180.draws > C.lawDraws && F.spawnH180.tris > C.lawTris,
+    'D85 computed spawn frame busts 150/350k law (named, not waived)');
+  ok(F.spawn198.draws > DRAW_CAP && F.spawn198.tris > TRI_CAP,
+    'D85 computed spawn frame busts 130/300k code cap too');
+  ok(F.spawn198.fleetShadowDraws === 52 && C.fleetNearCeiling === 134,
+    'fleet shadow 52 + fleet134 ratchet pinned (neither fits law150)');
+  ok(F.spawnH180.draws + F.spawnH180.deltaMax === 251,
+    'interim ratchet ceiling 251 draws spawn-h180 excl traffic/NPC/FX');
 }
 console.log(`perfCull tests: ${pass} PASS / ${fail} FAIL`);
 if (fail) process.exit(1);

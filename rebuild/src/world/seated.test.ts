@@ -17,8 +17,8 @@ const chk = (n: string, ok: boolean, d = '') => {
 };
 const all = Object.entries(PASSENGER_SEATS)
   .flatMap(([v, seats]) => seats.map(s => ({ v, s })));
-chk('12 passenger seats, every vehicle covered',
-  all.length === 12 && Object.keys(PASSENGER_SEATS).length === 9 &&
+chk('18 passenger seats, every vehicle covered (Drive95 fleet)',
+  all.length === 18 && Object.keys(PASSENGER_SEATS).length === 15 &&
   Object.values(PASSENGER_SEATS).every(s => s.length >= 1),
   all.map(({ s }) => s.id).join(','));
 chk('seat ids unique',
@@ -37,9 +37,9 @@ for (const { v, s } of all) {
 }
 // Grounded contact fixes (driver SEAT comments are the source):
 const byId = (id: string) => all.find(({ s }) => s.id === id)!.s;
-chk('pickup cab passenger on cushion .64 / floor pan .46',
-  byId('pickup-cab').pos[1] === .64 &&
-  byId('pickup-cab').footL[1] === .46 && byId('pickup-cab').footR[1] === .46);
+chk('pickup cab passenger on cushion .698 / floor pan .501 (Drive86 x1.09)',
+  byId('pickup-cab').pos[1] === .698 &&
+  byId('pickup-cab').footL[1] === .501 && byId('pickup-cab').footR[1] === .501);
 chk('scooter pillion on saddle ray top .889 (seat .89)',
   byId('scooter-pillion').pos[1] === .89);
 // Drive32 w87 surface gate (per w42 audit, triangle-raycast
@@ -47,7 +47,7 @@ chk('scooter pillion on saddle ray top .889 (seat .89)',
 // surface (GLB ray top / code prop / tub), cab cushion+pan cover
 // driver+passenger. Print the measured cm table, worst first.
 const surfErrs = passengerSurfaceErrors();
-chk('surface: butt/feet <=2cm all 9 seats + cab coverage',
+chk('surface: butt/feet <=2cm all seats + cab coverage (fleet surfaces proposed/unmeasured)',
   surfErrs.length === 0, surfErrs.join('; '));
 for (const { s } of all) {
   const m = PASSENGER_SURFACES[s.id];
@@ -99,8 +99,9 @@ const emptyPose = (): any => ({ weight: 0, lean: 0, torsoYaw: 0, headYaw: 0,
 // Full-lock road-wheel angles (sim/vehicles.ts SPECS steerDeg).
 // Drive36 w06: scooter/auto were 36/34 — true lock 41/42 was never
 // asserted. Keep in sync with vehicles.ts steerDeg.
-const LOCK: Record<string, number> = { pickup: 42, cycle: 38, tractor: 36,
-  scooter: 41, auto: 42, truck: 32, sedan: 38, lorry: 36, bike: 36 };
+const LOCK: Record<string, number> = { pickup: 44.5, cycle: 38, tractor: 36, // Drive90 pickup lock44.5 parking-R; Drive86 mirror
+  scooter: 41, auto: 42, truck: 32, sedan: 38, lorry: 36, bike: 36,
+  bus: 32, ptruck: 34, thar: 38, rpickup: 40, willys: 36, ttruck: 32 }; // Drive79+95 fleet steerDeg
 for (const [id, s] of Object.entries(SEAT)) {
   ok(s.entryDur >= .85 && s.entryDur <= 1.35, `${id} entryDur in master-plan band`);
   // Palm law (Drive51 w11): wrist target is exactly the per-grip
@@ -204,7 +205,7 @@ for (const [id, seats] of Object.entries(PASSENGER_SEATS))
     ok(Math.abs(pose.footL.distanceTo(pose.soleL) - .145) < 1e-9,
       `${id}/${seat.id} passenger ankle law`);
   }
-ok(SEATED_MATRIX.length === 36, 'seated matrix 9 veh x side/rear x straight/lock');
+ok(SEATED_MATRIX.length === 60, 'seated matrix 15 veh x side/rear x straight/lock (Drive95 fleet)');
 // Drive36 w06: finger-dir rotation + crank/shift sweeps. The headline
 // defect was wheel-vehicle fingers fixed while grips rotated steerRad
 // about the column; palm/ankle laws alone cannot see it (tautology),
@@ -358,7 +359,7 @@ for (const wd of [0, 36, -36]) {
     const mesh = new THREE.Group(); mesh.add(cab, lamp);
     updateSteerVisual(mesh, id as any, 0);
     const m = cab.material as THREE.MeshStandardMaterial;
-    ok(m !== shared && m.opacity === .2 && m.transparent && !m.depthWrite,
+    ok(m !== shared && m.opacity === .07 && m.transparent && !m.depthWrite,
       `${id} fallback/GLB glass cleared for seated hero (w15)`);
     ok(shared.opacity === .9, `${id} shared glass material not mutated (w15)`);
     ok((lamp.material as THREE.MeshStandardMaterial).opacity === .9,
@@ -460,7 +461,7 @@ if (fail2) process.exit(1);
       if (m.isMesh && (m.material as THREE.Material).name === 'glass')
         glass.push(m);
     });
-    const open = id === 'cycle' || id === 'scooter' || id === 'tractor' || id === 'bike';
+    const open = id === 'cycle' || id === 'scooter' || id === 'tractor' || id === 'bike' || id === 'willys'; // Drive95 willys open jeep, no canvas/glass
     ok(open ? glass.length === 0 : glass.length === 5,
       `${id} fallback glass panes ${glass.length} (w03 ${open ? 'open, none' : '5 panes'})`);
     for (const m of glass) {
@@ -485,7 +486,7 @@ if (fail2) process.exit(1);
     mesh.add(m);
     updateSteerVisual(mesh, 'pickup', 0);
     const op = (m.material as THREE.MeshStandardMaterial).opacity;
-    ok(cleared ? op === .2 : op === .9,
+    ok(cleared ? op === .07 : op === .9, // Drive84 hero-vis glass .11 (was .2)
       `glass name '${name}' ${cleared ? 'cleared' : 'untouched'} (w03)`);
   }
 }
@@ -546,10 +547,10 @@ for (const id of ['pickup', 'truck'] as const) {
   // @ts-ignore node builtin in test
   const { readFileSync } = await import('node:fs');
   const assetsSrc = readFileSync(new URL('./assets.ts', import.meta.url), 'utf8');
-  ok(assetsSrc.includes("id === 'truck' && kind === 'paint'")
-    && assetsSrc.includes('drive52-w02-truck-rear-window')
+  ok(assetsSrc.includes('rearWindowGlsl(id)')
+    && assetsSrc.includes('drive93-paint-dust+rear-window-')
     && assetsSrc.includes('discard;'),
-    'truck paint shader discard wired (Drive52 w02)');
+    'truck paint shader discard wired (Drive52 w02, Drive93 generalised)');
 }
 console.log(`seated tests +Drive43 w03: ${pass} PASS / ${fail2} FAIL`);
 if (fail2) process.exit(1);
@@ -562,7 +563,7 @@ if (fail2) process.exit(1);
 {
   const { STEER_FEEL, SEAT_EXTRA, seatSocket, palmSurfaceGap } =
     await import('./seated.ts');
-  ok(Object.keys(STEER_FEEL).length === 9, 'STEER_FEEL covers 9 (Drive59 lorry)');
+  ok(Object.keys(STEER_FEEL).length === 15, 'STEER_FEEL covers 15 (Drive95 fleet)');
   for (const [id, f] of Object.entries(STEER_FEEL)) {
     if (id in LOCK)
       ok(f.lockDeg === LOCK[id], `${id} STEER_FEEL lockDeg == sim lock (w14)`);
@@ -608,13 +609,13 @@ if (fail2) process.exit(1);
     const stacked = seatedPose(new THREE.Group(), id as any,
       f.lockDeg, 1, .9, 0, 0, 0, emptyPose());
     ok(stacked.headYaw === .85, `${id} headYaw clamp .85 (w14/lane6)`);
-    if (id in LOCK && !['bike','sedan','lorry'].includes(id)) { // legacy six; Drive59 measured sockets have own STEER_FEEL
+    if (id in LOCK && !['bike','sedan','lorry','bus','ptruck','thar','rpickup','willys','ttruck'].includes(id)) { // Drive79 fleet own STEER_FEEL // legacy six; Drive59 measured sockets have own STEER_FEEL
       // Drive66 lane10: scooter leanGain .30->.34 (worst fleet
       // hand margin 0.5cm at lock; see SEAT.scooter) — the one
       // deliberate break from the w14 legacy gains, probe-gated
       // by the Drive66 margin block below.
       const legacyLeanGain = id === 'tractor' ? .35 : id === 'cycle' ? .05
-        : id === 'scooter' ? .34 : s.wheel ? .08 : .30;
+        : id === 'scooter' ? .34 : s.wheel ? .08 : .30; // pickup leanGain .08: SEAT lean .20 supersedes lane-seated .16
       const legacyYawGain = id === 'tractor' ? 1.05 : s.wheel ? .45 : .85;
       const legacyYawCap = id === 'tractor' ? .7 : s.wheel ? .4 : .65;
       for (const wd of [-f.lockDeg, -f.lockDeg / 2, 0, f.lockDeg / 2, f.lockDeg]) {
@@ -661,10 +662,14 @@ if (fail2) process.exit(1);
   const PIN: Record<string, [number, number, number]> = {
     // Drive66 lane10 re-pinned after socket fixes (dense sweep):
     cycle: [.405, .512, .671], scooter: [.454, .497, .511],
-    tractor: [.460, .460, .659], auto: [.404, .451, .494],
-    pickup: [.428, .496, .387], truck: [.438, .465, .552],
+    tractor: [.460, .460, .659], auto: [.395, .395, .494], // Drive96 authored bar grips + ratio 1: lock far-arm .451->.395
+    // Drive87 pickup re-pin: lean .20 + lock46 measured .422/.509/.430 (was .441/.528/.430)
+    pickup: [.422, .509, .430], truck: [.438, .465, .552],
     sedan: [.346, .442, .472], lorry: [.402, .497, .601], // Drive68 sedan crown fix seat .585/z-.04/lean .18
     bike: [.479, .489, .478],
+    bus: [.425, .490, .643], ptruck: [.410, .479, .665], // Drive79 fleet proposed grips dy+.06/dz-.08
+    thar: [.412, .458, .551], rpickup: [.427, .478, .530],
+    willys: [.434, .490, .540], ttruck: [.376, .442, .684], // Drive95 integrator measured
   };
   for (const [id, s] of Object.entries(SEAT)) {
     const m = DRIVER_SURFACES[id as keyof typeof DRIVER_SURFACES];
@@ -699,17 +704,30 @@ if (fail2) process.exit(1);
   }
   // Sedan/lorry: tub on fallback (no rim pivot), removed when
   // the GLB rim pivot arrives; pickup tub stays either way.
+  // Drive177 passenger: the fallback code torus must be removed
+  // on the same swap — it was built at spawn, before the GLB rim
+  // existed, and doubled the real rim at the RHD pivot.
   for (const id of ['sedan', 'lorry'] as const) {
     const mesh = new THREE.Group();
     updateSteerVisual(mesh, id, 0);
     ok(Array.isArray(mesh.userData.contactProps),
       `${id} fallback interior tub built (lane15)`);
     const tub = mesh.userData.contactProps as THREE.Mesh[];
+    const codeWheel = mesh.userData.steerWheel as THREE.Mesh;
+    ok(!!codeWheel && codeWheel.position.x === SEAT[id].seat[0]
+       && SEAT[id].seat[0] < 0,
+      `${id} fallback code wheel at RHD pivot x${SEAT[id].seat[0]} (Drive177)`);
     mesh.userData.steerRimPivot = new THREE.Group();
     updateSteerVisual(mesh, id, 0);
     ok(!mesh.userData.contactProps &&
        tub.every(m => !mesh.children.includes(m)),
       `${id} tub removed on GLB swap, real interior stands (lane15)`);
+    ok(!mesh.userData.steerWheel &&
+       !mesh.children.includes(codeWheel),
+      `${id} code torus removed on GLB swap, single GLB rim (Drive177)`);
+    updateSteerVisual(mesh, id, 0); // idempotent: never rebuilt
+    ok(!mesh.userData.steerWheel,
+      `${id} code torus not rebuilt after GLB swap (Drive177)`);
   }
   {
     const mesh = new THREE.Group();

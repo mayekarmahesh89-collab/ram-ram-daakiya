@@ -29,10 +29,12 @@ import { BUILDINGS, HAVELI } from './buildings.ts';
 
 // Footprint surface distance, same law as main.ts (dense circles).
 const FOOT: Record<string, { half: number; r: number }> = {
-  pickup: { half: 1.4, r: .95 }, cycle: { half: .45, r: .32 },
+  pickup: { half: 1.53, r: 1.04 }, cycle: { half: .45, r: .32 },
   tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
   auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
-  sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 }, bike: { half: .60, r: .36 } };
+  sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 }, bike: { half: .60, r: .36 },
+  bus: { half: 3.6, r: 1.25 }, ptruck: { half: 2.7, r: 1.22 }, thar: { half: 1.2, r: .95 }, rpickup: { half: 1.5, r: 1.0 },
+  willys: { half: .85, r: .90 }, ttruck: { half: 3.19, r: 1.27 } }; // Drive95 fleet GLB lengths
 const surf = (hx: number, hz: number, id: string) => {
   const f = FOOT[id]; let best = Infinity;
   for (let o = -f.half; o <= f.half + 1e-9; o += .18)
@@ -64,7 +66,7 @@ for (const id of FLEET_IDS) {
       ok(!!pick.best && pick.best.ref === inst,
         `${id} ${kind} enterable from ${name} (d=${cand.surfaceDist.toFixed(2)})`);
       const prompt = enterPrompt('E', id, kind, false);
-      ok(prompt.startsWith('E — ') && prompt.includes(id),
+      ok(prompt.startsWith('E — ') && prompt.length > 12, // display label, not id (Drive79 fleet names)
         `${id} ${kind} prompt=E: ${prompt}`);
       ok(enterPrompt('E', id, kind, true).startsWith('Tap E — '),
         `${id} ${kind} touch prompt=Tap E`);
@@ -114,7 +116,7 @@ for (const id of FLEET_IDS) {
     }
   }
 }
-ok(combos === 72, `N/N combos enumerated: ${combos}/72`);
+ok(combos === FLEET_IDS.length * 8, `N/N combos enumerated: ${combos}/${FLEET_IDS.length * 8}`);
 
 // ---- refusals stay honest (speed / wall / occupied / far tail) ----
 {
@@ -142,9 +144,9 @@ ok(combos === 72, `N/N combos enumerated: ${combos}/72`);
 }
 
 // ---- seed fleet + traffic roster coverage ----
-ok(PARKED_SEED.length === 9
+ok(PARKED_SEED.length === FLEET_IDS.length
   && FLEET_IDS.every(id => PARKED_SEED.some(s => s.id === id)),
-  'seeded parked fleet covers all nine types');
+  'seeded parked fleet covers all types (Drive79 fleet)');
 ok(PARKED_MAX >= PARKED_SEED.length + 4,
   `parked cap ${PARKED_MAX} leaves room for player leftovers`);
 for (const s of PARKED_SEED) {
@@ -159,7 +161,7 @@ for (const s of PARKED_SEED) {
 }
 ok(TRAFFIC_INITIAL.length === 4, 'traffic loop keeps 4 instances');
 ok(FLEET_IDS.every(id => TRAFFIC_ROTATION.includes(id)),
-  'traffic replacement rotation covers all nine types');
+  'traffic replacement rotation covers all types');
 ok([0, 1].map(trafficReplacement).join() === 'truck,cycle',
   'truck+cycle reach traffic within two hijacks');
 ok(FLEET_IDS.every(id => TRAFFIC_CRUISE[id] > 0 && TRAFFIC_CRUISE[id] <= 10),

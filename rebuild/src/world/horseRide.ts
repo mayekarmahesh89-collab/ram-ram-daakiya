@@ -132,7 +132,15 @@ export function horseGaitLaw(speed: number):
     const [v0, a0, f0, d0] = P[i - 1], [v1, a1, f1, d1] = P[i];
     const t = (v - v0) / (v1 - v0);
     const amp = a0 + (a1 - a0) * t, duty = d0 + (d1 - d0) * t;
-    if (v <= 1) return { amp, duty, freq: f0 + (f1 - f0) * t };
+    // Drive78 lane09: below walk, linear freq + linear amp made
+    // stance sweep ~v^2 (measured -51% at 0.5 m/s: stride length
+    // frozen at the 1 m/s value, hooves skating through every
+    // mount/crawl start). Derived no-skate cadence instead,
+    // calibrated to hit the walk point exactly: cadence ~0.66 Hz
+    // with amp -> 0 is short-stepping, sweep error = walk's -4%.
+    if (v <= 1) return { amp, duty, freq: v <= 0 ? 0
+      : v * duty / (2 * .95 * Math.sin(amp))
+        * (f1 * 2 * .95 * Math.sin(a1) / (v1 * d1)) };
     const k = (vv: number, aa: number, ff: number, dd: number) =>
       ff * 2 * .95 * Math.sin(aa) / (vv * dd);
     const kk = k(v0, a0, f0, d0) + (k(v1, a1, f1, d1)

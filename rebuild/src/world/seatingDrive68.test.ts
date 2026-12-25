@@ -55,8 +55,10 @@ for (const id of ['cycle', 'scooter', 'bike'] as const) {
 // Auto column axis is the exact GLB steering-node axis.
 {
   const a = SEAT.auto.pivotAxis;
-  const want = [0, Math.cos(19.21 * Math.PI / 180),
-    -Math.sin(19.21 * Math.PI / 180)];
+  // Drive96: authored column raked 25deg (was old-GLB 19.21deg);
+  // drive95Vehicles.test cross-checks this against the GLB node.
+  const want = [0, Math.cos(25 * Math.PI / 180),
+    -Math.sin(25 * Math.PI / 180)];
   ok(Math.hypot(a[0] - want[0], a[1] - want[1], a[2] - want[2]) < .001,
     `auto pivotAxis == GLB column axis [${a}] (Drive68)`);
 }
@@ -95,7 +97,7 @@ for (const id of IDS) {
     ok(!!mesh.userData.cycleBar && Array.isArray(mesh.userData.contactProps),
       'cycle traffic/parked gets saddle+swept bar (Drive68)');
   const gm = glass.material as THREE.MeshStandardMaterial;
-  ok(gm.opacity === .2 && gm.depthWrite === false,
+  ok(gm.opacity === .07 && gm.depthWrite === false,
     `${id} glass cleared on every instance (Drive68)`);
   // Idempotent: second dress adds nothing.
   const kids = mesh.children.length;
@@ -167,7 +169,9 @@ for (const id of IDS) {
   const mainSrc = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
   const bare = mainSrc.split('\n').filter((l: string) =>
     /(?<!spawn)vehicleMesh\(/.test(l)
-    && !l.includes('const m = vehicleMesh(id, variant)'));
+    // Drive87: sole bare call is inside spawnVehicleMesh wrapper
+    // (Drive86 added the parkedTier arg to the exempt line).
+    && !l.includes('const m = vehicleMesh(id, variant, { parkedTier })'));
   ok(bare.length === 0,
     `no bare vehicleMesh( spawns in main.ts: ${bare.join(' | ')} (Drive68)`);
   ok(mainSrc.includes('m.userData.onLoaded = () => dressVehicle(m, id)'),

@@ -12,12 +12,13 @@ import { entryGate, type EntryVehicleId } from './entryPath.ts';
 export type FleetVehicleId = EntryVehicleId;
 export const FLEET_IDS: FleetVehicleId[] =
   ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck',
-  'sedan', 'lorry', 'bike']; // Drive59 w07 Digiboy fleet 9
+  'sedan', 'lorry', 'bike', 'bus', 'thar', 'ptruck', 'rpickup',
+  'willys', 'ttruck']; // Drive95 Sketchfab keeps fleet 15
 
 /** Parked cap: 9 seeded/staged instances (one per type) + the player's
  *  own leftovers. Was 6 total, so seeding a full fleet would have made
  *  the first exit despawn the oldest seeded gaadi. */
-export const PARKED_MAX = 13;
+export const PARKED_MAX = 19; // Drive95: 15 seeded + player leftovers
 /** Enter reach: footprint-surface metres (main.ts footprintSurfaceDist). */
 export const ENTER_REACH = 2.3;
 /** Parked rolling faster than this (m/s) is not enterable yet. */
@@ -88,15 +89,33 @@ export const PARKED_SEED: SeedSpot[] = [
   { id: 'sedan',   x: 8,     z: 26,   heading: Math.PI / 2 },  // Drive75: south-west/dry+density-clean (was 10,31; relocation landed 14.2,32.7 wet reeds)
   { id: 'lorry',   x: -14,   z: 31,   heading: Math.PI / 2 },  // Drive72 integrator: density-clean west track, dry ground
   { id: 'bike',    x: -28,   z: 41,   heading: Math.PI / 2 },  // Dakghar south-west, clear of the building
+  // Drive79 kept-assets seeds [proposed spots, density test gates]:
+  // Drive86 lane-bus: bus was (-66,-66) inside a tree grove (trunks
+  // 5.2/6.0/9.3 m; driver capture cams inside trunk/canopy, Drive85
+  // tester item 2). South roadside stand instead: nearest trunk
+  // 17.2 m, capture/chase sightlines >=8 m clear of trunks, road
+  // centreline 9.1 m (off lane, density corridor clean), dry,
+  // field-clear, authored density audit unchanged (43).
+  // drive86Bus.test.ts pins the tree clearance so a tree re-layout
+  // cannot silently re-grove the seed.
+  { id: 'bus',     x: 22,    z: -54,  heading: Math.PI / 2 },  // Haryana Roadways bus, south roadside stand
+  { id: 'ptruck',  x: 42,    z: -38,  heading: Math.PI / 2 },  // decorated truck, south-east open ground
+  { id: 'thar',    x: 50,    z: 30,   heading: Math.PI / 2 },  // Thar-style 4x4 north-east track
+  { id: 'rpickup', x: -68,   z: 14,   heading: Math.PI / 2 },  // rusty pickup west track
+  { id: 'willys',  x: 58,    z: -20,  heading: Math.PI / 2 },  // Drive95 Willys jeep east track [spot proposed, density test gates]
+  { id: 'ttruck',  x: -45,   z: -70,  heading: Math.PI / 2 },  // Drive95 2515 truck south-west open ground [proposed]
 ];
 
-/** Drive72 lane04: player-facing names. The Tacoma was labelled
- *  only "pickup" in every prompt/HUD line, so a player looking for
- *  the Tacoma never saw the word. Ids stay internal. */
+/** Drive72 lane04: player-facing names. Drive97 de-badge: no
+ *  trademark model names in prompts/HUD (licence credit for the
+ *  source model stays in CREDITS.md). Ids stay internal. */
 export const VEHICLE_LABEL: Record<FleetVehicleId, string> = {
-  pickup: 'Tacoma pickup', cycle: 'cycle', tractor: 'tractor',
-  scooter: 'scooter', auto: 'auto', truck: 'truck',
+  pickup: 'double-cab pickup', cycle: 'cycle', tractor: 'tractor',
+  scooter: 'scooter', auto: 'tuk-tuk auto', truck: 'truck',
   sedan: 'sedan taxi', lorry: 'mini lorry', bike: 'bike',
+  bus: 'Haryana Roadways bus', thar: 'off-road 4x4',
+  ptruck: 'decorated truck', rpickup: 'rusty pickup',
+  willys: 'old army jeep', ttruck: 'heavy painted truck',
 };
 export const vehicleLabel = (id: FleetVehicleId): string =>
   VEHICLE_LABEL[id] ?? id;
@@ -126,13 +145,15 @@ export function shouldSeed(
 export const TRAFFIC_CRUISE: Record<FleetVehicleId, number> = {
   auto: 7, scooter: 9, tractor: 5.5, pickup: 10, truck: 8, cycle: 4.5,
   sedan: 10, lorry: 7, bike: 9, // Drive59 w07 cruise m/s
+  bus: 7, thar: 10, ptruck: 7, rpickup: 10, willys: 9, ttruck: 7,
 };
 export const TRAFFIC_INITIAL: FleetVehicleId[] =
   ['sedan', 'bike', 'tractor', 'lorry']; // Drive59 w07 initial loop
 /** Rotation order for replacements: truck/cycle first so both missing
  *  types reach the loop within two hijacks, then the initial four. */
 export const TRAFFIC_ROTATION: FleetVehicleId[] =
-  ['truck', 'cycle', 'auto', 'scooter', 'pickup', 'sedan', 'bike', 'lorry', 'tractor'];
+  ['truck', 'cycle', 'auto', 'scooter', 'pickup', 'sedan', 'bike', 'lorry', 'tractor',
+   'bus', 'thar', 'ptruck', 'rpickup', 'willys', 'ttruck'];
 export const trafficReplacement = (seq: number): FleetVehicleId =>
   TRAFFIC_ROTATION[((seq % TRAFFIC_ROTATION.length)
     + TRAFFIC_ROTATION.length) % TRAFFIC_ROTATION.length];
