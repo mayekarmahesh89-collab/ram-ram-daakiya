@@ -1,0 +1,96 @@
+{
+  "control": [
+    {
+      "label": "chromium-1260-swiftshader",
+      "args": [
+        "--use-gl=swiftshader",
+        "--enable-webgl"
+      ],
+      "result": {
+        "three": "170",
+        "gpu": {
+          "vendor": "WebKit",
+          "renderer": "WebKit WebGL",
+          "unmasked": "",
+          "version": "WebGL 2.0 ()"
+        },
+        "glError": 0,
+        "logs": []
+      },
+      "consoleHits": [
+        "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    },
+    {
+      "label": "chrome-angle-d3d11",
+      "args": [
+        "--use-angle=d3d11",
+        "--enable-webgl",
+        "--ignore-gpu-blocklist",
+        "--enable-gpu"
+      ],
+      "result": {
+        "three": "170",
+        "gpu": {
+          "vendor": "WebKit",
+          "renderer": "WebKit WebGL",
+          "unmasked": "ANGLE (AMD, AMD Radeon(TM) 860M Graphics (0x00001114) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+          "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)"
+        },
+        "glError": 0,
+        "logs": []
+      },
+      "consoleHits": [
+        "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  ],
+  "game": [
+    {
+      "label": "chromium-1260-swiftshader",
+      "query": "debug=1",
+      "before": [
+        {
+          "type": "error",
+          "text": "THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false\n\nMaterial Name: \nMaterial Type: MeshDepthMaterial\n\nProgram Info Log: \n\n"
+        },
+        {
+          "type": "error",
+          "text": "THREE.WebGLProgram: Shader Error 1282 - VALIDATE_STATUS false\n\nMaterial Name: \nMaterial Type: MeshDepthMaterial\n\nProgram Info Log: \n\n"
+        },
+        {
+          "type": "error",
+          "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        }
+      ],
+      "after": []
+    },
+    {
+      "label": "chromium-1260-swiftshader-shadow0",
+      "query": "debug=1&shadow=0",
+      "before": [
+        {
+          "type": "error",
+          "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        }
+      ],
+      "after": []
+    },
+    {
+      "label": "chrome-angle-d3d11",
+      "query": "debug=1",
+      "before": [
+        {
+          "type": "error",
+          "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        }
+      ],
+      "after": [
+        {
+          "type": "error",
+          "text": "Failed to load resource: the server responded with a status of 404 (Not Found)"
+        }
+      ]
+    }
+  ]
+}

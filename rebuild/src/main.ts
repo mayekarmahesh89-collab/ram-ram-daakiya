@@ -23,7 +23,7 @@ import { chooseDialoguePose, scoreDialoguePose, panelFraming,
   nameplateModel, escapeHtml, talkableState, dlgStagePlan, dlgAuthoredDist,
   DLG_TALK_RANGE, DLG_STAGE_MARK, DLG_STAGE_SPEED, DLG_STAGE_ARRIVE,
   DLG_STAGE_STALL, type DlgPose } from './camera/dialogue'; // w19 + Drive44 w12 carrier talk + Drive51 w12 staging
-import { buildWorld, colliders, boxColliders, registry, snapSunToTexel, updateHouseLod, updateHouseInstances, updateWorldInstances, cropActor, cropActor2, cropActorDir, disturbCrops, disturbCropsAmbient, tickCropWake, knockRoadProp, updateRoadProps, propStates, buildingLoadState } from './world/testLoop'; // w06 registry + w08 LOD + w12 instancing + cones
+import { buildWorld, colliders, boxColliders, registry, updateHouseLod, updateHouseInstances, updateWorldInstances, cropActor, cropActor2, cropActorDir, disturbCrops, disturbCropsAmbient, tickCropWake, knockRoadProp, updateRoadProps, propStates, buildingLoadState } from './world/testLoop'; // w06 registry + w08 LOD + w12 instancing + cones
 import { cropActorRadius, cropActorStrength, cropAmbientRadius,
   cropAmbientStrength, wakeSpacing, WAKE_AMBIENT_MAX, cropAirScale,
   cropActorHalfLen, cropDustRate, cropDustStrength,
@@ -53,7 +53,8 @@ import { spawnGroundBlock, seedDryBlock, searchSpawnPose, spawnRelocatedMsg,
 import type { BuildingPlacement } from './world/buildings';
 import { createFootState, footYOf, isClimbContact, supportAt,
   stepFootState, snapFootState } from './world/stepUp'; // Drive30 w05
-import { estimateVram, planRender, assessPerfBudget, VRAM_CAP_MB, govStep, govPixelRatio, type VramReport, type GovState } from './world/vram'; // Drive30 w05 + Drive32 w03 plan + Drive36 w05 budget + Drive177 governor
+import { estimateVram, planRender, assessPerfBudget, VRAM_CAP_MB, type VramReport } from './world/vram';
+import { parseRenderFlags, qualityLadder, fpsGovStep, applyQuality, applyAnisotropy, capFoliage, snapShadowTexel, type FpsGov } from './world/renderGov'; // Drive30 w05 + Drive32 w03 plan + Drive36 w05 budget + Drive177 governor
 import { VEHICLE_WHOLE_CULL_M, VEHICLE_WHOLE_SHOW_M } from './world/perfCull'; // Drive59 w10 parked/traffic whole-cull
 import { vehicleMesh, personMesh, preloadVehicles, loadErrors, emptySeatedPose, type Person } from './world/assets';
 import { seatedPose, seatLocalPos, updateSteerVisual, setDoorAngle, dressVehicle,
@@ -101,6 +102,8 @@ import { footstepKind } from './ui/stepAudio'; // Drive52 w08 ford/johad voice r
 import { ShorTracker, type RepEvent } from './sim/reputation'; // Drive28 B56
 import { parSeconds, settle, quotePay, bestKey, routeDist, GOLD_FRAC, parcelPressLegal } from './sim/missions'; // Drive32 w20 par/pay; Drive42 w19 prompt legality
 import { OpeningDirector, openingStartBeat, OPENING_STAGE, SECOND_DOOR, AMRO, AMRO_TEACH } from './ui/opening'; // B55 + w10 Amro + Drive30 w01 stage
+import { armTitle, onTitleClear } from './ui/titleGate';
+import { installFocusResume, showFocusResume } from './ui/focusResume';
 import { mountTouch } from './ui/touch';
 import { promptOrder, type PromptAction } from './ui/promptPriority'; // Drive63 lane02 one prompt/tap/E priority
 import { appendToBody } from './ui/dom.ts'; // Drive45 w12 null-body append fix
@@ -155,6 +158,22 @@ const PROOF_CAM = params.has('cam') || params.has('camera');
 // and saveNow guards below — a staged pose must never overwrite (or
 // even load/purge) a real save via the 2s autosave or pagehide.
 const PROOF = params.has('proof');
+// Title gate mounts after audio exists so the dismiss click/key is
+// the gesture that calls audio.resume() (autoplay). Headless proof
+// boots (?auto/?talk/?at/?sit/?passenger/?cam/?proof) have no click
+// and must not wait. openingLive is the clock: the director object
+// is constructed later for wake staging, but opening.update does not
+// run until this flips — the opening starts only after the gesture.
+const headlessBoot = AUTO || TALK || params.has('at')
+  || params.has('sit') || params.has('passenger') || PROOF_CAM || PROOF;
+let openingLive = headlessBoot;
+if (!headlessBoot) {
+  armTitle();
+  installFocusResume();
+  onTitleClear(() => { void audio.resume(); openingLive = true; });
+} else {
+  installFocusResume();
+}
 let stageCam: { p: [number, number, number];
   t: [number, number, number] } | null = null;
 let stageFollow: { dist: number; yawOffDeg: number; camY: number;
@@ -165,37 +184,47 @@ let COARSE = matchMedia('(pointer:coarse)').matches; // touch labels in the cont
 matchMedia('(pointer:coarse)').addEventListener?.('change',
   e => { COARSE = e.matches; });
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-// Drive32 w03 VRAM: ?shadow=1024 (default) | 2048, ?pr=<max ratio>.
-// planRender caps pixelRatio (<=1.5) so est. VRAM <=96MB: at
-// 1920x1080 shadow1024 -> pr~0.821, est 96MB incl MSAA (Drive126
-// honest base 66.65 + shadow 8MB colour+depth). Shadow2048/1440p
-// floor pr at .75 and est busts the cap — renderPlan.overCap says
-// so. Resize re-plans. Drive177 FPS governor then steps pr DOWN
-// from the plan ratio under sustained load (?gov=0 opts out).
-const shadowMapSize = params.get('shadow') === '2048' ? 2048 : 1024;
-const maxPr = Math.min(2, Math.max(.5, parseFloat(params.get('pr') ?? '') || 1.5));
+const flags = parseRenderFlags(params);
+const ladder = qualityLadder(flags);
+const qAt = (level: number) => ladder[Math.min(level, ladder.length - 1)];
+// P0: hard PCF, 28 m box, MSAA off. ?shadow=soft restores PCFSoft+44 m
+// + legacy bias. ?shadow=2048 keeps the bigger map. ?shadow=0 disables
+// the pass. ?aa=1 is the discrete-GPU MSAA opt-in (context flag; the
+// governor cannot hot-swap it). Default max pixel ratio is 1 so 1080p
+// stays at pr<=1; ?pr= still overrides. planRender counts MSAA only
+// when ?aa=1, so the old 0.82 cap is the opt-in path, not the default.
+const shadowMapSize = flags.map;
+const aaOn = flags.aa;
+const prRaw = params.get('pr');
+const maxPr = prRaw
+  ? Math.min(2, Math.max(.5, parseFloat(prRaw) || 1))
+  : 1;
+const renderer = new THREE.WebGLRenderer({ antialias: aaOn });
 let renderPlan = planRender({ cssW: innerWidth, cssH: innerHeight,
-  devicePixelRatio, maxPixelRatio: maxPr, shadowMapSize });
+  devicePixelRatio, maxPixelRatio: maxPr, shadowMapSize, antialias: aaOn });
+// planRender floors at .75 so HUD text stays readable. An explicit
+// ?pr= is a measurement override and wins, including ?pr=0.5.
+if (prRaw) {
+  const forced = Math.min(2, Math.max(.25, parseFloat(prRaw) || 1));
+  renderPlan = { ...renderPlan, pixelRatio: forced };
+}
 renderer.setPixelRatio(renderPlan.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
-// Drive177 governor: 3s boot grace so shader-compile/GLB-load
-// spikes cannot step down before first drive. Realloc (setSize)
-// only on a level change, never per frame.
-const GOV_ON = params.get('gov') !== '0';
-let gov: GovState = { level: 0, emaMs: 16.7, dwellS: 0, coolS: 3 };
-const applyGov = () => {
-  renderer.setPixelRatio(govPixelRatio(renderPlan.pixelRatio, gov.level));
-  renderer.setSize(innerWidth, innerHeight);
-};
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Governor: 16.7 ms EMA for 2 s steps the ladder cheapest-first
+// (aniso 4->2->1, soft->hard, shadow box/map, parked proxy, foliage
+// cap). Recovery waits 8 s under 12 ms. 3 s boot grace. ?gov=0 freezes.
+const GOV_ON = flags.govOn;
+let gov: FpsGov = { level: 0, emaMs: 16.7, dwellS: 0, coolS: 3 };
+let anisoSweep = 0;
+renderer.shadowMap.enabled = flags.shadows;
+renderer.shadowMap.type = flags.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; // h14: Neutral left paint/glass dead; ACES+env below
 renderer.toneMappingExposure = GOLDEN.exposure; // Drive57 w05 (= FOG_DAY.expo)
 appendToBody(renderer.domElement);
 
 const scene = new THREE.Scene();
-const { sun, trees, skyMat } = buildWorld(scene, { shadowMapSize }); // w03 shadow option; Drive57 w05 skyMat for uDawn
+const { sun, trees, skyMat } = buildWorld(scene, { shadowMapSize });
+applyQuality(sun, renderer, scene, qAt(0), flags.shadows);
 const birds = initBirds(scene, { heightAt, // B46: 40 birds, 3 draws
   onScatter: (sp, n, x, z) => audio.scatterFlutter(sp, n, x, z) }); // Drive43 flutter wired
 // Drive29 w09: 17 animals, +6 draws. Drive30 w03: capsule colliders
@@ -1776,8 +1805,12 @@ addEventListener('keyup', e => {
   if (c) keys.delete(c);
   if (c === 'Space') releaseJump(heroJump); // Drive60 w08 short hop
 });
-addEventListener('blur', () => { keys.clear(); heldCanon.clear(); });
-addEventListener('visibilitychange', () => { if (document.hidden) {
+addEventListener('blur', () => {
+  showFocusResume(); // keyups while heldCanon still maps them
+  keys.clear(); heldCanon.clear();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) {
+  showFocusResume();
   keys.clear(); heldCanon.clear(); saveNow(); // w23: mobile OS may kill a hidden tab
   // without pagehide; hidden is the last reliable save point.
 } });
@@ -7245,12 +7278,21 @@ function frameBody(now: number) {
   updatePickup(dt); // Drive38 P01 FSM + align step-in, before substeps
   frames++; totalFrames++; fpsT += rawDt;
   if (fpsT >= .5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
-  // Drive177 governor feed: RAW frame ms; AUTO proof mode and
-  // tab-switch/stall spikes (rawDt>=.25) and first/negative frames
-  // excluded, so only sustained real load moves the ladder.
-  if (GOV_ON && !AUTO && rawDt > 0 && rawDt < .25) {
-    const r = govStep(gov, rawDt * 1000, rawDt); gov = r.state;
-    if (r.changed) applyGov();
+  // Drive177 governor feed: RAW frame ms. AUTO proof mode, tab-hide
+  // spikes (rawDt>=1s) and first/negative frames are excluded. A
+  // sustained 200-800 ms stall is the overload the ladder exists
+  // for, so it is not treated as a hitch.
+  if (GOV_ON && !AUTO && rawDt > 0 && rawDt < 1) {
+    const r = fpsGovStep(gov, rawDt * 1000, rawDt, ladder.length - 1);
+    gov = r.state;
+    if (r.changed) applyQuality(sun, renderer, scene, qAt(gov.level), flags.shadows);
+  }
+  if (qAt(gov.level).aniso < 4) {
+    anisoSweep += rawDt;
+    if (anisoSweep > 2) {
+      anisoSweep = 0;
+      applyAnisotropy(scene, qAt(gov.level).aniso);
+    }
   }
   if (msgT > 0) msgT -= dt;
   if (msgPrioT > 0) msgPrioT -= dt;
@@ -8773,7 +8815,8 @@ function frameBody(now: number) {
     parcelTooFast = !dlg && onFoot && md < 3.2 && Math.abs(v.speed) >= 2.2
       && (!carrying || missionKind === 'door');
     // B55: NO walk-past pickup/delivery — tryParcel (E/tap) owns it.
-    opening.update(dt, { carrying, deliveries,
+    // Clock stays held until the title gesture (audio.resume above).
+    if (openingLive) opening.update(dt, { carrying, deliveries,
       moved: Math.hypot(v.x - openingSpawn.x, v.z - openingSpawn.z),
       dakgharDist: Math.hypot(DAKGHAR.x - v.x, DAKGHAR.z - v.z),
       buffaloDist: Math.hypot(OPENING_STAGE.buffalo.x - v.x,
@@ -8989,12 +9032,12 @@ function frameBody(now: number) {
       * (dlg ? .4 : 1), dt);
   saveT += dt;
   if (saveT > 2) saveNow(); // h14 save: onFoot+parked (was respawning seated, fleet gone); drive12 writer above
-  // Player-following shadow frustum. B13 (L2 T6): snapped in light
-  // space by whole texels (testLoop snapSunToTexel) instead of 0.5 m
-  // world-axis steps, which slid the texel grid diagonally (swim) and
-  // jumped the 44 m edge in 0.5 m steps; the shader edge fade there
-  // turns the remaining edge crossing into an 8 m gradient.
-  snapSunToTexel(sun, v.x, v.z);
+  // Player-following shadow frustum. Snapped in light space by whole
+  // texels of the live box (28 m hard PCF default; 44 m if ?shadow=soft)
+  // instead of 0.5 m world-axis steps. The edge-fade shader is still
+  // compiled against the 44 m box, so the fade band is ~5 m on the
+  // 28 m map rather than 8 m. Not a gameplay change.
+  snapShadowTexel(sun, v.x, v.z);
 
   trees.update(simT);
   birds.step(dt, { x: v.x, z: v.z, speed: v.speed, onFoot }); // B46
@@ -9263,6 +9306,7 @@ function frameBody(now: number) {
   updateHouseInstances(cam, sun); // w11 shadow-frustum keep
   updateRoadProps(Math.min(dt, .05));
   updateWorldInstances(cam, sun); // Drive30 w02 horizon/tuft/wear/tree compaction
+  capFoliage(trees.group, qAt(gov.level).foliage);
   // Drive59 w10: whole-cull parked/traffic gaadis past 170 m
   // (re-show 160 m hysteresis; fog 85-340 m, so ~1/3 fogged at
   // cull). Sim/colliders/prompts untouched — visibility only.
@@ -9348,10 +9392,16 @@ function frameBody(now: number) {
     airY: +(jump.mode === 'ground' ? 0 : jump.y - foot.supportY).toFixed(3),
     mantleId: jump.mantle?.id ?? null,
     vramMB: +vramCache!.totalMB.toFixed(1), // w05 vs <=96MB cap
-    pixelRatio: +renderPlan.pixelRatio.toFixed(3), // w03 plan proof
+    pixelRatio: +renderer.getPixelRatio().toFixed(3),
     gov: { level: gov.level, emaMs: +gov.emaMs.toFixed(1),
-      pr: renderer.getPixelRatio() }, // Drive177 governor proof
-    shadowMapSize, vramCapMB: VRAM_CAP_MB,
+      pr: renderer.getPixelRatio(), aniso: qAt(gov.level).aniso,
+      step: qAt(gov.level).label, parkedM: qAt(gov.level).parkedM,
+      foliage: qAt(gov.level).foliage, on: GOV_ON,
+      msaa: aaOn ? 'on' : 'off' },
+    shadowMapSize: sun.shadow.mapSize.x,
+    shadowType: flags.shadows ? (qAt(gov.level).soft ? 'pcfsoft' : 'pcf') : 'off',
+    shadowHalf: Math.abs((sun.shadow.camera as THREE.OrthographicCamera).right),
+    aa: aaOn, vramCapMB: VRAM_CAP_MB,
     // Drive36 w05: caps 130 draws / 300k tris / 96MB on renderer.info
     // totals (main + shadow). Capture gates assert perfBudget.ok.
     perfBudget: assessPerfBudget({ draws: renderer.info.render.calls,
@@ -9684,10 +9734,14 @@ addEventListener('resize', () => {
   applySettings(); // w10 HUD scale viewport cap
   fitCam();
   cam.updateProjectionMatrix();
-  renderPlan = planRender({ cssW: innerWidth, cssH: innerHeight, // w03
-    devicePixelRatio, maxPixelRatio: maxPr, shadowMapSize });
-  // Drive177: new viewport gets a fresh ladder from the honest
-  // plan ratio (ema kept, 2s grace before any step).
+  renderPlan = planRender({ cssW: innerWidth, cssH: innerHeight,
+    devicePixelRatio, maxPixelRatio: maxPr, shadowMapSize, antialias: aaOn });
+  if (prRaw) {
+    const forced = Math.min(2, Math.max(.25, parseFloat(prRaw) || 1));
+    renderPlan = { ...renderPlan, pixelRatio: forced };
+  }
   gov = { level: 0, emaMs: gov.emaMs, dwellS: 0, coolS: 2 };
-  applyGov();
+  renderer.setPixelRatio(renderPlan.pixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+  applyQuality(sun, renderer, scene, qAt(0), flags.shadows);
 });

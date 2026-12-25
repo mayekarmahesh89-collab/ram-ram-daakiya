@@ -154,7 +154,7 @@ export class PedalTeach {
     if (this.mashing())
       return `Bahut tez dabaa rahe ho — taal rakho, ${key} ~2 baar/sec`;
     if (this.holding())
-      return `${key} dabaye rakha hai — chhodo-dabao, chhodo-dabao! Taal se tez chalegi`;
-    return `${key} dabaa-dabaa ke pedal karo — dabaye rakhne se dheere, taal (~2/sec) se tez`;
+      return `${key} dabaye rakha = cruise (par). Dabaa-dabaa (~2/sec) = gold`;
+    return `${key} dabaa-dabaa ke pedal karo — dabaye rakhne se par, taal (~2/sec) se gold`;
   }
 }

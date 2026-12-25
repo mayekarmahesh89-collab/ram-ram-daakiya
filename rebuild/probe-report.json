@@ -1,0 +1,602 @@
+{
+  "probe": "penetration-probe B19/60 (L3 §3)",
+  "manifest": "shipped registry (buildWorld headless, t=0 placeholder state)",
+  "seed": 29,
+  "substepTravelCap": 0.25,
+  "verdict": "ZERO — all layers pass",
+  "layers": {
+    "L1": {
+      "solids": 1303,
+      "covered": 1303,
+      "coveragePct": 100,
+      "failures": 0
+    },
+    "L2": {
+      "gridPoints": 387354,
+      "triStep": 0.25,
+      "mapStep": 0.5,
+      "maxResidual": 0.71,
+      "overlaps": 876,
+      "failures": 0
+    },
+    "L3": {
+      "aimedRuns": 60000,
+      "aimedBudget": 60000,
+      "targets": 586,
+      "traverses": 0,
+      "squeezes": 3857,
+      "substeps": 2445256,
+      "maxResidual": 2.2,
+      "maxResNS": 0,
+      "doorsTested": 20,
+      "parapets": 6,
+      "failures": 0
+    },
+    "L4": {
+      "status": "manifest-only — screenshots owed by B6 overlay builder; headless PASS never signs off",
+      "overlay": {
+        "flag": "?colliders=1",
+        "colours": {
+          "hard": "red",
+          "steppable": "green",
+          "climbable": "green",
+          "soft": "yellow",
+          "pushable": "blue",
+          "nonSolid": "grey",
+          "trigger": "grey"
+        }
+      },
+      "screenshotMatrix": [
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 0,
+          "url": "?colliders=1&cam=0.0,8,50.0",
+          "camera": {
+            "pos": [
+              0,
+              8,
+              50
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 45,
+          "url": "?colliders=1&cam=-5.3,8,62.7",
+          "camera": {
+            "pos": [
+              -5.27,
+              8,
+              62.73
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 90,
+          "url": "?colliders=1&cam=-18.0,8,68.0",
+          "camera": {
+            "pos": [
+              -18,
+              8,
+              68
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 135,
+          "url": "?colliders=1&cam=-30.7,8,62.7",
+          "camera": {
+            "pos": [
+              -30.73,
+              8,
+              62.73
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 180,
+          "url": "?colliders=1&cam=-36.0,8,50.0",
+          "camera": {
+            "pos": [
+              -36,
+              8,
+              50
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 225,
+          "url": "?colliders=1&cam=-30.7,8,37.3",
+          "camera": {
+            "pos": [
+              -30.73,
+              8,
+              37.27
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 270,
+          "url": "?colliders=1&cam=-18.0,8,32.0",
+          "camera": {
+            "pos": [
+              -18,
+              8,
+              32
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-0",
+          "angleDeg": 315,
+          "url": "?colliders=1&cam=-5.3,8,37.3",
+          "camera": {
+            "pos": [
+              -5.27,
+              8,
+              37.27
+            ],
+            "lookAt": [
+              -18,
+              0.8,
+              50
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 0,
+          "url": "?colliders=1&cam=16.0,8,44.7",
+          "camera": {
+            "pos": [
+              16,
+              8,
+              44.7
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 45,
+          "url": "?colliders=1&cam=10.7,8,57.4",
+          "camera": {
+            "pos": [
+              10.73,
+              8,
+              57.43
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 90,
+          "url": "?colliders=1&cam=-2.0,8,62.7",
+          "camera": {
+            "pos": [
+              -2,
+              8,
+              62.7
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 135,
+          "url": "?colliders=1&cam=-14.7,8,57.4",
+          "camera": {
+            "pos": [
+              -14.73,
+              8,
+              57.43
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 180,
+          "url": "?colliders=1&cam=-20.0,8,44.7",
+          "camera": {
+            "pos": [
+              -20,
+              8,
+              44.7
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 225,
+          "url": "?colliders=1&cam=-14.7,8,32.0",
+          "camera": {
+            "pos": [
+              -14.73,
+              8,
+              31.97
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 270,
+          "url": "?colliders=1&cam=-2.0,8,26.7",
+          "camera": {
+            "pos": [
+              -2,
+              8,
+              26.7
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-1",
+          "angleDeg": 315,
+          "url": "?colliders=1&cam=10.7,8,32.0",
+          "camera": {
+            "pos": [
+              10.73,
+              8,
+              31.97
+            ],
+            "lookAt": [
+              -2,
+              0.8,
+              44.7
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 0,
+          "url": "?colliders=1&cam=-22.0,8,2.0",
+          "camera": {
+            "pos": [
+              -22,
+              8,
+              2
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 45,
+          "url": "?colliders=1&cam=-27.3,8,14.7",
+          "camera": {
+            "pos": [
+              -27.27,
+              8,
+              14.73
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 90,
+          "url": "?colliders=1&cam=-40.0,8,20.0",
+          "camera": {
+            "pos": [
+              -40,
+              8,
+              20
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 135,
+          "url": "?colliders=1&cam=-52.7,8,14.7",
+          "camera": {
+            "pos": [
+              -52.73,
+              8,
+              14.73
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 180,
+          "url": "?colliders=1&cam=-58.0,8,2.0",
+          "camera": {
+            "pos": [
+              -58,
+              8,
+              2
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 225,
+          "url": "?colliders=1&cam=-52.7,8,-10.7",
+          "camera": {
+            "pos": [
+              -52.73,
+              8,
+              -10.73
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 270,
+          "url": "?colliders=1&cam=-40.0,8,-16.0",
+          "camera": {
+            "pos": [
+              -40,
+              8,
+              -16
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-vertex-2",
+          "angleDeg": 315,
+          "url": "?colliders=1&cam=-27.3,8,-10.7",
+          "camera": {
+            "pos": [
+              -27.27,
+              8,
+              -10.73
+            ],
+            "lookAt": [
+              -40,
+              0.8,
+              2
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 0,
+          "url": "?colliders=1&cam=-2.0,8,32.2",
+          "camera": {
+            "pos": [
+              -2,
+              8,
+              32.23
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 45,
+          "url": "?colliders=1&cam=-7.3,8,45.0",
+          "camera": {
+            "pos": [
+              -7.27,
+              8,
+              44.96
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 90,
+          "url": "?colliders=1&cam=-20.0,8,50.2",
+          "camera": {
+            "pos": [
+              -20,
+              8,
+              50.23
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 135,
+          "url": "?colliders=1&cam=-32.7,8,45.0",
+          "camera": {
+            "pos": [
+              -32.73,
+              8,
+              44.96
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 180,
+          "url": "?colliders=1&cam=-38.0,8,32.2",
+          "camera": {
+            "pos": [
+              -38,
+              8,
+              32.23
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 225,
+          "url": "?colliders=1&cam=-32.7,8,19.5",
+          "camera": {
+            "pos": [
+              -32.73,
+              8,
+              19.51
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 270,
+          "url": "?colliders=1&cam=-20.0,8,14.2",
+          "camera": {
+            "pos": [
+              -20,
+              8,
+              14.23
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        },
+        {
+          "district": "triangle-centroid",
+          "angleDeg": 315,
+          "url": "?colliders=1&cam=-7.3,8,19.5",
+          "camera": {
+            "pos": [
+              -7.27,
+              8,
+              19.51
+            ],
+            "lookAt": [
+              -20,
+              0.8,
+              32.233333333333334
+            ]
+          }
+        }
+      ],
+      "worstOffenderPoses": []
+    }
+  },
+  "worst20": [],
+  "failures": [],
+  "caveat": "Headless PASS is necessary, never sufficient — Ratin re-tests exact walk-through spots in real Chrome (Gate0).",
+  "elapsedMs": 17059
+}

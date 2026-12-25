@@ -111,9 +111,12 @@ const creepA = new Animals({ seed: 61 }); const creepGoat = creepA.snapshot().fi
 const creep = creepA.hitTest(creepGoat.x - .5, creepGoat.z, .2, 0, 900);
 ok('wB creep goat darts, no shor', !!creep && creep.tier === 'nudge' && creep.moved && creep.shor === 0, JSON.stringify(creep));
 
-// Fodder drop: grazers converge and eat
+// Fodder drop: grazers converge and eat. Drive126 compound keep-out
+// (insideHaveli = whole haveli, world x -10..6 z 28.5..41.5) made
+// cow.x+4 land inside a room; the cow was ejected to the veranda
+// and never ate. Drop west of the compound, still 4m from the cow.
 const cow = a.snapshot().find(o => o.sp === 'cow')!;
-const called = a.dropFodder(cow.x + 4, cow.z);
+const called = a.dropFodder(cow.x - 4, cow.z);
 run(a, 16);
 ok('fodder calls grazers, some eat', called >= 1 &&
   a.snapshot().some(o => o.state === 'eat' && o.graze > .8),

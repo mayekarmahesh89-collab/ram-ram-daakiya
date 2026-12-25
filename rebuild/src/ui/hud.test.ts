@@ -18,6 +18,12 @@ const base: HudState = {
   msg: '', msgOpacity: 1, loadError: '', debugLine: '',
   buildLabel: BUILD_LABEL,
 };
+{
+  const pile = 'W chalao · Q shove · X mukka · 1-9 gaadi badlo · Space drift · R rassi (tractor) · J diary';
+  const hidden = hudHtml({ ...base, hint: pile });
+  ok(hidden.includes('J diary') && hidden.includes('U controls'), 'J and U stay visible');
+  ok(!hidden.includes('Q shove') && !hidden.includes('X mukka') && !hidden.includes('1-9') && !hidden.includes('drift') && !hidden.includes('rassi'), 'verb pile hidden before diary or delivery 3');
+}
 const h = hudHtml(base);
 ok(h.includes(BUILD_LABEL), 'caller build label');
 ok(!hudHtml({ ...base, buildLabel: undefined }).includes('Drive'),
@@ -86,12 +92,17 @@ ok(hudHtml({ ...base, deliveries: 2, tLeftS: -7 }).includes('der +7s'),
   }
 }
 // Drive48: short-landscape override also divides by --hud-scale.
+// Assert the rule itself. A needle of `@media …{\n  /* Drive48` is
+// absent on this CRLF index.html even though the comment is there;
+// the behaviour is the scale division, not the comment splice.
 {
   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-  const seg = html.slice(html.indexOf('@media (max-height:500px){\n  /* Drive48'));
-  ok(seg.includes('56vw / var(--hud-scale,1)')
-    && seg.includes('176px / var(--hud-scale,1)'), // Drive90 short cap (was 204)
+  const ruleAt = html.indexOf('56vw / var(--hud-scale,1)');
+  ok(ruleAt > 0 && html.includes('176px / var(--hud-scale,1)'),
     'short-landscape hud max-width divided by hud-scale');
+  const shortAt = html.lastIndexOf('@media (max-height:500px)', ruleAt);
+  ok(shortAt > 0 && ruleAt - shortAt < 800,
+    'scale division lives in the short-height override');
   const k = 1.15, W = 480; // worst narrow landscape
   const scaledRight = 8 + k * Math.min(0.56 * W / k, 176 / k); // Drive90
   ok(scaledRight <= W - 10 - 68 - 10,
@@ -153,8 +164,9 @@ ok(!/NaN|Infinity/.test(hudHtml({ ...base, esc01: NaN })),
   ok(!seg.includes('pointer:coarse'), 'fine block does not touch coarse');
   // Cascade: after the max-height:500px HUD override, so the lane
   // wins in short narrow windows too.
-  ok(at > html.indexOf('@media (max-height:500px){\n  /* Drive48'),
-    'fine block after short-height override');
+  const shortRuleAt = html.indexOf('56vw / var(--hud-scale,1)');
+  ok(shortRuleAt > 0 && at > shortRuleAt,
+    'fine block after short-height hud-scale override');
   ok(seg.includes('min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(204px / var(--hud-scale,1)))'), // Drive81
     'fine HUD lane divided by hud-scale, desktop-capped');
   ok(seg.includes('.hud-top{flex-wrap:wrap;gap:8px;row-gap:1px}'),
@@ -535,3 +547,13 @@ console.log(`hud.test drive77 compact: PASS`);
     'credits body intact after pill shrink');
 }
 console.log(`hud.test drive81 occlusion: PASS`);
+import { quotePay, settle, type MissionSpec } from '../sim/missions.ts';
+{
+  const spec: MissionSpec = { kind: 'npc', dist: 151.7, urgent: false, parcelKind: '', streak: 0, izzat: 10 };
+  const q = quotePay(spec, 0);
+  const slip = hudHtml({ ...base, carrying: true, targetName: 'Amro' });
+  ok(slip.includes(`Gold ${Math.round(q.goldS)}s`) && slip.includes(`₹${q.gold}`), 'slip gold matches quote');
+  ok(slip.includes(`Par ${Math.round(q.parS)}s`) && slip.includes(`₹${q.par}`), 'slip par matches quote');
+  ok(slip.includes(`Late (after ${Math.round(q.parS)}s)`) && slip.includes(`₹${q.late}`), 'slip late matches quote');
+  settle(spec, q.parS, 0);
+}

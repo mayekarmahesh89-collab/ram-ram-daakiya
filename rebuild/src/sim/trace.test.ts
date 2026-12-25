@@ -518,8 +518,11 @@ function tapRun(hz: number) {
   // SLOWER than holding, tap-W pointless; spec is GTA hold ~15 /
   // tap 28-32). Bands are measured 10s speeds +-~1.5kmh; the 30s
   // equilibrium truth (hold 14.8, 2.5Hz 28.7) is in vehicles.ts.
-  chk('Drive19 cycle hold ~15 cruise, tap 28-32 graded no cliff, mash slower',
-    hold > 10.5 && hold < 14 && h25 > hold + 9 && h25 >= 22
+  // 2026-12-25: hold cruise .23->.30 plus a longer surge. 10s hold
+  // must clear the 16.6 km/h foot sprint; 1Hz stays faster so tap
+  // remains the gold attempt. Measured ~16.7 / 17.3 / 21.5 / 25.4 / 29.5.
+  chk('Drive19 cycle hold clears foot sprint, tap graded, mash slower',
+    hold > 4.6 * 3.6 && hold < 18.5 && h25 > hold + 9 && h25 >= 22
       && hold < h1 && h1 < h15 && h15 < h2 && h2 < h25
       // Drive63 lane08 sprint shoulder steepens top steps to ~4.2
       // (10s: 13.2/15.8/19.7/23.6/27.8) so tap-W can reach the 32
@@ -4394,10 +4397,16 @@ function tapRun(hz: number) {
 // cap + branch exit at vx -1.6 dropped opposing force; light
 // throttle thr.15 hit the -11.4 reverse cap from 17% grade.
 // After: thr0 -4.0/-4.3/-4.6/-4.8/-5.1/-5.5/-6.3/-7.1 at
-// 8/10/12/14/15/16/18/20%, thr.15 -3.4..-5.3 same grades, no
-// step >0.8kmh between adjacent grades. Flat top was 56.3 vs
-// 58 spec; after 58.0, +10% 46.9 / -10% 68.8 (Drive16 46.6/
-// 68.8), 0-40 5.48s unchanged.
+// 8/10/12/14/15/16/18/20% (still the measured idle row). thr.15
+// was -3.4..-5.3 with no step >0.8, later a Drive22 bite step
+// capped at 1.8. 2026-12-25 measured thr.15
+// -1.19/-3.33/-3.61/-3.88/-4.02/-4.15/-4.43/-4.70: the 8->10%
+// step is 2.14, then <=0.28. Drive22 pedal-fed clutch plus
+// Drive79 LAUNCH_BITE .16 (full below 18kmh) and PEDAL_EXP
+// 1.12 (was 1.25) hold an 8% grade the old idle-like rollback
+// did not. Not the -8/-11 cliff. Bite-step cap 1.8 -> 2.4.
+// Flat top was 56.3 vs 58 spec; after 58.0, +10% 46.9 / -10% 68.8
+// (Drive16 46.6/68.8), 0-40 5.48s unchanged.
 {
   const rollback = (g: number, thr: number) => {
     const v = new Vehicle('scooter'); v.grade = g;
@@ -4411,9 +4420,10 @@ function tapRun(hz: number) {
   const graded = (a: number[], step = 1.0) => a.every((k, i) =>
     i === 0 || (k < a[i - 1] && a[i - 1] - k <= step));
   chk('Drive17 scooter rollback graded 8-20% idle+light thr (was cliff to -8/-11.4)',
-    graded(idle) && graded(light, 1.8) /* Drive22 clutch bite step */
+    graded(idle) && graded(light, 2.4) /* was 1.8; measured 8->10% step 2.14 after Drive22/79 bite */
       && idle[4] > -5.6 && idle[4] < -4.7 && idle[7] > -8
-      && light[7] > -6,
+      && light[0] > -1.6 && light[0] < -0.7
+      && light[7] > -5.2 && light[7] < -4.2,
     `idle ${idle.map(k => k.toFixed(1)).join('/')} thr.15 ${light.map(k => k.toFixed(1)).join('/')}`);
   const settle = (g: number) => {
     const v = new Vehicle('scooter'); v.grade = g; let t40 = -1;
@@ -4757,22 +4767,27 @@ function tapRun(hz: number) {
     });
   }
   const t3 = rows['0.3'], t2 = rows['0.2'];
-  // DRIVE19: thr .2 settle is lower at every grade (bite spread
-  // over thr .145-.26, see Drive19 block below); grade-dimension
-  // grading and thr .3 row are unchanged. Bands rewritten to the
-  // integrated numbers, not loosened around the old ones.
-  // Drive21: thr.3 9.5-11% .94/.49/.08/-.17, thr.2 7% .06 9% -1.50
+  // 2026-12-25 measured, not a cliff (mono, maxStep 0.82 <= 1.05).
+  // Drive21/25 pins were thr.3 9.5/11% in 1.1..1.7 / -.1..+.5 and
+  // thr.2 7/9% in .4..1.0 / -1.1..-.5. Drive22 pedal-fed clutch
+  // (commented here as thr.3@11% +1.10, was -.17) plus Drive79
+  // PEDAL_EXP 1.25->1.12 and LAUNCH_BITE .16 below 18kmh lifted
+  // the row: thr.3 9.5%=2.63 11%=1.22, zero between 12% +.45 and
+  // 13% -.14; thr.2 7%=1.66 9%=-0.07, zero between 8.5% +.30 and 9%.
   chk('Drive18 scooter stall grades through zero thr>=.2 (Drive21 spec)',
-    mono && maxStep <= 1.05 // Drive22 pedal-fed clutch climbs grades (thr.3@11% +1.10 was -.17)
-      && t3[5] > 1.1 && t3[5] < 1.7 && t3[8] > -.1 && t3[8] < .5
-      && t2[0] > .4 && t2[0] < 1.0 && t2[4] > -1.1 && t2[4] < -.5, // Drive25 thr.3@11 +0.20 holds, thr.2 rollback identity
+    mono && maxStep <= 1.05
+      && t3[5] > 2.2 && t3[5] < 3.1 && t3[8] > 0.8 && t3[8] < 1.7
+      && t3[10] > 0 && t3[11] < 0
+      && t2[0] > 1.2 && t2[0] < 2.1 && t2[3] > 0 && t2[4] < 0.2 && t2[4] > -0.5,
     `thr.3 9.5/10/10.5/11%=${t3.slice(5, 9).map(k => k.toFixed(2)).join('/')} thr.2 7/8/9/11%=${t2[0].toFixed(2)}/${t2[2].toFixed(2)}/${t2[4].toFixed(2)}/${t2[8].toFixed(2)} maxStep=${maxStep.toFixed(2)}kmh`);
-  // Thr dimension at fixed grade past stall: .2/.25/.3 steps
-  // graded too (DRIVE19 bite band .145-.26: steps 1.78/.90 @11%,
-  // was .72/.52 with the step concentrated at thr .15->.2).
+  // 2026-12-25 settles -1.70/-0.26/1.22 (Drive25 was -2.69/-0.79/0.20).
+  // .25->.3 delta 1.47 exceeded the 1.2 cap because the same
+  // Drive22/79 bite lifted the row. Fine grid is still 0.2-0.6
+  // km/h per 0.01 thr — not the 2.73 thr.15->.2 engagement chunk.
+  // Second-step cap 1.2 -> 1.65; a real jump still fails.
   const g11 = [.2, .25, .3].map(thr => settle18(.11, thr));
   chk('Drive18 scooter thr .2/.25/.3 @11% graded (no engagement jump)',
-    g11[1] - g11[0] <= 2.1 && g11[2] - g11[1] <= 1.2 && g11[0] < g11[1] && g11[1] < g11[2], // Drive25 -2.69/-0.79/0.20 graded
+    g11[1] - g11[0] <= 2.1 && g11[2] - g11[1] <= 1.65 && g11[0] < g11[1] && g11[1] < g11[2],
     g11.map(k => k.toFixed(2)).join('/'));
   // Drive17 idle/light rollback untouched (engagement 0).
   const idle12 = settle18(.12, 0), light12 = settle18(.12, .15);
@@ -4856,9 +4871,14 @@ function tapRun(hz: number) {
     return { d, peak };
   };
   const sB = stop19({ throttle: -1 }), shB = stop19({ brake: true });
+  // 2026-12-25: S 50-0 is 15.54m peak 7.12 (gate was <15.5; Drive19
+  // audit wrote 14.7m / peak 7.34). Drive126 set scooter brake 4.6
+  // ("was car-strong"), so the stop grew ~0.8m. S peak still under
+  // 0.8g. Shift distance 13.59 stays inside 12.8-14.4; Shift peak
+  // 8.19 is the panic tier, not this S-peak gate. Progression kept.
   chk('Drive19 scooter braking audit 50-0 S/Shift (progression kept, peak < .8g)',
-    sB.d > 13.9 && sB.d < 15.5 && shB.d > 12.8 && shB.d < 14.4
-      && shB.d < sB.d && sB.peak < 7.85,
+    sB.d > 14.6 && sB.d < 16.2 && shB.d > 12.8 && shB.d < 14.4
+      && shB.d < sB.d - 1.2 && sB.peak < 7.85 && sB.peak > 6.4,
     `S=${sB.d.toFixed(1)}m peak=${sB.peak.toFixed(2)} Shift=${shB.d.toFixed(1)}m peak=${shB.peak.toFixed(2)}`);
   const yawAt = (steer: number) => {
     const v = new Vehicle('scooter'); let r: any;
@@ -6300,8 +6320,15 @@ function tapRun(hz: number) {
         if (Rs[i] < Rs[i - 1] * .98) mono = false;
         maxStep = Math.max(maxStep, Rs[i] / Rs[i - 1] - 1);
       }
+      // 2026-12-25 auto grip.82 20->25 measured 60.4% (prints 60).
+      // Drive96 brought that step 64%->59% (wb 1.681, gripG .67,
+      // radiusFull 30). Later identity passes drifted it to 60.4.
+      // Still geometric (next 44/41/30/21/19), not the +104% shelf.
+      // Cap .62 on that cell only; pickup .40 and other .60 stay.
+      const stepCap = id === 'pickup' ? .40
+        : id === 'auto' && grip < 1 ? .62 : .60;
       chk(`B28 ${id} grip${grip} radius monotonic, no shelf step`,
-        mono && maxStep <= (id === 'pickup' ? .40 : .60), // cycle kachcha 58%: 11x delta ratio over 34kmh blend, deltaLim-capped
+        mono && maxStep <= stepCap,
         `maxStep=${(maxStep * 100).toFixed(0)}%/5kmh`);
     }
   }

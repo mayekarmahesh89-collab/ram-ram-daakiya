@@ -20,11 +20,11 @@ chk('routeDist Peepal 151.7 (straight 107.6)', Math.abs(routeDist(-18,50,52.3,-3
 chk('routeDist Nahar 116.0 via culvert', Math.abs(routeDist(-18,50,0,-44)-116)<.1);
 chk('routeDist Khet 111.6 via ford', Math.abs(routeDist(-18,50,-50.2,-29.4)-111.6)<.1);
 chk('routeDist same-side = straight', Math.abs(routeDist(-18,50,-12,49.5)-6.02)<.1);
-chk('Amro par 77.7s: hold-W 55.8 fast, gold 48.2 tap-only',
-  Math.abs(parSeconds(151.7,false)-77.7)<.1 && 55.8<parSeconds(151.7,false)
-  && 36.4<.62*parSeconds(151.7,false) && 55.8>.62*parSeconds(151.7,false));
-chk('urgent Peepal par 55.9/gold 34.7: scooter gold, tap fast',
-  Math.abs(parSeconds(151.7,true)-55.9)<.1 && 25.7<.62*parSeconds(151.7,true)
+chk('Amro par 65.6s: hold-W ~48s fast, gold 40.7 tap-only',
+  Math.abs(parSeconds(151.7,false)-65.6)<.1 && 48<parSeconds(151.7,false)
+  && 36.4<.62*parSeconds(151.7,false) && 48>.62*parSeconds(151.7,false));
+chk('urgent Peepal par 47.2/gold 29.3: scooter gold, tap fast',
+  Math.abs(parSeconds(151.7,true)-47.2)<.1 && 25.7<.62*parSeconds(151.7,true)
   && 36.4<parSeconds(151.7,true));
 chk('heavy par x1.15, fragile x1.05',
   Math.abs(parSeconds(100,false,'heavy')-1.15*parSeconds(100,false))<1e-9

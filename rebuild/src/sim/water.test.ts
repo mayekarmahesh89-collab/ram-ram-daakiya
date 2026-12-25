@@ -53,8 +53,13 @@ function drive(id: VehicleId, z: Zone, vx0: number,
       * Math.tanh(vx / .3);
     let a = aDrive + out.dragAccel + out.suctionAccel - roll;
     // Coulomb suction/roll cannot push vx through zero against intent.
-    if (Math.abs(vx) < .05 && Math.sign(a) !== Math.sign(th) && th !== 0)
+    // Also kill the residual crawl: zeroing only `a` left vx at the
+    // 0.05 gate, and 25s of that walked a bogged auto the last 0.5m
+    // out of the canal (model had bogged=true, suction -2.6).
+    if (Math.abs(vx) < .05 && Math.sign(a) !== Math.sign(th) && th !== 0) {
       a = Math.min(0, a) * (th > 0 ? 0 : 1) + Math.max(0, a) * (th < 0 ? 0 : 1);
+      vx = 0;
+    }
     vx += a * DT; x += vx * DT;
     if (x > 0 && x < z.width) minVxWet = Math.min(minVxWet, vx);
     if (!vxExit && x >= z.width) vxExit = vx; // at far bank, pre dry accel

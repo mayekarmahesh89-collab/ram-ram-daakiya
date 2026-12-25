@@ -23,7 +23,7 @@ const run = (p: PedalTeach, secs: number, o: any = {}) => {
   assert.equal(p.line(ctx()), null); // settle: entry prompt owns screen
   run(p, PEDAL_TEACH.settleS + 0.1);
   assert.match(p.line(ctx())!, /W dabaa-dabaa ke pedal/);
-  assert.match(p.line(ctx())!, /dabaye rakhne se dheere/);
+  assert.match(p.line(ctx())!, /dabaye rakhne se par/);
   // stable string per state (aria-live must not re-announce per frame)
   assert.equal(p.line(ctx()), p.line(ctx()));
   // remapped forward key + touch label follow the binding
@@ -45,9 +45,9 @@ const run = (p: PedalTeach, secs: number, o: any = {}) => {
   run(p, 1, { throttleHeld: true });
   assert.match(p.line(ctx({ throttleHeld: true }))!, /dabaa-dabaa/); // not yet (<1.5s)
   run(p, 1, { throttleHeld: true }); // >1.5s continuous, no taps
-  assert.match(p.line(ctx({ throttleHeld: true }))!, /dabaye rakha hai — chhodo-dabao/);
+  assert.match(p.line(ctx({ throttleHeld: true }))!, /dabaye rakha = cruise/);
   p.noteTap(); // fresh tap: no longer "holding"
-  assert.ok(!/dabaye rakha hai/.test(p.line(ctx({ throttleHeld: true }))!),
+  assert.ok(!/dabaye rakha = cruise/.test(p.line(ctx({ throttleHeld: true }))!),
     'tap clears hold escalation');
 }
 

@@ -1,0 +1,377 @@
+{
+  "tool": "qa:session",
+  "startedAt": "2026-12-25T13:32:15.390Z",
+  "finishedAt": "2026-12-25T13:36:14.627Z",
+  "configuredMinutes": 1,
+  "budgetSec": 60,
+  "playedSec": 69.7,
+  "durationSec": 239.2,
+  "url": "http://127.0.0.1:63599/?debug=1",
+  "chrome": "C:\\Users\\ratin\\AppData\\Local\\ms-playwright\\chromium-1260\\chrome-win64\\chrome.exe",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "dist": "C:\\Users\\ratin\\AppData\\Local\\hermes\\cache\\scratch\\rrd\\rebuild\\dist",
+  "reportMd": "C:\\Users\\ratin\\AppData\\Local\\hermes\\cache\\scratch\\rrd\\rebuild\\tools\\qa\\reports\\session.md",
+  "reportJson": "C:\\Users\\ratin\\AppData\\Local\\hermes\\cache\\scratch\\rrd\\rebuild\\tools\\qa\\reports\\session.json",
+  "exitCode": 1,
+  "result": "fail",
+  "checks": [
+    {
+      "id": "raf_unpumped",
+      "status": "pass",
+      "detail": "frames 2 -> 48 fps=10 with zero beginFrame/screenshot pumps"
+    },
+    {
+      "id": "input_reaches_listener",
+      "status": "pass",
+      "detail": "bubble window keydown saw trusted KeyW via page.keyboard; focus=true active=BODY"
+    },
+    {
+      "id": "hero_moved",
+      "status": "pass",
+      "detail": "max displacement from spawn 5.41m (spawn -16.2,54 final -16.1,48.8)"
+    },
+    {
+      "id": "keys_cleared_on_blur",
+      "status": "pass",
+      "detail": "method=second-tab did not emit blur; window.blur() + dispatched Event(blur) because window.blur() did not show #focus-resume preMove=0.45m during=0.00m kmh=0.1 overlay=flex hidden=false focus=true blurEvent=true"
+    },
+    {
+      "id": "click_to_resume",
+      "status": "pass",
+      "detail": "overlayWasUp=true click=true overlayAfter=none afterClickMove=0.95m"
+    },
+    {
+      "id": "parcel_pickup",
+      "status": "fail",
+      "detail": "attempt=2 arrived=true walkDist=0.320156211871642 faceDeg=null pickup=idle carrying=false d=0.84 hud=On footDrive127+walkfix · U controls · J diary0 km/h↑Parcel uthao — Dakghar2mIzzatShor₹0WASD chalo · Shift daud · T baat · E parcel/gaadi · "
+    },
+    {
+      "id": "parcel_drop",
+      "status": "fail",
+      "detail": "cannot drop: parcel was never picked up"
+    },
+    {
+      "id": "diary_opened",
+      "status": "fail",
+      "detail": "not run"
+    },
+    {
+      "id": "vehicle_acquired",
+      "status": "fail",
+      "detail": "enterBlocked until parcel is carried; 1 not sent"
+    },
+    {
+      "id": "drove",
+      "status": "fail",
+      "detail": "skipped"
+    },
+    {
+      "id": "vehicle_switched",
+      "status": "fail",
+      "detail": "skipped"
+    },
+    {
+      "id": "canvas_resized",
+      "status": "pass",
+      "detail": "1280x720 css 1280x720"
+    },
+    {
+      "id": "depth_shader",
+      "status": "fail",
+      "detail": "swiftshader default before=2 after=0; shadow0 before=0 after=0; THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false Material Name: Material Type: MeshDepthMaterial Program Info Log: "
+    },
+    {
+      "id": "no_console_errors",
+      "status": "fail",
+      "detail": "1 unique error(s); errnote=none"
+    },
+    {
+      "id": "no_failed_requests",
+      "status": "fail",
+      "detail": "1 failed request(s) listed below"
+    }
+  ],
+  "consoleErrors": [
+    {
+      "text": "Failed to load resource: the server responded with a status of 404 (Not Found) @ http://127.0.0.1:63599/favicon.ico",
+      "count": 2,
+      "source": "console"
+    }
+  ],
+  "consoleWarnings": [
+    {
+      "text": "seeded vehicle relocated pickup -3 51 -> -1.9393398282201786 52.06066017177982 1.5m prop @ http://127.0.0.1:63599/assets/index-CT61BCwX.js:4695",
+      "count": 1,
+      "source": "console"
+    },
+    {
+      "text": "seeded vehicle relocated bus 22 -54 -> 22 -57 3.0m prop @ http://127.0.0.1:63599/assets/index-CT61BCwX.js:4695",
+      "count": 1,
+      "source": "console"
+    },
+    {
+      "text": "seeded vehicle relocated ttruck -45 -70 -> -43.93933982822018 -71.06066017177982 1.5m prop @ http://127.0.0.1:63599/assets/index-CT61BCwX.js:4695",
+      "count": 1,
+      "source": "console"
+    },
+    {
+      "text": "house front-door tri cut: wall dropped 5 @ http://127.0.0.1:63599/assets/index-CT61BCwX.js:4108",
+      "count": 1,
+      "source": "console"
+    }
+  ],
+  "failedRequests": [
+    {
+      "url": "http://127.0.0.1:63599/favicon.ico",
+      "status": 404,
+      "error": "console",
+      "count": 2
+    }
+  ],
+  "shader": {
+    "beforeTitle": [],
+    "afterTitle": [],
+    "diagnosis": "BLOCKER on SwiftShader, not on this session's ANGLE D3D11 browser. Session launch uses --use-angle=d3d11 and did not log MeshDepthMaterial VALIDATE_STATUS (before-title=0, after-title=0). Same chromium-1260 with --use-gl=swiftshader, ?debug=1: before-title=2 after-title=0, shadowType=pcf. ?shadow=0 on that SwiftShader binary: shadowType=off, shader errors before=0 after=0 (title dismissed=false). Control, three r170, stock MeshDepthMaterial plus an animal-style onBeforeCompile depth material, shadow map on: no shader error and glError 0 on swiftshader and on Chrome ANGLE (AMD Radeon 860M D3D11). The game on that Chrome binary also did not emit it. Classification: SwiftShader VALIDATE_STATUS false on the game shadow depth program, empty Program Info Log. Not a stock MeshDepthMaterial compile failure. Not reproduced on normal Chrome. shadow=0 removes the pass and the error on this binary. Not a clean run.",
+    "probes": [
+      {
+        "label": "swiftshader-default-shadow",
+        "query": "debug=1",
+        "before": [
+          {
+            "text": "THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false\n\nMaterial Name: \nMaterial Type: MeshDepthMaterial\n\nProgram Info Log: \n\n"
+          },
+          {
+            "text": "THREE.WebGLProgram: Shader Error 1282 - VALIDATE_STATUS false\n\nMaterial Name: \nMaterial Type: MeshDepthMaterial\n\nProgram Info Log: \n\n"
+          }
+        ],
+        "after": [],
+        "beforeState": {
+          "shadowType": "pcf",
+          "frames": 24,
+          "title": true
+        },
+        "afterState": {
+          "shadowType": "pcf",
+          "frames": 35,
+          "title": true
+        }
+      },
+      {
+        "label": "swiftshader-shadow0",
+        "query": "debug=1&shadow=0",
+        "before": [],
+        "after": [],
+        "beforeState": {
+          "shadowType": "off",
+          "frames": 10,
+          "title": true
+        },
+        "afterState": {
+          "shadowType": "off",
+          "frames": 22,
+          "title": true
+        }
+      }
+    ]
+  },
+  "actions": [
+    {
+      "name": "alt-tab/blur and click-to-resume",
+      "ok": true,
+      "detail": "method=second-tab did not emit blur; window.blur() + dispatched Event(blur) because window.blur() did not show #focus-resume preMove=0.45m during=0.00m kmh=0.1 overlay=flex hidden=false focus=true blurEvent=true | overlayWasUp=true click=true overlayAfter=none afterClickMove=0.95m"
+    },
+    {
+      "name": "walk and pick up parcel",
+      "ok": false,
+      "detail": "attempt=2 arrived=true walkDist=0.320156211871642 faceDeg=null pickup=idle carrying=false d=0.84 hud=On footDrive127+walkfix · U controls · J diary0 km/h↑Parcel uthao — Dakghar2mIzzatShor₹0WASD chalo · Shift daud · T baat · E parcel/gaadi · "
+    },
+    {
+      "name": "interact (T)",
+      "ok": false,
+      "detail": "no parcel in hand; T not treated as a drop"
+    },
+    {
+      "name": "open diary (J)",
+      "ok": false,
+      "detail": "not run"
+    },
+    {
+      "name": "acquire vehicle (1)",
+      "ok": false,
+      "detail": "enterBlocked until parcel is carried; 1 not sent"
+    },
+    {
+      "name": "drive",
+      "ok": false,
+      "detail": "skipped"
+    },
+    {
+      "name": "switch vehicle",
+      "ok": false,
+      "detail": "skipped"
+    },
+    {
+      "name": "drop parcel at Amro",
+      "ok": false,
+      "detail": "cannot drop: parcel was never picked up"
+    }
+  ],
+  "input": {
+    "method": "playwright.page.keyboard",
+    "reachedGame": true,
+    "trusted": true,
+    "alternativesTried": [
+      "removed 1 leaked window capture keydown listener(s) that stopImmediatePropagation after title dismiss; retried page.keyboard"
+    ],
+    "boot": {
+      "frames": 48,
+      "fps": 10,
+      "framesAtFirst": 2,
+      "rafOk": true,
+      "x": -16.2,
+      "z": 54
+    },
+    "titleDismiss": {
+      "clicked": true,
+      "stillUp": false
+    },
+    "captureRelease": [
+      {
+        "removed": 1,
+        "swallow": {
+          "code": "KeyW",
+          "trusted": true,
+          "target": "BODY",
+          "title": false,
+          "t": 32417.100000023842
+        },
+        "bubble": 0,
+        "title": false
+      },
+      {
+        "removed": 0,
+        "swallow": null,
+        "bubble": 1,
+        "title": false
+      }
+    ],
+    "firstAttempt": {
+      "dist": 1.005,
+      "reached": true,
+      "tail": [
+        {
+          "type": "keydown",
+          "code": "KeyW",
+          "key": "w",
+          "trusted": true,
+          "repeat": false,
+          "capture": true,
+          "stopped": false,
+          "target": "BODY",
+          "active": "BODY",
+          "hasFocus": true,
+          "hidden": false
+        },
+        {
+          "type": "keydown",
+          "code": "KeyW",
+          "key": "w",
+          "trusted": true,
+          "repeat": false,
+          "capture": false,
+          "stopped": false,
+          "target": "BODY",
+          "active": "BODY",
+          "hasFocus": true,
+          "hidden": false
+        },
+        {
+          "type": "keyup",
+          "code": "KeyW",
+          "key": "w",
+          "trusted": true,
+          "repeat": false,
+          "capture": false,
+          "stopped": false,
+          "target": "BODY",
+          "active": "BODY",
+          "hasFocus": true,
+          "hidden": false
+        },
+        {
+          "type": "keydown",
+          "code": "KeyW",
+          "key": "w",
+          "trusted": true,
+          "repeat": false,
+          "capture": true,
+          "stopped": false,
+          "target": "BODY",
+          "active": "BODY",
+          "hasFocus": true,
+          "hidden": false
+        },
+        {
+          "type": "keydown",
+          "code": "KeyW",
+          "key": "w",
+          "trusted": true,
+          "repeat": false,
+          "capture": true,
+          "stopped": false,
+          "target": "BODY",
+          "active": "BODY",
+          "hasFocus": true,
+          "hidden": false
+        },
+        {
+          "type": "keydown",
+          "code": "KeyW",
+          "key": "w",
+          "trusted": true,
+          "repeat": false,
+          "capture": false,
+          "stopped": false,
+          "target": "BODY",
+          "active": "BODY",
+          "hasFocus": true,
+          "hidden": false
+        }
+      ],
+      "focus": true,
+      "active": "BODY",
+      "title": false,
+      "fps": 60,
+      "frames": 252
+    },
+    "focus": {
+      "hasFocus": true,
+      "active": "BODY",
+      "hidden": false
+    }
+  },
+  "notes": [
+    "rAF is the page's own scheduler. This harness does not call HeadlessExperimental.beginFrame and does not pump screenshots to tick the sim.",
+    "Keys go through Playwright page.keyboard (trusted Input events with focus emulation). Raw CDP Input.dispatchKeyEvent and page.evaluate KeyboardEvent are not used to drive the game.",
+    "Fresh context, so the opening plays from the title gate. No gameplay source is patched.",
+    "Blur/alt-tab is a second tab brought to front, then window.blur() if headless did not emit blur. It is not an OS Alt-Tab.",
+    "If the title card is click-dismissed, its capture keydown listener is not removed by the build and keeps calling stopImmediatePropagation. The harness removes that leaked listener, then continues with page.keyboard. It does not inject a synthetic KeyboardEvent into the game listener.",
+    "Vehicle switch is blocked until the Dakghar parcel is carried (opening.enterBlocked). Diary J is blocked while opening.suppressHud (wake/ramesh/pickup).",
+    "Cause: after click-dismiss, title-gate keeps a window capture keydown that always calls stopImmediatePropagation. page.keyboard events are trusted and focused (target BODY, hasFocus true) but never reach the game bubble listener. Working alternative: remove that leaked capture listener, then page.keyboard. Movement counts only if the bubble listener receives the trusted key and __state position changes. No synthetic KeyboardEvent was sent to the game listener."
+  ],
+  "framesPumped": 0,
+  "final": {
+    "x": -16.1,
+    "z": 48.8,
+    "kmh": 0,
+    "vehicle": "cycle",
+    "onFoot": true,
+    "carrying": false,
+    "opening": "rescued",
+    "fps": 4,
+    "frames": 2354
+  }
+}

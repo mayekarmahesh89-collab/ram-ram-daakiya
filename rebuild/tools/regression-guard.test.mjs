@@ -19,7 +19,7 @@ const EXPECTED_LABEL = 'Drive127+walkfix'; // Drive43
 const PREV_LABEL = `Drive${Number(EXPECTED_LABEL.match(/\d+/)[0]) - 1}+walkfix`;
 // Walkfix hero identity: any byte change must be deliberate + paired
 // with a gait sole-velocity re-measure (see gait check), never silent.
-const EXPECTED_HERO_SHA256 = 'e08184e43f011c3908d6737ba69bfd213a48c32efab1fcc7f976280717f384f1';
+const EXPECTED_HERO_SHA256 = '0082c4c6ca8c309a9d8ded537fe185769da7bc545e3685dc643432574fba209f'; // packing-only re-pack: BIN sha256 identical to e08184e4 (geometry unchanged, gait pins still valid)
 const EXPECTED_GLB_COUNT = 27; // credits 27/27 exact (Drive95 +horse/cow/dog/camel/willys/ttruck; camel now referenced)
 const root = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..');
 const fails = [];

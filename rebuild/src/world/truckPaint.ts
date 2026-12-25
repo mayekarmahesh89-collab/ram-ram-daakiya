@@ -402,21 +402,18 @@ function panelMaterial(tex: THREE.Texture) {
 }
 
 const decalKit = new Map<string, THREE.BufferGeometry>();
-let decalMat: THREE.Material | null = null;
+let sideMat: THREE.Material | null = null;
+let rearMat: THREE.Material | null = null;
 
-/** Plane with the V-crop baked into UVs, remapped into its atlas
- *  region (Drive126): side u[0,1] v[.5,1], rear u[0,.75] v[0,.5].
- *  cropY is in the original art's v coords. */
-function panelGeometry(w: number, h: number, cropY: [number, number],
-    region: 'side' | 'rear') {
+/** Plane with the art V-crop baked into UVs of the source texture
+ *  (side 2048x1024 or rear 1536x1024). Drive126 atlas remap was
+ *  reverted: Drive80/94 pin 3 oriented meshes, 2 materials, 2
+ *  uploads. cropY stays inside [0,1] (drive94 UV gate). */
+function panelGeometry(w: number, h: number, cropY: [number, number]) {
   const geo = new THREE.PlaneGeometry(w, h);
   const uv = geo.getAttribute('uv');
-  const uScale = region === 'side' ? 1 : .75;
-  const vBase = region === 'side' ? .5 : 0;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setX(i, uv.getX(i) * uScale);
-    uv.setY(i, vBase + .5 * (cropY[0] + uv.getY(i) * cropY[1]));
-  }
+  for (let i = 0; i < uv.count; i++)
+    uv.setY(i, cropY[0] + uv.getY(i) * cropY[1]);
   return geo;
 }
 
@@ -425,8 +422,8 @@ function panelGeometry(w: number, h: number, cropY: [number, number],
  *  lettering still reads left-to-right on both sides + rear. */
 function mergedDecalGeometry(id: string): THREE.BufferGeometry {
   const p = TRUCK_PAINT_PANELS[id];
-  const side = panelGeometry(p.sideLen, p.sideH, p.sideCropY, 'side');
-  const rear = panelGeometry(p.rearW, p.rearH, p.rearCropY, 'rear');
+  const side = panelGeometry(p.sideLen, p.sideH, p.sideCropY);
+  const rear = panelGeometry(p.rearW, p.rearH, p.rearCropY);
   const place = (geo: THREE.BufferGeometry, x: number, y: number,
       z: number, rotY: number) => geo.clone().applyMatrix4(
     new THREE.Matrix4().makeRotationY(rotY).setPosition(x, y, z));
@@ -460,21 +457,42 @@ function mergedDecalGeometry(id: string): THREE.BufferGeometry {
   return geo;
 }
 
-/** Attach cargo-side + rear paint to a loaded truck/lorry/ttruck
- *  model. Call once per instance, before mergeSameMaterial (the
- *  mapped decal keeps its own draw). Drive126: ONE merged atlas
- *  mesh (was 3 panels / 2 materials / 2 uploads). Returns draws
- *  added (1), 0 for non-decal ids / already attached. ptruck
- *  stays excluded (its atlas is already decorated). */
+/** Attach cargo-side + rear paint. Call once per instance, before
+ *  mergeSameMaterial. Drive80/94 contract: 3 oriented meshes
+ *  (side+, side-, rear), side panels share one material, rear is
+ *  the second upload. Mapped, so mergeSameMaterial does not eat
+ *  them and buildFarProxy keeps 2 mapped proxies. Drive126's
+ *  single atlas mesh broke that pin (lettering quaternion, draw
+ *  count, far-proxy split). Returns draws added (3), 0 for
+ *  non-decal ids / already attached. ptruck stays excluded. */
 export function attachTruckPaint(model: THREE.Object3D, id: string): number {
   const p = TRUCK_PAINT_PANELS[id];
   if (!p || model.getObjectByName('truck-paint-decal')) return 0;
-  decalMat ??= panelMaterial(truckPaintAtlasTexture());
-  let geo = decalKit.get(id);
-  if (!geo) { geo = mergedDecalGeometry(id); decalKit.set(id, geo); }
-  const m = new THREE.Mesh(geo, decalMat);
-  m.name = 'truck-paint-decal';
-  m.castShadow = false; m.receiveShadow = true;
-  model.add(m);
-  return 1;
+  sideMat ??= panelMaterial(truckSideTexture());
+  rearMat ??= panelMaterial(truckRearTexture());
+  const sideKey = id + ':side', rearKey = id + ':rear';
+  let side = decalKit.get(sideKey);
+  if (!side) {
+    side = panelGeometry(p.sideLen, p.sideH, p.sideCropY);
+    decalKit.set(sideKey, side);
+  }
+  let rear = decalKit.get(rearKey);
+  if (!rear) {
+    rear = panelGeometry(p.rearW, p.rearH, p.rearCropY);
+    decalKit.set(rearKey, rear);
+  }
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material,
+      x: number, y: number, z: number, rotY: number) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.name = 'truck-paint-decal';
+    m.position.set(x, y, z);
+    m.rotation.y = rotY;
+    m.castShadow = false;
+    m.receiveShadow = true;
+    model.add(m);
+  };
+  add(side, sideMat, p.sideX, p.sideY, p.sideZ, Math.PI / 2);
+  add(side, sideMat, -(p.sideXL ?? p.sideX), p.sideY, p.sideZ, -Math.PI / 2);
+  add(rear, rearMat, p.rearCX ?? 0, p.rearY, p.rearZ, 0);
+  return 3;
 }

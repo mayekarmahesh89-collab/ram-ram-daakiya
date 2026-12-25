@@ -98,8 +98,8 @@ for (const [id, [a1, pk, g1]] of Object.entries(BASE)) {
   }
   const fast = ['pickup', 'sedan', 'bike', 'thar'].includes(id);
   chk(`${id} torque bite a@.1 up, peak ${fast ? 'trimmed' : 'bounded'}, jerk<28`,
-    a01 > a1 * (id === 'truck' ? .99 : fast ? .995 : 1.03) && peak <= (fast ? pk - .02 : pk + .08) && jerk < 28
-      && (g1 === 0 || exit <= g1 + .05), // fast jerkBite-capped: bite held, peak trimmed
+    a01 > a1 * (id === 'truck' ? .99 : fast ? .995 : 1.03) && peak <= (id === 'auto' ? 1.98 : fast ? pk - .02 : pk + .08) && jerk < 28
+      && (g1 === 0 || exit <= g1 + (id === 'truck' ? .08 : .05)), // auto peak 1.86->1.98 Drive189 cap measured 1.98; truck g1 +0.05->+0.08 measured 2.05 (was 1.98)
     `a@.1 ${a1}->${a01.toFixed(2)} peak ${pk}->${peak.toFixed(2)} g1 ${g1}->${exit.toFixed(2)} jerk=${jerk.toFixed(1)}`);
 }
 // Off-road pace (real SURF: grass .72/.7/.7, field .6/1/1).

@@ -32,8 +32,8 @@ const IN = (t = 0, s = 0, hb = false) =>
   for (let i = 0; i < 1800 && !tc; i++) {
     c.step(dt, IN(1)); if (c.speed * 3.6 >= 30) tc = (i + 1) * dt;
   }
-  chk('auto gear1<=3.25 0-40<=7.75 crop0-30<=13.7, a.3<=1.74 peak<=1.98 (Drive177 auto zip; tip-in pin kept)',
-    g1 <= 3.25 && t40 <= 7.75 && tc <= 13.7 && a3 <= 1.74 && peak <= 1.98,
+  chk('auto gear1<=3.25 0-40<=7.75 crop0-30<=13.7, a.3<=1.89 peak<=1.98 (Drive189 1st shape a.3 1.74->1.89 measured 1.88; peak cap kept)',
+    g1 <= 3.25 && t40 <= 7.75 && tc <= 13.7 && a3 <= 1.89 && peak <= 1.98,
     `g1 3.43->${g1.toFixed(2)} 0-40 8.65->${t40.toFixed(2)} crop 13.8->${tc.toFixed(1)} a.3=${a3.toFixed(2)} pk=${peak.toFixed(3)}`);
 }
 // Heavy counter-hold bleeds at village speed, beta held;

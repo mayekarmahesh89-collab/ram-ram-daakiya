@@ -30,7 +30,8 @@ d.update(10, ctx({ dakgharDist: 0 })); assert.equal(d.beat, 'pickup');
 assert.match(d.prompt({ coarse: false, near: true, carrying: false, onFoot: true, targetDist: 1, targetName: 'Dakghar' })!, /^E — parcel uthao$/);
 assert.match(d.prompt({ coarse: true, near: true, carrying: false, onFoot: true, targetDist: 1, targetName: 'Dakghar' })!, /^Tap —/);
 d.update(0.1, ctx({ carrying: true })); assert.equal(d.beat, 'ride');
-assert.equal(d.suppressHud, true); // still no HUD mid-ride
+assert.equal(d.suppressHud, false); // map + route arrow stay up across the canal
+assert.equal(d.hudStage, 3);
 d.update(30, ctx({ carrying: true })); assert.equal(d.beat, 'ride');
 d.update(0.1, ctx({ carrying: false, deliveries: 1 })); assert.equal(d.beat, 'delivered');
 assert.equal(d.hudStage, 1);
@@ -137,7 +138,7 @@ assert.equal(bearingArrow(45), '↗'); assert.equal(bearingArrow(NaN), '↑');
 const d9 = new OpeningDirector('ride');
 assert.match(d9.prompt({ coarse: false, near: false, carrying: true,
   onFoot: true, targetDist: 105, targetName: 'Amro', bearingDeg: 90 })!,
-  /Cycle pe baitho \(E\) — pedal dabaa-dabaa, dabaye nahi — Amro → · 105m/);
+  /Cycle pe baitho \(E\) — dabaye rakho \(par\), dabaa-dabaa gold — Amro → · 105m/);
 assert.match(d9.prompt({ coarse: false, near: false, carrying: true,
   onFoot: true, targetDist: 105, targetName: 'Amro', bearingDeg: 0,
   enterNear: true })!, /^E — gaadi pe baitho · Amro ↑ 105m$/);
@@ -172,7 +173,7 @@ r1.update(2, ctx()); assert.equal(r1.hudStage, 3);
 r1.update(.1, ctx({ carrying: false, deliveries: 1 })); assert.equal(r1.beat, 'delivered');
 const r2 = new OpeningDirector('ride');
 r2.update(OPENING_RESCUE.rideS - 1, ctx({ carrying: true, onFoot: false, vehicleId: 'cycle', targetDist: 60, cycleDist: 0 }));
-assert.equal(r2.beat, 'ride'); assert.equal(r2.suppressHud, true); // legit ride untouched
+assert.equal(r2.beat, 'ride'); assert.equal(r2.suppressHud, false); // map stays up; rescue still armed
 r2.update(1, ctx({ carrying: true })); assert.equal(r2.beat, 'rescued');
 // Total cap fires before ride cap after a slow pickup.
 const r3 = new OpeningDirector('wake');

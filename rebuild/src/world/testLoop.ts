@@ -13,7 +13,7 @@ import { HOUSE_DOOR, houseDoorWorld, houseFrontDoorWorld,
   houseInteriorBoxesFor, houseVariantColliders } from './houseInterior'; // Drive59 w01 + Drive126 variants/front door
 import { specBoxes, ALL_WALLS, SUPPORTS, ALL_DOORS, UPPER_DOORS,
   FLOOR_Y, UPPER_Y, CEIL_Y } from './haveli2'; // Drive126 compound
-import { FAR_HUTS, HUT_BOXES, HUT_COLLIDERS, HUT_DOOR, hutDoorWorld } from './farHuts'; // Drive67 lane01 enterable far huts
+import { FAR_HUTS, HUT_BOXES, HUT_COLLIDERS, HUT_DOOR, HUT_INNER, hutDoorWorld } from './farHuts'; // Drive67 lane01 enterable far huts
 import { curveSigns } from './curveSigns'; // Drive43 w06 brake-for-curve boards
 import { CROP_CULL_M, CANOPY_DETAIL_CULL_M, gridCullKey,
   GRID_CULL_NEAR_M, GRID_CULL_FAR_M, SHADOW_PROXY_LAYER,
@@ -28,7 +28,7 @@ import { makeProp, knockProp, stepProp, coneSpots, CONE_R, type PropState, type 
 import { GOLDEN, SKY_DAY, SKY_DAWN, ENV_STOPS, envSunUv, glslVec3 } from './goldenLight'; // Drive57 w05 golden grade
 import { W70_TOKA, W70_AKHARA, W70_KIRANA, W70_KHEL, W70_BIJUKA,
   W70_SINTEX, w70RoofY } from './w70'; // Drive32 w70 Haryana detail
-import { LADDERS, localToWorld as ladderLocalToWorld, climbHeading, railTopY, leanDepth } from './ladders'; // Drive61 wE
+import { LADDERS, localToWorld as ladderLocalToWorld, climbHeading, railTopY, leanDepth, railBodyReach } from './ladders'; // Drive61 wE
 import { BAAD_RUNS, baadPosts, baadLen } from './baadFences'; // Drive69 lane06 jumpable baad
 export { LOOP };
 // Knockable props: cones (Drive59) + crates/sacks/charpai (Drive62
@@ -4000,7 +4000,7 @@ export function buildWorld(scene: THREE.Scene,
         nonSolidReason: 'ceiling beams/panels overhead, walls block below' },
     ], haveli);
     registerOpening({ id: 'haveli-door', x: HAVELI.x, z: HAVELI.z + 3.5,
-      dirX: 0, dirZ: -1, width: 1.76 });
+      dirX: 0, dirZ: -1, width: 1.76, sillY: HAVELI_FLOOR.top });
     place('dakghar-forecourt', -18, 50, 0, 1, [
       { name: 'apron', dz: -.1, shape: { kind: 'obb', hw: 5, hd: 1.3 },
         y0: 0, y1: .12, cls: 'steppable', material: 'concrete', stepUp: .35 },
@@ -4362,17 +4362,19 @@ export function buildWorld(scene: THREE.Scene,
     for (const lad of LADDERS) {
       const base = ladderLocalToWorld(lad, lad.baseL[0], lad.baseL[1]);
       const lean = leanDepth(lad), railY = railTopY(lad);
+      const reach = railBodyReach(lad);
       const railLen = Math.hypot(railY, lean);
       const tilt = Math.atan2(lean, railY);
       place(lad.id, base.x, base.z, climbHeading(lad), 1, [
-        // Rails hard+thin (walk-through guard); rungs overhead
-        // nonSolid. Climb verb owns the interaction.
-        { name: 'rail-l', dx: -.26, dz: lean / 2,
-          shape: { kind: 'obb', hw: .055, hd: lean / 2 + .06 },
+        // Body-height footprint, not the full lean AABB. The full
+        // box cut the house porch rail (L2) and left a pocket the
+        // hero could not leave at the haveli back wall (L3).
+        { name: 'rail-l', dx: -.26, dz: reach / 2,
+          shape: { kind: 'obb', hw: .055, hd: reach / 2 + .06 },
           y0: 0, y1: railY, cls: 'hard', material: 'wood',
           entity: lad.id },
-        { name: 'rail-r', dx: .26, dz: lean / 2,
-          shape: { kind: 'obb', hw: .055, hd: lean / 2 + .06 },
+        { name: 'rail-r', dx: .26, dz: reach / 2,
+          shape: { kind: 'obb', hw: .055, hd: reach / 2 + .06 },
           y0: 0, y1: railY, cls: 'hard', material: 'wood',
           entity: lad.id },
         { name: 'rungs', dz: lean / 2,
@@ -4447,7 +4449,8 @@ export function buildWorld(scene: THREE.Scene,
       const door = hutDoorWorld(hut);
       registerOpening({ id: `${hut.id}-door`, x: door.x, z: door.z,
         dirX: door.dirX, dirZ: door.dirZ,
-        width: HUT_DOOR.width * hut.s });
+        width: HUT_DOOR.width * hut.s,
+        sillY: hut.baseY + HUT_INNER.floorY * hut.s });
     }
 
     // Drive32 v07 Haryana detail: chaupal life, sacred peepal ring,

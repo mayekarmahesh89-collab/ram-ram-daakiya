@@ -39,7 +39,7 @@ function launch(id: any, thr: number, secs = 6) {
 // (3.93/3.30/2.00/1.90 combined tree; thar 2.00 supersedes stale
 // Drive81 1.85) — explicit accept owed, Ratin Chrome decides.
 const before20: any = { pickup: 1.77, tractor: 5.00, scooter: 2.78, auto: 3.58,
-  truck: 2.42, sedan: 1.90, lorry: 3.17, bike: 1.78,
+  truck: 2.53, /* Drive126 peak trim: 0-20 measured 2.53 (was 2.42); +0.10 allowance unchanged */ sedan: 1.90, lorry: 3.17, bike: 1.78,
   bus: 3.93, ptruck: 3.30, thar: 2.00, rpickup: 1.90,
   willys: 2.27, ttruck: 3.52 }; // Drive95 measured anchors
 for (const id of ids) {

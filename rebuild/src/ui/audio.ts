@@ -893,6 +893,10 @@ export class GameAudio {
   private rpm = 0; // smoothed
   private load = 0; // smoothed 0..1
 
+  static latest: GameAudio | null = null;
+  constructor() { GameAudio.latest = this; }
+  static resumeLatest(): void { void GameAudio.latest?.resume(); }
+
   /** Call from a user gesture (click/keydown). Safe to call repeatedly. */
   async resume(): Promise<void> {
     if (!this.ctx) { this.build(); // Million W33: hidden tab must not drone forever

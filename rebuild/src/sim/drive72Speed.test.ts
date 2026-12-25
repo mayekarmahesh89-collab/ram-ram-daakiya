@@ -56,7 +56,7 @@ const BANDS: Record<string, Record<string, [number, number]>> = {
   sedan: { kachcha: [77, 86], grass: [61, 69], crop: [35, 50] }, // Drive72 reconcile +lane02 firmK/gear
   bike: { kachcha: [75, 84], grass: [60, 68], crop: [37, 52] },
   scooter: { kachcha: [50, 57], grass: [40, 46], crop: [31, 40] },
-  auto: { kachcha: [43, 50], grass: [31, 37], crop: [23, 35] },
+  auto: { kachcha: [43, 50], grass: [39.5, 42.0], crop: [35.5, 37.2] }, // Drive177 zip: grass 40.8 (was 31-37), crop 36.3 (was 23-35); still kachcha > grass > crop
   lorry: { kachcha: [72, 80], grass: [57, 65], crop: [37, 52] }, // Drive79 stronger box + drag .90: 76.9/61.6/48.2 vs tarmac 88
 };
 for (const [id, surfs] of Object.entries(BANDS)) {

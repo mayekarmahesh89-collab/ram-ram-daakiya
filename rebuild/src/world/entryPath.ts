@@ -417,13 +417,21 @@ function buildKeys(id: EntryVehicleId, phase: EntryPhase,
        // the fixed rear jamb/grab pole, never the leaf arc
        // (handleAt is canonical-driver only and would fling the
        // passenger-side hand across the doorway).
-       hand: doorSwing && id !== 'bus' && !CODE_DOOR_IDS.has(id)
+       // Driver side of a code door is the canonical side, so the
+       // planted hand rides the leaf. Passenger side stays on the
+       // fixed rear jamb: handleAt is canonical-driver only and
+       // would fling that hand across the doorway. Leaving the
+       // driver palm at the shut handle while the leaf opens puts
+       // it ~0.70m off the grip (entryPath.test.ts arc).
+       hand: doorSwing && id !== 'bus'
+         && !(CODE_DOOR_IDS.has(id) && side === 1)
          && handP === hand
          ? handleAt(id, doorT) : handP,
        footW, foot: footP, lean, beat, gait,
        doorT: doorSwing ? doorT : 0,
        handDoor: doorSwing && id !== 'bus'
-         && !CODE_DOOR_IDS.has(id) && handP === hand });
+         && !(CODE_DOOR_IDS.has(id) && side === 1)
+         && handP === hand });
 
   const keys: Key[] = [];
   if (phase !== 'out') {

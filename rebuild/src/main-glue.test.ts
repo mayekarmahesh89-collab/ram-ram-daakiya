@@ -501,8 +501,13 @@ function bootErrSurface(bodyPresent = true) {
     ok(a > 0 && mainSrc.slice(a, a + 320).includes('!heightBlocked()'),
       `${label} prompt height-gated`);
   }
-  ok(mainSrc.includes('riding || sit.seat || heightBlocked()) return out;'),
-    'doorCandidates (B/tap prompt) height-gated');
+  // Drive126: house doors are per-floor (baseY vs feet), not a
+  // blanket heightBlocked return. Vehicle doors stay ground-only.
+  const doorFn = mainSrc.slice(mainSrc.indexOf('function doorCandidates()'),
+    mainSrc.indexOf('function doorCandidates()') + 2200);
+  ok(doorFn.includes('Math.abs(door.baseY - footYNow) > 1.2')
+      && doorFn.includes('if (heightBlocked()) return out; // vehicle doors: ground only'),
+    'doorCandidates (B/tap prompt) height-gated per floor, vehicles ground-only');
   // Roof save/restore: height written with XZ, parsed clamped,
   // applied via snapHeroFoot (roof XZ -> roof support; climb XZ ->
   // ground) before the first-frame support snap.

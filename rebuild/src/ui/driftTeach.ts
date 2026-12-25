@@ -1,3 +1,4 @@
+import { verbsRevealed } from './verbGate.ts';
 // Drive126 DRIFT-SUSTAIN teaching (GAPS blocker4). W+A+Space
 // held into-steer bogs 3-11kmh (hbHoldDecay, by design) and
 // nothing in game named the GTA technique that sustains the
@@ -70,6 +71,7 @@ export class DriftTeach {
     if (this.shownS >= DRIFT_TEACH.exposureCapS) this.phase = 'retired';
   }
   line(c: DriftTeachCtx): string | null {
+    if (!verbsRevealed()) return null;
     if (this.phase === 'praise')
       return c.driving ? 'Bas! Yahi donut hai — ulta steer, raftaar pakki 🍩' : null;
     if (this.phase !== 'teaching' || !this.live(c)) return null;

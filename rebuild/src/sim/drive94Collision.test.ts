@@ -32,6 +32,7 @@ const chk = (n: string, ok: boolean, e = '') => {
 };
 const tl = readFileSync(new URL('../world/testLoop.ts', import.meta.url), 'utf8');
 const bd = readFileSync(new URL('../world/buildings.ts', import.meta.url), 'utf8');
+const hi = readFileSync(new URL('../world/houseInterior.ts', import.meta.url), 'utf8');
 const fh = readFileSync(new URL('../world/farHuts.ts', import.meta.url), 'utf8');
 const mn = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
 chk('doorleaf role wired in main addHouseDoor',
@@ -40,7 +41,10 @@ chk('chaupal smallprop tags pinned',
   (tl.match(/role: 'smallprop'/g) ?? []).length >= 9,
   `sites=${(tl.match(/role: 'smallprop'/g) ?? []).length}`);
 chk('house + far-hut furniture tags pinned',
-  (bd.match(/role: 'smallprop'/g) ?? []).length === 3
+  // House charpai/trunk/matka moved from buildings.ts into
+  // houseInterior.ts (still 3). Far-hut stays 3. Count both.
+  (bd.match(/role: 'smallprop'/g) ?? []).length
+    + (hi.match(/role: 'smallprop'/g) ?? []).length === 3
   && (fh.match(/role: 'smallprop'/g) ?? []).length === 3
   && tl.includes('role: sp.role'));
 

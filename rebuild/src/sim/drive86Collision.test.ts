@@ -50,8 +50,12 @@ chk('stone small/large census pinned',
 chk('cone pushable pinned',
   tl.includes("[{ name: 'cone', shape: { kind: 'circle', r: CONE_R }, y0: 0, y1: .75,"));
 chk('house veranda/wall/post pinned',
-  bd.includes("{ name: 'veranda', cx: 0.655, cz: -3.56, hw: 5.535, hd: 0.96,")
-  && bd.includes("y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete'"));
+  // Porch was one 11m slab (cx 0.655 hw 5.535). Shipped split:
+  // open bay + solid slab + wall return, same step height.
+  bd.includes("{ name: 'veranda', cx: 2.515, cz: -3.56, hw: 3.675, hd: 0.96,")
+  && bd.includes("y0: 0, y1: 0.286, cls: 'steppable', material: 'concrete'")
+  && bd.includes("{ name: 'wall-back-w', cx: -4.7925, cz: -2.46, hw: 1.6425, hd: 0.14,")
+  && bd.includes("name: `veranda-post-${i}`"));
 chk('milestone collider registered (was ghost)',
   mn.includes("registry.register({ id: `milestone-${i}`")
   && mn.includes("cls: 'hard', material: 'concrete',"));

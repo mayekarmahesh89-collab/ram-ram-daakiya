@@ -55,6 +55,6 @@ ok(SPECS.bus.steerRamp > SPECS.pickup.steerRamp * 1.8, 'bus slow steer ramp');
 ok(SPECS.bus.brake < SPECS.truck.brake, 'bus weak brake');
 ok(SPECS.bus.wheelbase > 5 && SPECS.bus.maxKmh <= 90, 'bus long + capped');
 ok(SPECS.thar.maxKmh > 120 && SPECS.rpickup.maxKmh > 120, 'thar/rpickup brisk');
-ok(vehicleLabel('bus' as any) === 'Haryana Roadways bus', 'bus label exact');
+ok(vehicleLabel('bus' as any) === 'state transport bus', 'bus label exact');
 if (fails) { console.error(`drive79Bus: ${fails} FAIL`); process.exit(1); }
 console.log('drive79Bus: ALL PASS (bus/thar/ptruck/rpickup drivable fleet)');

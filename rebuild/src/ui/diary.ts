@@ -5,6 +5,8 @@
 // (no window.confirm — it breaks pointer lock / touch flow).
 // Pure data in, DOM out; main.ts supplies a snapshot + callbacks and
 // owns pausing input while open (diaryOpen flag in the key handler).
+import { noteDiaryOpened, DIARY_VERBS } from './verbGate.ts';
+import { payContractHtml } from './paySlip.ts';
 export interface DiaryPerson { name: string; role: string; talked: number }
 export interface DiaryData {
   deliveries: number; rupees: number; izzat: number; shor: number;
@@ -55,6 +57,8 @@ export function diaryHtml(d: DiaryData, confirmReset: boolean): string {
     `<h3>Log jinse mile</h3><ul>${people}</ul>` +
     `<h3>Best time</h3><ul>${best}</ul>` +
     `<h3>Khula / band</h3><ul>${unlocks}</ul>` +
+    payContractHtml('diary') +
+    `<h3>Controls</h3><p>${DIARY_VERBS}</p>` +
     `<div class="diary-row"><button data-act="north">Map: ${d.northUp ? 'North-up' : 'Heading-up'}</button>` +
     `<button data-act="close">Band karo (J)</button></div>` +
     (confirmReset
@@ -105,6 +109,7 @@ export class Diary {
   private last: DiaryData = { deliveries: 0, rupees: 0, izzat: 0, shor: 0,
     rank: '', streak: 0, people: [], bestTimes: {}, northUp: false };
   toggle(open = !this.open): void {
+    if (open) noteDiaryOpened();
     if (open === this.open) { if (open) this.render(); return; }
     this.open = open;
     this.confirmReset = false;

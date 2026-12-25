@@ -141,7 +141,10 @@ const walk = d => readdirSync(d).flatMap(f => {
 export function audit(root = '.') {
   const errors = [], seen = [];
   const files = walk(join(root, 'src'))
-    .map(p => relative(root, p))
+    // path.relative on Windows is backslash; ALLOWLIST keys and the
+    // height.ts skip are forward-slash. Without this every canonical
+    // file looks like a new duplicate and every allowlist entry stale.
+    .map(p => relative(root, p).replaceAll('\\', '/'))
     .filter(f => !f.endsWith('.test.ts'));
   const read = f => readFileSync(join(root, f), 'utf8');
   // Canonical module must actually carry the one model.

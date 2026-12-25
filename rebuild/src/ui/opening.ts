@@ -1,3 +1,4 @@
+import { armTitle, onTitleClear, titleBlocking } from './titleGate.ts';
 // Drive28 B55 (L9 B1): opening director — pure state
 // Drive36 w08: "sixty-second" holds only for tap-W (~45-48s total;
 // pure hold-W ~64-66s, gold tap-only by design, missions.test).
@@ -139,9 +140,17 @@ export class OpeningDirector {
   private events: OpeningEvent[] = [];
   private bellFired = false;
   private buffaloFired = false;
+  private holdTitle = false;
   constructor(start: OpeningBeat) { this.beat = start;
     // Resumed past wake: bell already struck in the earlier session.
-    if (start !== 'wake') this.bellFired = true; }
+    if (start !== 'wake') this.bellFired = true;
+    // First visit waits on a click/key so the wake bell is inside a
+    // gesture (autoplay). Node tests have no document, so they don't hold.
+    if (start === 'wake' && titleBlocking()) {
+      this.holdTitle = true;
+      onTitleClear(() => { this.holdTitle = false; this.t = 0; this.total = 0; });
+      armTitle();
+    } }
   /** One-shot ambient beats for main to render (bell audio, buffalo
    *  look-up). Drained by caller; each fires at most once. */
   takeEvents(): OpeningEvent[] { const e = this.events; this.events = []; return e; }
@@ -160,10 +169,14 @@ export class OpeningDirector {
     return !carrying && (this.beat === 'wake' || this.beat === 'ramesh'
       || this.beat === 'pickup');
   }
-  /** HUD/minimap/hint fully suppressed until first delivery lands. */
+  /** HUD/minimap hidden through wake/pickup. Ride keeps the map and
+   *  route arrow up across the canal; rescue still runs (scripted). */
   get suppressHud() {
-    return this.beat === 'wake' || this.beat === 'ramesh'
-      || this.beat === 'pickup' || this.beat === 'ride';
+    return this.holdTitle || this.beat === 'wake' || this.beat === 'ramesh'
+      || this.beat === 'pickup';
+  }
+  private get scripted() {
+    return this.suppressHud || this.beat === 'ride';
   }
   /** Staged fade-in after delivery: 0 none, 1 HUD, 2 +minimap, 3 full. */
   get hudStage(): number {
@@ -173,13 +186,14 @@ export class OpeningDirector {
   }
   private go(b: OpeningBeat) { this.beat = b; this.t = 0; }
   private rescue(reason: RescueReason) {
-    if (!this.suppressHud) return;
+    if (!this.scripted) return;
     this.rescueReason = reason; this.go('rescued');
     this.events.push('rescue'); }
   update(dt: number, c: OpeningCtx) {
     if (!this.active || !Number.isFinite(dt) || dt <= 0) return;
+    if (this.holdTitle) return;
     this.t += dt;
-    if (this.suppressHud) this.total += dt; // w31 total cap
+    if (this.scripted) this.total += dt; // w31 total cap
     // Drive30 w01 ambient beats, deterministic (was: bell on the
     // soundscape rng 2-15s, buffalo wherever its wander took it).
     // Bell strikes in wake; walking off early carries it into ramesh
@@ -218,7 +232,7 @@ export class OpeningDirector {
     // or delivering on the boundary frame wins over the timeout.
     // Grace timers reset the moment the condition clears (accidental
     // 1-6 press, brief detour, walking the last stretch to Amro).
-    if (this.suppressHud) {
+    if (this.scripted) {
       const R = OPENING_RESCUE;
       this.wrongT = c.onFoot === false && c.vehicleId && c.vehicleId !== 'cycle'
         ? this.wrongT + dt : 0; // hijack / 1-6 switch before delivery
@@ -274,7 +288,7 @@ export class OpeningDirector {
         if (o.onFoot && o.enterNear)
           return `${o.coarse ? 'Tap E' : enter} — gaadi pe baitho · ${o.targetName}${arrow} ${dist}m`;
         return o.onFoot && o.targetDist > 25
-          ? `Cycle pe baitho (${o.coarse ? 'E dabao' : enter}) — pedal dabaa-dabaa, dabaye nahi — ${o.targetName}${arrow} · ${dist}m`
+          ? `Cycle pe baitho (${o.coarse ? 'E dabao' : enter}) — dabaye rakho (par), dabaa-dabaa gold — ${o.targetName}${arrow} · ${dist}m`
           : `${o.targetName}${arrow} · ${dist}m`;
       default: return null; // delivered/done/off: normal prompts resume
     }

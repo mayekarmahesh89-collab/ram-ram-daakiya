@@ -1,8 +1,29 @@
 # Ram Ram Daakiya! — brutal rebuild
-Vite + TypeScript + Three.js. `npm i && npm run dev`, `npm test` = Gate 0 trace
-(asserts PLAN numbers, tap sweep, reversal, reverse detent), `npm run build`.
+Vite + TypeScript + Three.js. Requires Node.js >= 22 (`engines.node` in
+package.json; `npm run ship` refuses older Node).
+
+Install from the lockfile with `npm ci`, not `npm i` / `npm install` (those
+can drift off package-lock.json). Then `npm run dev`. `npm test` is the
+Gate 0 trace plus the rest of the suite (asserts PLAN numbers, tap sweep,
+reversal, reverse detent). `npm run build` typechecks, runs Vite, then
+`node tools/credits-gate.mjs . --dist dist` so a stale dist footer cannot
+ship. `npm run ship` is the full gate: Node >= 22, `npm ci`, test, build,
+dist credits, live collider probe, perf census.
+
+The shipped build is Blender-free. GLBs are committed under `public/assets/`
+and Vite copies them into `dist/`. Playing, testing, and shipping do not run
+Blender. Regenerating or editing those meshes does: Blender 4.0 I/O, or
+glTF-Transform 4.5.1.
+
+The 2026-12-19 Gate 0 notes that describe a 15-GLB in-memory bundle
+(`ram-ram-gate0-drive*.html`, ~10MB, zero fetch) are a retired single-file
+snapshot. They are not the current ship. Current `dist/` is a Vite build of
+the committed GLB set (27 models on disk), not 15 inlined GLBs.
+
 Proof drive: `?auto=1` fast-forwards hands-off driving. `window.__state` exposes
 speed/position/fps/draws/tris.
+
+Perf census: `node tools/perf-census.mjs` is the Node world-only census the ship gate reads (150 draws / 350k tris). `npm run build` then `node tools/perf-census.mjs --live` serves `dist/` and samples `__state` in headless Chromium at spawn h198, spawn h180, bridge-east, a sarson field, Dakghar with NPCs, and a 3-vehicle cluster, plus `?shadow=0` and `?pr=0.5&gov=0`. It prints draws/tris/vramMB/pixelRatio/fps and pass/fail (1024 hard-PCF, <=130 draws, tris<=300k, <=96MB, pr<=1 at 1080p, MSAA off). fps is SwiftShader, not a GPU result. `?aa=1` opts into MSAA for discrete GPUs (default off; context flag, not hot-swappable). `?shadow=soft` restores PCFSoft + 44 m box + legacy bias. `?gov=0` freezes the quality ladder.
 
 ## Status 2026-12-19 ~19:45 Europe/Dublin (Gate0 drive5, driving only)
 - Drive4 still un-driven; 3 verifier teams audited steering/longitudinal/
@@ -28,7 +49,7 @@ speed/position/fps/draws/tris.
   + clock from vehicleReady, camera parking/reverse engage, FOV 11.
 - Proof: trace PASS incl 6 new drive5 assertions; 0-30 2.83s, 0-60
   7.67s, hold-W/binary 2 laps maxOff 2.72m. Bundle goals files/
-  ram-ram-gate0-drive5.html (10.0MB, 15 GLBs in-memory, zero fetch).
+  ram-ram-gate0-drive5.html (historical single-file snapshot only; the "15 GLBs in-memory, zero fetch" line is stale and is not the current ship).
   Feel NOT verified — Ratin re-drives Gate0. GitHub skipped (local).
 ## Status 2026-12-19 ~18:30 Europe/Dublin (Gate0 drive4, driving only)
 - Real-pickup bundle (17:48) still un-driven; 3 verifier teams audited
@@ -53,7 +74,7 @@ speed/position/fps/draws/tris.
   per-wheel spin radius + rear lock, pose interpolation, HUD N.
 - Proof: trace PASS incl 11 new drive4 assertions; 0-30 3.13s, 0-60
   7.55s, hold-W/binary 2 laps maxOff 1.93/2.78m @66. Bundle
-  goals files/ram-ram-gate0-drive4.html (10.0MB, 15 GLBs in-memory).
+  goals files/ram-ram-gate0-drive4.html (historical single-file snapshot only; "15 GLBs in-memory" is stale and is not the current ship).
   Feel NOT verified — Ratin re-drives Gate0. GitHub skipped (local).
 ## Status 2026-12-19 ~16:25 Europe/Dublin (Gate0 drive fix 2, driving only)
 - 15:56 steering fix audited un-driven by 2 verifier teams + sims; worst:

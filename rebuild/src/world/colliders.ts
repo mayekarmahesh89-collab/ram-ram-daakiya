@@ -969,6 +969,10 @@ export interface Opening {
   id: string; x: number; z: number;
   /** Unit direction of travel through the gap (outside -> inside). */
   dirX: number; dirZ: number; width: number;
+  /** Threshold the door-row hero already stands at. A floor seated
+   *  on terrain, or stacked a few cm above a climbed plinth, is not
+   *  a wall. Omit and the probe walks from y=0. */
+  sillY?: number;
 }
 export const openings: Opening[] = [];
 export function registerOpening(o: Opening): Opening {

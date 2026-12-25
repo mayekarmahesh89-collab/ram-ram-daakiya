@@ -1,0 +1,233 @@
+{
+  "version": 1,
+  "brand": ["haryana", "thar", "tacoma", "vespa", "nadia"],
+  "nameRewrites": [
+    ["tex_haryana_rusty", "tex_bus_livery"],
+    ["tex_thar_", "tex_offroad_"],
+    ["pickup_tacoma", "pickup_root"],
+    ["tacoma_", "pickup_"],
+    ["_tacoma", "_pickup"],
+    ["nadia_vespa_", "scooter_"],
+    ["_nadia", ""],
+    ["nadia_", ""],
+    ["vespa_", "scooter_"]
+  ],
+  "assets": [
+    {
+      "file": "hero.glb",
+      "title": "baloch men with turban realistic model",
+      "author": "ALVID GD (https://sketchfab.com/ALVIDGD)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/baloch-men-with-turban-realistic-model-3d4f57a2db224f19b0ab90ee9b09c94f",
+      "modifications": "rigged (incl. cloth bones), rescaled, textures downscaled, pagdi recoloured, original satchel/letters added, idle/walk/run clips baked"
+    },
+    {
+      "file": "pickup.glb",
+      "title": "Toyota Tacoma TRD",
+      "author": "LagzDesign (https://sketchfab.com/LagzDesign)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/toyota-tacoma-trd-f13b2c73a13147a69a6d2a83f72b2505",
+      "modifications": "repainted/weathered maroon-rust, rescaled, driver door split on hinge, tyre texture downscaled; no brand badges on shipped model"
+    },
+    {
+      "file": "truck.glb",
+      "title": "RUSTY TRUCK",
+      "author": "randombug (https://sketchfab.com/randombug)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/rusty-truck-0e44906698d74142a58cd90addbba927",
+      "modifications": "body merged, wheels split/repivoted, driver door cut/split on hinge, rescaled, lettering bands + plate painted over, texture downscaled"
+    },
+    {
+      "file": "tractor.glb",
+      "title": "Tractor",
+      "author": "le0tard (https://sketchfab.com/le0tard)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/tractor-278fc1e0516c401eba358d3aa2e55635",
+      "modifications": "wheels split/repivoted, steering rim split, decimated to 10994 tris, colour grade, textures downscaled to 256/128"
+    },
+    {
+      "file": "scooter.glb",
+      "title": "Old Scooter",
+      "author": "Nadia Ribitis (https://sketchfab.com/ribitis)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/old-scooter-5e9b5072b2224ba982366490ad5f31d9",
+      "modifications": "plinth dropped, wheels/steer split, steering straightened, rescaled, plate/badge/sticker marks painted out, texture downscaled to 384"
+    },
+    {
+      "file": "auto.glb",
+      "title": "Autorikshaw - Indian Tuk Tuk",
+      "author": "bhagathartworks (https://sketchfab.com/bhagathartworks)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/autorikshaw-indian-tuk-tuk-5775d012693741008acff9dad410e92d",
+      "modifications": "wheels split/repivoted, dusty weathering, texture downscaled to 256; handlebar, steering column and grips authored in-house and added (source model had no usable handlebar); Drive95 integrator bundle-fit: simplified to 7606 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "willys.glb",
+      "title": "Willys jeep RIGGED",
+      "author": "flossycat (https://sketchfab.com/Ahmed.Mahmoud1)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/willys-jeep-rigged-8630ce940c884057a82c9cd39998fd53",
+      "modifications": "re-axed nose -Z, rescaled, decimated, wheels split/repivoted, dusty weathering, textures downscaled to 256; Drive95 integrator bundle-fit: simplified to 12555 tris, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "ttruck.glb",
+      "title": "2515 truck (de-badged)",
+      "author": "danieljorge435 (https://sketchfab.com/danieljorge435)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/tata-2515-be4e08a68a0441f8a41619c3abd73a3a",
+      "modifications": "de-badged/genericised, un-rotated, rescaled, decimated, wheels split/repivoted, dusty weathering, textures downscaled to 256; Drive95 integrator bundle-fit: simplified to 13723 tris, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "house-a.glb",
+      "title": "Rural Brick House with Barn and Chicken Coop",
+      "author": "Vitalii.Sandula (https://sketchfab.com/Vitalii.Sandula)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/rural-brick-house-with-barn-and-chicken-coop-4708a315b2ff42d08c55c6f5d5ca7c21",
+      "modifications": "tint variant A, rescaled, textures downscaled to 512/256"
+    },
+    {
+      "file": "sedan.glb",
+      "title": "Calicut 3D Pack — Kerala taxi",
+      "author": "Digiboy (https://digiboy.in)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://www.digiboy.in/downloads/calicut-3d/vehicles/calicut-taxi-lod0.glb",
+      "modifications": "mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out"
+    },
+    {
+      "file": "lorry.glb",
+      "title": "Calicut 3D Pack — Kerala mini truck",
+      "author": "Digiboy (https://digiboy.in)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://www.digiboy.in/downloads/calicut-3d/vehicles/calicut-mini-truck-lod0.glb",
+      "modifications": "mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out"
+    },
+    {
+      "file": "bike.glb",
+      "title": "Calicut 3D Pack — Kerala motorcycle",
+      "author": "Digiboy (https://digiboy.in)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://www.digiboy.in/downloads/calicut-3d/vehicles/calicut-motorcycle-lod0.glb",
+      "modifications": "mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out"
+    },
+    {
+      "file": "horse.glb",
+      "title": "Animated Rigged Horse With Saddle",
+      "author": "Ayan (https://sketchfab.com/ayanahmadbutt)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/animated-rigged-horse-with-saddle-b08743c2c4734fb98a4e0a2f5767c318",
+      "modifications": "parts merged by material (bay coat/saddle leather/dark tack), coat lightened from near-black maroon to dusty bay, rescaled, head +Z, ground Y=0; single gallop clip retimed/weight-blended for walk/trot/canter in code; Drive95 integrator bundle-fit: simplified to 6499 tris, 0 embedded textures, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "cow.glb",
+      "title": "Cow",
+      "author": "kenchoo (https://sketchfab.com/kenchoo), after Zainnaufal (https://skfb.ly/oOQCO, original deleted)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/cow-4fe2c9d43532498081a30f1794758954",
+      "modifications": "morph targets dropped, diffuse downscaled to 256 and dust-regraded (desat/warm/cream lift), normal/occlusion maps dropped, rescaled to 1.40m tall, head +Z, ground Y=0; source clip is idle/graze only, walk leg-swing added procedurally in code; Drive95 integrator bundle-fit: simplified to 5998 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "dog.glb",
+      "title": "Gray Wolf (Northwestern Wolf) Rigged, Animated",
+      "author": "Animal Animator (https://sketchfab.com/animalanimator), AnimalAnimator.com",
+      "license": "Attribution License (credit and link AnimalAnimator.com; CC BY 4.0 not asserted, licence screenshot owed)",
+      "source": "https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b",
+      "modifications": "converted to Indian street dog: fur shells merged, diffuse downscaled to 256 and tan dusty retexture (desat/warm), normal/roughness/occlusion maps dropped, rescaled to 0.70m tall, head +Z, ground Y=0, 6 of 10 clips kept (idle/walk/trot/gallop/sniff/sit); Drive95 integrator bundle-fit: simplified to 15506 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "camel.glb",
+      "title": "Camel (Download the original glb)",
+      "author": "kenchoo (https://sketchfab.com/kenchoo), after yankobe (https://skfb.ly/oOOyz, original deleted)",
+      "license": "CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/)",
+      "source": "https://sketchfab.com/3d-models/camel-download-the-original-glb-05a0854fb54d4e34a100016545cc69e5",
+      "modifications": "morph targets dropped, diffuse downscaled to 256 and sandy dust-regraded, teeth/tongue/eyes merged to one dark material, rescaled to 2.17m tall, head +Z, ground Y=0; replaces Drive94 static Mint camel; Drive95 integrator bundle-fit: simplified to 6586 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization"
+    },
+    {
+      "file": "cycle.glb",
+      "title": "Delivery Bicycle (Canal Town and Windmill)",
+      "author": "3DAssets.dev",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://3dassets.dev/assets/canal-town-and-windmill-delivery-bicycle-13493bc2",
+      "modifications": "repainted, fork/bar split to steer, crate/sack resized, rescaled, textures downscaled"
+    },
+    {
+      "file": "npc-dadi.glb",
+      "title": "Universal Base Characters + Universal Animation Library (derivative)",
+      "author": "Quaternius (https://quaternius.itch.io/universal-base-characters)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://quaternius.itch.io/universal-base-characters",
+      "modifications": "clothing/hair/colours/proportions built in-house, clips retargeted/transplanted"
+    },
+    {
+      "file": "npc-farmer.glb",
+      "title": "Universal Base Characters + Universal Animation Library (derivative)",
+      "author": "Quaternius (https://quaternius.itch.io/universal-base-characters)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://quaternius.itch.io/universal-base-characters",
+      "modifications": "clothing/hair/colours/proportions built in-house, clips retargeted/transplanted"
+    },
+    {
+      "file": "npc-postman.glb",
+      "title": "Universal Base Characters + Universal Animation Library (derivative)",
+      "author": "Quaternius (https://quaternius.itch.io/universal-base-characters)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://quaternius.itch.io/universal-base-characters",
+      "modifications": "clothing/hair/colours/proportions built in-house, clips retargeted/transplanted"
+    },
+    {
+      "file": "npc-shopkeeper.glb",
+      "title": "Universal Base Characters + Universal Animation Library (derivative)",
+      "author": "Quaternius (https://quaternius.itch.io/universal-base-characters)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://quaternius.itch.io/universal-base-characters",
+      "modifications": "clothing/hair/colours/proportions built in-house, clips retargeted/transplanted"
+    },
+    {
+      "file": "npc-woman.glb",
+      "title": "Universal Base Characters + Universal Animation Library (derivative)",
+      "author": "Quaternius (https://quaternius.itch.io/universal-base-characters)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://quaternius.itch.io/universal-base-characters",
+      "modifications": "clothing/hair/colours/proportions built in-house, clips retargeted/transplanted"
+    },
+    {
+      "file": "bus.glb",
+      "title": "Indian State Transport Bus",
+      "author": "Mint (https://mint.gg)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://mint.gg/free-3d-models/indian-state-transport-bus",
+      "modifications": "state-transport livery repaint/weathering, wheels split/repivoted, rescaled to 2.501x3.099x9.106m"
+    },
+    {
+      "file": "thar.glb",
+      "title": "Off-Road 4x4 Vehicle",
+      "author": "Mint (https://mint.gg)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://mint.gg/free-3d-models/off-road-4x4-vehicle",
+      "modifications": "rusty repaint, wheels separated/repivoted, scaled"
+    },
+    {
+      "file": "ptruck.glb",
+      "title": "Pakistani Decorated Truck",
+      "author": "Mint (https://mint.gg)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://mint.gg/free-3d-models/pakistani-decorated-truck",
+      "modifications": "dust/rust patina, wheels separated/repivoted, scaled"
+    },
+    {
+      "file": "rpickup.glb",
+      "title": "Rusty Old Pickup Truck",
+      "author": "Mint (https://mint.gg)",
+      "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+      "source": "https://mint.gg/free-3d-models/rusty-old-pickup-truck",
+      "modifications": "rusty repaint, wheels split/repivoted, rescaled, lifted +0.35m"
+    },
+    {
+      "file": "dakghar.glb",
+      "title": "Dakghar (Sarsonpur post office)",
+      "author": "Ram Ram, Daakiya! team",
+      "license": "Original work, all rights reserved",
+      "source": "in-house procedural model (Drive32 w24 build, w88 re-export, Drive34 rebase)",
+      "modifications": "sign textures rendered with Noto Sans Devanagari (SIL OFL 1.1) and DejaVu Sans (permissive); generic postal signage, no third-party model or texture assets"
+    }
+  ]
+}

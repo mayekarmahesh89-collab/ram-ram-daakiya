@@ -20,6 +20,8 @@
 // build label. Integrator bumps this one line per drive; main.ts
 // must pass BUILD_LABEL, never a literal (hud.test.ts enforces:
 // a literal buried in main.ts is how a stale drive ships).
+import { noteDeliveries, presentHint } from './verbGate.ts';
+import { payContractHtml } from './paySlip.ts';
 export const BUILD_LABEL = 'Drive127+walkfix';
 
 export interface HudState {
@@ -78,6 +80,8 @@ function gauge(label: string, raw: number, cls: string, tickAt?: number,
 }
 
 export function hudHtml(s: HudState): string {
+  noteDeliveries(s.deliveries);
+  const hint = presentHint(s.hint);
   const exp = !!s.expanded; // Drive77: compact default, U expands
   const tLeft = Math.round(fin(s.tLeftS));
   const goldLeft = Math.round(fin(s.goldLeftS ?? -1, -1));
@@ -192,8 +196,9 @@ export function hudHtml(s: HudState): string {
     // Drive91 lane-hud: compact transient priority loadError >
     // msg > hint (was hint/msg exclusive but loadError stacked on
     // both, +33px). Expanded keeps legacy stacking.
-    (s.showHint && (exp || (!s.msg && !s.loadError)) ? `<div class="hud-hint" style="opacity:${clamp(s.hintOpacity, 0, 1).toFixed(2)}">${esc(s.hint)}</div>` : '') +
+    (s.showHint && (exp || (!s.msg && !s.loadError)) ? `<div class="hud-hint" style="opacity:${clamp(s.hintOpacity, 0, 1).toFixed(2)}">${esc(hint)}</div>` : '') +
     (s.msg && (exp || !s.loadError) ? `<div class="hud-msg" style="opacity:${clamp(s.msgOpacity, 0, 1).toFixed(2)}">${esc(s.msg)}</div>` : '') +
     (s.loadError ? `<div class="hud-msg">Load fail: ${esc(s.loadError)}</div>` : '') +
-    (s.debugLine ? `<div class="hud-debug">${esc(s.debugLine)}</div>` : '') + `</div>`;
+    (s.debugLine ? `<div class="hud-debug">${esc(s.debugLine)}</div>` : '') +
+    (s.carrying ? payContractHtml('slip', s.targetName) : '') + `</div>`;
 }

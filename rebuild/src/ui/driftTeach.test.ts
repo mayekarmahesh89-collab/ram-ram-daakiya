@@ -14,6 +14,12 @@ const ctx = (o: Partial<DriftTeachCtx> = {}): DriftTeachCtx => ({
 const run = (t: DriftTeach, c: DriftTeachCtx, s: number) => {
   for (let i = 0; i < s * 60; i++) t.update(1 / 60, c);
 };
+import { noteDeliveries } from './verbGate.ts';
+{ const locked = new DriftTeach();
+  run(locked, ctx(), 1);
+  chk('drift teach hidden until diary or delivery 3', locked.line(ctx()) === null);
+  noteDeliveries(3);
+}
 { const t = new DriftTeach();
   chk('grip/no-slide: silent', t.line(ctx({ dir: 0 })) === null);
   run(t, ctx(), .5);

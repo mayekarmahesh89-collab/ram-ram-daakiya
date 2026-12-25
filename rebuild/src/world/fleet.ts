@@ -98,7 +98,7 @@ export const PARKED_SEED: SeedSpot[] = [
   // field-clear, authored density audit unchanged (43).
   // drive86Bus.test.ts pins the tree clearance so a tree re-layout
   // cannot silently re-grove the seed.
-  { id: 'bus',     x: 22,    z: -54,  heading: Math.PI / 2 },  // Haryana Roadways bus, south roadside stand
+  { id: 'bus',     x: 22,    z: -54,  heading: Math.PI / 2 },  // state transport bus, south roadside stand
   { id: 'ptruck',  x: 42,    z: -38,  heading: Math.PI / 2 },  // decorated truck, south-east open ground
   { id: 'thar',    x: 50,    z: 30,   heading: Math.PI / 2 },  // Thar-style 4x4 north-east track
   { id: 'rpickup', x: -68,   z: 14,   heading: Math.PI / 2 },  // rusty pickup west track
@@ -113,7 +113,7 @@ export const VEHICLE_LABEL: Record<FleetVehicleId, string> = {
   pickup: 'double-cab pickup', cycle: 'cycle', tractor: 'tractor',
   scooter: 'scooter', auto: 'tuk-tuk auto', truck: 'truck',
   sedan: 'sedan taxi', lorry: 'mini lorry', bike: 'bike',
-  bus: 'Haryana Roadways bus', thar: 'off-road 4x4',
+  bus: 'state transport bus', thar: 'off-road 4x4',
   ptruck: 'decorated truck', rpickup: 'rusty pickup',
   willys: 'old army jeep', ttruck: 'heavy painted truck',
 };

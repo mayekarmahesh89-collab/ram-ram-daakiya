@@ -662,7 +662,7 @@ if (fail2) process.exit(1);
   const PIN: Record<string, [number, number, number]> = {
     // Drive66 lane10 re-pinned after socket fixes (dense sweep):
     cycle: [.405, .512, .671], scooter: [.454, .497, .511],
-    tractor: [.460, .460, .659], auto: [.395, .395, .494], // Drive96 authored bar grips + ratio 1: lock far-arm .451->.395
+    tractor: [.460, .460, .659], auto: [.334, .334, .422], // Drive126 seat .766->.680 re-measured (was Drive96 .395/.395/.494)
     // Drive87 pickup re-pin: lean .20 + lock46 measured .422/.509/.430 (was .441/.528/.430)
     pickup: [.422, .509, .430], truck: [.438, .465, .552],
     sedan: [.346, .442, .472], lorry: [.402, .497, .601], // Drive68 sedan crown fix seat .585/z-.04/lean .18

@@ -373,9 +373,9 @@ function canonicaliseSharedTextures(root: THREE.Object3D) {
 // document (Node tests) = no-op. Visual softness A/B owed.
 const TEX_CAP: Record<string, number> = {
   baloch_basecolor_1024: 512, // Drive126 hero diffuse cap
-  tex_truck_diffuse: 512, tex_thar_diffuse: 512,
-  normal: 256, tex_truck_normal: 256, tex_thar_normal: 256,
-  orm: 256, tex_truck_orm: 256, tex_thar_orm: 256,
+  tex_truck_diffuse: 512, tex_offroad_diffuse: 512,
+  normal: 256, tex_truck_normal: 256, tex_offroad_normal: 256,
+  orm: 256, tex_truck_orm: 256, tex_offroad_orm: 256,
 };
 const cappedTex = new Set<string>();
 function capVehicleTextures(root: THREE.Object3D) {

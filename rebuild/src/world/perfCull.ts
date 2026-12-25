@@ -226,8 +226,13 @@ export const VEHICLE_DETAIL_CULL_M = 70;
 // hides at 30 m parked. D85 modelled -25 main draws at spawn198
 // for parked proxy 70->35; shadow part superseded by the shadow
 // proxy below (do not double-count).
-export const PARKED_PROXY_CULL_M = 35;
-export const PARKED_FAR_CULL_M = 30;
+export let PARKED_PROXY_CULL_M = 35;
+export let PARKED_FAR_CULL_M = 30;
+/** Governor rung. assets.ts reads the live binding inside tier(). */
+export function setParkedProxyCull(proxyM: number, farM: number) {
+  PARKED_PROXY_CULL_M = proxyM;
+  PARKED_FAR_CULL_M = farM;
+}
 // Drive86: sole vehicle shadow caster = decimated proxy geometry
 // on this layer. Main camera stays layer 0 (never draws it);
 // sun.shadow.camera enables 0+1 (testLoop) so world casters on

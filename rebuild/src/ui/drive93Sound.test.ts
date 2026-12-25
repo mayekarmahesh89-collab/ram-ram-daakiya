@@ -105,10 +105,10 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) < e;
     if (Math.abs(t - 3.0) < dt / 2) at30 = plan;
     if (!exit && r.gear > 1) exit = t;
   }
-  ok('auto launch trajectory builds + g1 exit 3.42 coordinate kept',
+  ok('auto launch trajectory builds + g1 exit 3.13 coordinate kept',
     at30.engineLevel > at05.engineLevel * 1.05
     && at30.filterHz > at05.filterHz * 1.2
-    && Math.abs(exit - 3.42) <= 0.05,
+    && Math.abs(exit - 3.13) <= 0.05, // Drive177/189 faster g1: exit 3.42->3.13 measured; ±0.05 unchanged
     `lvl ${at05.engineLevel.toFixed(3)}->${at30.engineLevel.toFixed(3)} filt ${at05.filterHz.toFixed(0)}->${at30.filterHz.toFixed(0)} exit=${exit.toFixed(2)}`);
 }
 

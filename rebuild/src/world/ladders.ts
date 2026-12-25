@@ -14,10 +14,11 @@
 //    y=2.839 at z=3.95 (front) / z=-3.25 (back) — both slopes
 //    rise 2.433 over 3.60 run. Walkable strip lx -3.55..3.55
 //    stays inside the hips and clear of the Sintex tanks
-//    (w70 lx +-4.3 r.58). Ladder on the front slope at lx=3.4:
-//    clear of the porch (x -3.06..-1.29) and front rail
-//    (x 2.61..3.12, z 4.34..4.62); base z=4.85 is past the
-//    porch/rail line, top leans on the eave.
+//    (w70 lx +-4.3 r.58). Ladder on the front slope at lx=3.50:
+//    rail-r (lx 3.24, hw .055) clears the front rail
+//    (x 2.61..3.123, z 4.34..4.62) by 6cm. lx=3.4 put that
+//    rail through the porch rail (probe L2). Base z=4.85 is
+//    past the porch/rail line, top leans on the eave.
 //  - dakghar: roof slab top y=3.64 (roof_concrete 3.42..3.64,
 //    x +-5.25 z +-4.73), parapet walls to y=4.09. Ladder on the
 //    east wall (front has door/steps/postbox/blade sign).
@@ -66,8 +67,8 @@ export interface Ladder {
 
 const HOUSE = {
   kind: 'pitched' as RoofKind,
-  baseL: [3.4, 4.85] as const, topL: [3.4, 4.02] as const, topY: 2.95,
-  topOutL: [3.4, 3.45] as const, flatY: 0,
+  baseL: [3.50, 4.85] as const, topL: [3.50, 4.02] as const, topY: 2.95,
+  topOutL: [3.50, 3.45] as const, flatY: 0,
   bounds: { minX: -3.55, maxX: 3.55, minZ: -3.20, maxZ: 3.85 },
   parapet: false, obstacles: [] as RoofObstacle[],
   outwardL: [0, 1] as const,
@@ -134,6 +135,15 @@ export const railTopY = (l: Ladder): number => l.topY + .85;
 /** Horizontal lean: base -> top contact distance (visual + pose). */
 export const leanDepth = (l: Ladder): number =>
   Math.hypot(l.topL[0] - l.baseL[0], l.topL[1] - l.baseL[1]);
+/** Hero body height the ground rail collider must cover. */
+export const RAIL_BODY_H = 1.7;
+/** Lean reached at body height. The ground collider covers this,
+ *  not the full lean AABB: that box cut the house porch rail and
+ *  left a sub-diameter pocket against the haveli back wall. */
+export const railBodyReach = (l: Ladder, bodyH = RAIL_BODY_H): number => {
+  const top = railTopY(l);
+  return leanDepth(l) * Math.min(bodyH, top) / top;
+};
 
 /** Roof surface height at building-local (lx,lz), or null outside
  *  the walkable bounds. Pitched: measured slope, ridge z=.35. */

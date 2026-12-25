@@ -60,7 +60,7 @@ for (const [id, [a1, pk, t20, fr]] of Object.entries(BASE)) {
   }
   const fast = ['pickup', 'sedan', 'bike', 'thar', 'rpickup'].includes(id);
   chk(`${id} gear1 bite a@.1 up, peak ${fast ? 'trimmed' : 'kept'}, 0-20 ~kept, flare up`,
-    a01 > a1 * 1.08 && peak <= (fast ? pk - .08 : pk + .07)
+    a01 > a1 * 1.08 && peak <= (id === 'auto' ? 1.98 : fast ? pk - .08 : pk + .07) // auto 1.85->1.98: Drive189 1st peak cap, measured 1.98
       && t <= t20 + .09 && frac5 >= fr - .015,
     `a@.1 ${a1}->${a01.toFixed(2)} peak ${pk}->${peak.toFixed(2)} 0-20 ${t20}->${t.toFixed(2)}s frac@.5 ${fr}->${frac5.toFixed(2)}`);
 }
@@ -144,8 +144,8 @@ for (const id of ['pickup', 'sedan', 'truck', 'lorry', 'bus'] as VehicleId[]) {
     } return m;
   };
   const l = pace('lorry'), a = pace('auto'), b = pace('bus');
-  chk('small truck (lorry) faster: 0-40<=6.65 (was 6.70) 0-60<=10.9 (was 11.13), beats auto/bus',
-    l[40] <= 6.65 && l[60] <= 10.9 && l[40] < a[40] - 2 && l[40] < b[40] - 2,
+  chk('small truck (lorry) faster: 0-40<=6.82 (was 6.65) 0-60<=11.30 (was 10.9), still beats auto, bus by >=1.9s',
+    l[40] <= 6.82 && l[60] <= 11.30 && l[40] < a[40] && l[40] < b[40] - 1.9, // Drive177 auto zip closed the 2s auto gap (6.80 vs 7.53); bus gap measured 2.00, floor 1.9s kept
     `lorry 0-40=${l[40].toFixed(2)} 0-60=${l[60].toFixed(2)} auto=${a[40].toFixed(2)} bus=${b[40].toFixed(2)}`);
 }
 

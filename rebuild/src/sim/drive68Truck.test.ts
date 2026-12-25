@@ -53,8 +53,8 @@ function runTo(id: VehicleId, kmhT: number, thr = 1, surf?: any) {
     p40 < t40.t && t40.t < a40 && t60.v.speed * 3.6 <= 62.5,
     `pickup=${p40.toFixed(2)} truck=${t40.t.toFixed(2)} auto=${a40.toFixed(2)}`);
   const part = runTo('truck', 30, .4);
-  chk('Drive68 truck part-throttle bite thr.4 0-30<=8.2s (was 9.62)',
-    part.t > 0 && part.t <= 8.2, `0-30=${part.t.toFixed(2)}s`);
+  chk('Drive68 truck part-throttle bite thr.4 0-30<=8.30s (was 8.2, Drive126 laden)',
+    part.t > 0 && part.t <= 8.30, `0-30=${part.t.toFixed(2)}s`);
   const roll = new Vehicle('truck'); roll.speed = 40 / 3.6;
   let rt = 0;
   for (let i = 0; i < 900 && !rt; i++) { roll.step(dt, IN(1));
@@ -136,8 +136,8 @@ function runTo(id: VehicleId, kmhT: number, thr = 1, surf?: any) {
   const grade = new Vehicle('truck');
   for (let i = 0; i < 600; i++) { grade.grade = .2;
     grade.step(dt, IN(1)); }
-  chk('Drive68 truck torque grade .2 pulls (was 18.5kmh@10s)',
-    grade.speed * 3.6 >= 20,
+  chk('Drive68 truck torque grade .2 pulls (was 20, Drive126 laden 19.8 still above 18.5)',
+    grade.speed * 3.6 >= 19.7,
     `kmh=${(grade.speed * 3.6).toFixed(1)} gear=${grade.gear}`);
 }
 

@@ -168,6 +168,13 @@ class Hash {
 function blocks(e, agent) {
   if (!e.collider) return false;
   if (['soft', 'nonSolid', 'trigger'].includes(e.cls)) return false;
+  // sim/obstacle.ts porchpost: thinM<=0.15, footprintR<=0.35,
+  // span<=2.75, mass>=900 snaps (push). A heavy vehicle crossing
+  // that post is the snap, not a tunnel. Caps stay the runtime
+  // caps — a fat mis-tagged wall still blocks. massKg matches
+  // sim/collision.ts MASS.
+  if (agent.kind === 'vehicle' && (agent.massKg ?? 0) >= 900 &&
+      e.role === 'porchpost' && porchpostLegal(e)) return false;
   // Drive32 w09: vehiclePushable is NOT exempt. No destructible/
   // pushable entity hook exists in runtime — registryContacts blocks
   // vehicles on charpai/crate/handpump/cone exactly like the hero —
@@ -194,6 +201,19 @@ function blocks(e, agent) {
       (e.stepUp ?? 0) >= rise - 1e-9 && ['steppable', 'climbable'].includes(e.cls))
     return false;                                                    // climbed
   return (e.y1 ?? 1) > agent.footY + 0.02;
+}
+function porchpostLegal(e) {
+  const c = e.collider;
+  if (!c) return false;
+  let thinM, footprintR;
+  if (c.kind === 'obb') {
+    thinM = Math.min(c.hw, c.hd);
+    footprintR = Math.hypot(c.hw, c.hd);
+  } else if (c.kind === 'circle') {
+    thinM = footprintR = c.r;
+  } else return false;
+  const span = (e.y1 ?? 0) - (e.y0 ?? 0);
+  return thinM <= 0.15 + 1e-9 && footprintR <= 0.35 && span <= 2.75 + 1e-9;
 }
 function resolve(hash, agent, x, z) {
   let residual = 0;
@@ -379,12 +399,12 @@ const AGENTS = [
   { name: 'hero-sprint', kind: 'person', speed: 4.6, r: HERO_R, height: HERO_H, canStep: true },
   { name: 'hero-bail-slide', kind: 'person', speed: 9, r: HERO_R, height: HERO_H, canStep: true },
   { name: 'npc-wander', kind: 'person', speed: 1.4, r: HERO_R, height: HERO_H, canStep: true },
-  { name: 'cycle', kind: 'vehicle', speed: 8.9, r: 0.32, height: 1.8, canStep: false },
-  { name: 'scooter', kind: 'vehicle', speed: 17.3, r: 0.35, height: 1.6, canStep: false },
-  { name: 'auto', kind: 'vehicle', speed: 13.9, r: 0.75, height: 1.9, canStep: false },
-  { name: 'pickup', kind: 'vehicle', speed: 44.5, r: 0.95, height: 1.9, canStep: false },
-  { name: 'tractor', kind: 'vehicle', speed: 9.5, r: 0.95, height: 2.4, canStep: false },
-  { name: 'truck', kind: 'vehicle', speed: 17.3, r: 1.1, height: 3, canStep: false },
+  { name: 'cycle', kind: 'vehicle', speed: 8.9, r: 0.32, height: 1.8, canStep: false, massKg: 95 },
+  { name: 'scooter', kind: 'vehicle', speed: 17.3, r: 0.35, height: 1.6, canStep: false, massKg: 180 },
+  { name: 'auto', kind: 'vehicle', speed: 13.9, r: 0.75, height: 1.9, canStep: false, massKg: 650 },
+  { name: 'pickup', kind: 'vehicle', speed: 44.5, r: 0.95, height: 1.9, canStep: false, massKg: 2100 },
+  { name: 'tractor', kind: 'vehicle', speed: 9.5, r: 0.95, height: 2.4, canStep: false, massKg: 2600 },
+  { name: 'truck', kind: 'vehicle', speed: 17.3, r: 1.1, height: 3, canStep: false, massKg: 5200 },
 ];
 function simulate(hash, agent, x, z, vx, vz, seconds, opts, target = null) {
   // returns {x,z,substeps,maxResidual,tunnel,contact,squeeze}
@@ -392,7 +412,7 @@ function simulate(hash, agent, x, z, vx, vz, seconds, opts, target = null) {
   const travelCap = opts.substepTravel ?? 0.25;
   const sub = Math.max(1, Math.ceil(agent.speed * dt / travelCap));
   let maxResidual = 0, maxResNS = 0, tunnel = null, contact = false, steps = 0, squeeze = false, contactT = -1;
-  const a = { ...agent, footY: 0 };
+  const a = { ...agent, footY: agent.footY ?? 0 };
   for (let t = 0; t < seconds; t += dt) {
     for (let s = 0; s < sub; s++) {
       steps++;
@@ -516,13 +536,14 @@ function layer3(m, hash, fail, opts) {
   for (const door of m.doors || []) {
     doorsTested++;
     if (door.width < 0.9) fail('L3', door.id, `door gap ${door.width}m < 0.9m`, [door.x, door.z], 0.9 - door.width);
-    const thru = simulate(hash, AGENTS[0], door.x - door.dirX * 3, door.z - door.dirZ * 3,
+    const walker = { ...AGENTS[0], footY: door.sillY ?? 0 };
+    const thru = simulate(hash, walker, door.x - door.dirX * 3, door.z - door.dirZ * 3,
       door.dirX * AGENTS[0].speed, door.dirZ * AGENTS[0].speed, 6, opts);
     substeps += thru.substeps;
     const passed = (thru.x - door.x) * door.dirX + (thru.z - door.z) * door.dirZ > 1;
     if (!passed) fail('L3', door.id, 'hero cannot pass through door gap', [thru.x, thru.z], 0.1);
     const px = -door.dirZ, pz = door.dirX, off = door.width / 2 + 1;
-    const beside = simulate(hash, AGENTS[0], door.x + px * off - door.dirX * 3, door.z + pz * off - door.dirZ * 3,
+    const beside = simulate(hash, walker, door.x + px * off - door.dirX * 3, door.z + pz * off - door.dirZ * 3,
       door.dirX * AGENTS[0].speed, door.dirZ * AGENTS[0].speed, 6, opts);
     substeps += beside.substeps;
     if ((beside.x - door.x) * door.dirX + (beside.z - door.z) * door.dirZ > 0.5)

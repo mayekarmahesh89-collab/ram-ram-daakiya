@@ -67,14 +67,14 @@ export function routeDist(fx: number, fz: number,
 // Par recalibrated to measured door-to-door (mount+dismount incl):
 // Peepal route 159m hold-W cycle 55.8s, tap-2Hz 36.4s, scooter
 // 25.7s, sprint 34.8s; School 52m hold 22.0/tap ~17/sprint 11.6.
-// par 14+.42d: Peepal 80.7 (hold-W fast with margin), gold 50.0
-// (tap/sprint/scooter, not hold); urgent x.72 par 58.1/gold 36.0
-// (tap gold borderline, scooter gold). Heavy 45kg cycle +8% time
-// and foot cap 1.4 (no sprint): par x1.15. Fragile sprint cap 3.6
-// vs 4.6: par x1.05. Was: no kind allowance at all.
+// par 14+.34d (was .42). Hold-W cruise rose from ~14.8 km/h to ~19
+// km/h, above the 16.6 km/h foot sprint, so the old gold (48s on
+// the 151.7m route) would have let a hold gold. New par 65.6,
+// gold 40.7: tap 36.4 still gold, hold ~48s makes par and misses
+// gold. Urgent x.72. Heavy x1.15, fragile x1.05.
 export function parSeconds(dist: number, urgent: boolean,
     parcelKind: ParcelKind = ''): number {
-  return (14 + .42 * Math.max(0, dist)) * (urgent ? URGENT_PAR : 1)
+  return (14 + .34 * Math.max(0, dist)) * (urgent ? URGENT_PAR : 1)
     * (parcelKind === 'heavy' ? 1.15 : parcelKind === 'fragile' ? 1.05 : 1);
 }
 // Pay flattened for Rs/min incl. the unpaid return leg (measured
@@ -91,8 +91,12 @@ const kindMult = (k: ParcelKind) =>
 /** Settle one completed delivery. `streak`/`izzat` are pre-delivery
  *  values; returned streak is the post-delivery streak. NPC delivery
  *  cannot happen at shor>45 (refused in dialogue); doorstep can. */
+let activeQuote: { gold: number; par: number; late: number; parS: number; goldS: number } | null = null;
+export function activePayQuote() { return activeQuote; }
+
 export function settle(spec: MissionSpec, missionT: number,
     shor: number): Settlement {
+  activeQuote = null;
   const par = parSeconds(spec.dist, spec.urgent, spec.parcelKind);
   const goldPar = GOLD_FRAC * par;
   const band = shor > SHOR_BAND; // refusal band: no applause
@@ -123,12 +127,14 @@ export function quotePay(spec: MissionSpec, shor = 0):
     { gold: number; par: number; late: number; parS: number; goldS: number } {
   const parS = parSeconds(spec.dist, spec.urgent, spec.parcelKind);
   const goldPar = GOLD_FRAC * parS;
-  return {
+  const q = {
     gold: settle(spec, goldPar, shor).pay, // at goldPar, not 0 (Drive48 P3 guard)
     par: settle(spec, parS, shor).pay,
     late: settle(spec, parS + 1, shor).pay,
     parS, goldS: GOLD_FRAC * parS,
   };
+  activeQuote = q;
+  return q;
 }
 
 /** Diary best-time key. Was bare kind ('npc'/'door'): a 6m Seth hop

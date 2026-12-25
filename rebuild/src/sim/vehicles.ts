@@ -279,7 +279,7 @@ export const SPECS: Record<VehicleId, Spec> = {
   // torque low down, slow box, drum brakes: pulls, does not hurry.
   lorry: { id: 'lorry', wheelbase: 2.10, track: 1.22, wheelR: .268,
     maxKmh: 88, revKmh: 8, brake: 3.9, gripG: .72, steerDeg: 36, steerRamp: .22, steerReturn: .26, yawTau: .09, axleF: 1.25, axleR: -.85,
-    gearTops: [16, 30, 48, 70, 98], gearAccel: [1.9, 1.78, 1.62, 1.36, 1.02] /* Drive126: lorry upshift now loses (was +10/+5% via curve), 1st johad-kept */, aero: .80, // Drive79 laneI 1st kept 1.90 (johad escape), 2nd-5th diesel pull (0-60 was 12.93s) // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
+    gearTops: [16, 30, 48, 70, 98], gearAccel: [1.9, 1.78, 1.62, 1.46, 1.08] /* Q7/drive97 floors: 4th>=1.46 5th>=1.08 (Drive126 1.36/1.02 dropped below; still monotonic, 1st johad-kept) */, aero: .80, // Drive79 laneI 1st kept 1.90 (johad escape), 2nd-5th diesel pull (0-60 was 12.93s) // Drive69 lane04 mini-truck thrill (was 1.85..66: 0-40 8.32s, slower than auto); integrator gear1 2.15->1.90: 2.15 spun/dug johad clay bogged (water-escape matrix FAIL), 1.90 escapes s=12, 0-40 7.18s kept
     idleRpm: 700, redline: 3200, shiftS: 0.3, suspHz: 1.3, suspTravel: .13, wheelHz: 9.5, yawCapDeg: 33, radiusFull: 27, driftGain: 0.5, creep: .45 },  // Drive59 bike (Digiboy commuter motorcycle, measured: wb 1.236
   // wheelR .309 axles +-.618, 1.94x.73x1.21m). Geared single, lean
   // like scooter but faster/taller-geared; no creep (clutch, not CVT).
@@ -304,7 +304,7 @@ export const SPECS: Record<VehicleId, Spec> = {
     idleRpm: 650, redline: 2800, shiftS: 0.42, suspHz: 1.2, suspTravel: .17, wheelHz: 9, yawCapDeg: 26, radiusFull: 30, driftGain: .30 /* Drive81 lane05 rebase Drive83 lane01: was .2 */, creep: 0 },
   thar: { id: 'thar', wheelbase: 2.28, track: 1.54, wheelR: .44,
     maxKmh: 132, revKmh: 10, brake: 5.3 /* Drive126 thar brake identity: lifted/offroad-tyre, below rpickup */, gripG: .86, steerDeg: 36, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.22, axleR: -1.06,
-    gearTops: [26, 44, 66, 94, 132, 168], gearAccel: [2.85, 2.38, 2.04, 1.56, 1.04, 0.72] /* Drive126: thar tarmac-slower, offroad identity untouched */ /* Drive91 3rd/4th torque */, aero: 0.8,
+    gearTops: [26, 44, 66, 94, 132, 168], gearAccel: [2.85, 2.38, 2.04, 1.56, 1.04, 0.72] /* Drive126 tarmac-slower is the roll-gated trim (crop shares this 3rd) */ /* Drive91 3rd/4th torque */, aero: 0.8,
     idleRpm: 800, redline: 4800, shiftS: .26, suspHz: 1.7, suspTravel: .16, wheelHz: 11, yawCapDeg: 36, radiusFull: 36 /* B28 monotonic: 30 spiked R42@60 then 37@66; 35 steering-margin */, driftGain: .45, creep: 0 },
   rpickup: { id: 'rpickup', wheelbase: 2.74, track: 1.55, wheelR: .36,
     maxKmh: 128, revKmh: 10, brake: 5.4 /* Drive126 rpickup brake identity: road-biased pickup, above thar */, gripG: .84, steerDeg: 40, steerRamp: .16, steerReturn: .16, yawTau: .08, axleF: 1.49, axleR: -1.25,
@@ -749,7 +749,10 @@ export class Vehicle {
   // 3<->2 every ~12.5s forever (auto thr.55 6% grade, 22 shifts
   // in 180s) — predNextAccel at the re-upshift was only -0.08,
   // inside the Drive18 -.15 inhibit. Clears on lift, grade/roll
-  // easing, or predNextAccel clearly positive (next gear pulls).
+  // easing, predNextAccel clearly positive (next gear pulls), or
+  // speed past 1.08x the held top (descent). A redline exemption
+  // at .985 of top reopened the hunt: 2nd hit 35.5/36 with pred
+  // still negative, upshifted, and cycled 3<->2 (4 shifts/90s).
   private loadHoldGear = 0; private loadHoldGrade = 0;
   private loadHoldRoll = 0;
   // Drive12 gearbox-as-system: feather burst history (ended W-burst
@@ -2172,17 +2175,22 @@ export class Vehicle {
     // held only while the load that forced the downshift persists.
     // predNextAccel > .30 means the next gear now clearly pulls
     // (grade eased / speed rose into its band) — release before
-    // the driver feels a stuck gear. Redline still shifts (guard
-    // below exempts kmh >= .985 of top).
+    // the driver feels a stuck gear. Do not release at .985 of
+    // top: that redline exemption upshifted auto 2nd at 35.5/36
+    // on 6% thr.55 while pred was still negative, then 3rd decayed
+    // and the box hunted (4 shifts/90s). Descent past 1.08x top
+    // still clears, matching bog-hold; the taper below keeps a
+    // held gear from running away with no rev wall.
     if (this.loadHoldGear > 0 && (this.gear !== this.loadHoldGear
         || this.surface.roll < this.loadHoldRoll - .15
         || this.grade < this.loadHoldGrade - .025
         || this.trueLiftT >= 1.2 // Drive51 w06: actual lift, not part throttle
-        || predNextAccel > .30))
+        || predNextAccel > .30
+        || kmhNow > s.gearTops[this.loadHoldGear - 1] * 1.08))
       this.loadHoldGear = 0;
     const loadHold = this.loadHoldGear > 0
       && this.gear === this.loadHoldGear && input.throttle > .08
-      && kmhNow < s.gearTops[this.gear - 1] * .985;
+      && kmhNow < s.gearTops[this.gear - 1] * 1.08;
     if (s.gearTops.length > 1 && this.speed >= 0) {
       if (this.shiftT > 0) this.shiftT -= dt;
       // Force 1st at walking pace (drive9: braking to a stop left the
@@ -2752,8 +2760,13 @@ export class Vehicle {
       // effort fast; taps during braking cannot bank a launch.
       const braking = input.throttle < 0 || input.brake || input.handbrake;
       this.brakeHold = braking;
+      // Hold-W cruise .23 -> .30 (2026-12-25). .23 settled ~14.8 km/h,
+      // under the 4.6 m/s foot sprint (16.6 km/h), so holding lost to
+      // mashing Space. .30 settles ~19 km/h (above that sprint) and
+      // stays under a 1 Hz tap, so the ladder is unchanged: hold makes
+      // par, tap (2.5 Hz ~32 km/h) is still the gold attempt.
       const cruise = braking ? 0
-        : input.throttle > 0 ? .23 * Math.min(1, input.throttle) : 0;
+        : input.throttle > 0 ? .30 * Math.min(1, input.throttle) : 0;
       // DRIVE17: effort persistence tau 1.15 -> 1.32s. Between
       // taps effort leaked toward 0/cruise, so mean effort (and
       // uphill speed, linear in power) stepped hard with tap
@@ -3150,7 +3163,7 @@ export class Vehicle {
             + .9 * this.cadence * Math.max(0, gradeA),
           // Drive63 lane08: tap-W settled 28.5@30s (2.5Hz) vs the 32
           // spec. Sprint shoulder on pedal power, cadence-gated so
-          // hold-W (cad .23) and <=1.5Hz taps are bit-identical and
+          // hold-W (cad .30) and <=1.5Hz taps are bit-identical and
           // only a real sprint cadence (>=.45, ~2Hz+) gains power;
           // mash still pays the wobble tax below.
           4.4 * (1 + .48 * smooth01(.45, .75, this.cadence))
@@ -3158,8 +3171,8 @@ export class Vehicle {
             * (1 / (1 + .85 * Math.min(this.loadRatio, 1.2))) /* Drive28 B31 graded cycle load */ / (Math.max(vx, 0) + .45)
             * (1 + 3.2 * Math.max(0,
                 1 - Math.max(vx, 0) / (2.2 + 4.5 * this.cadence))
-              + 2.2 * Math.max(0, /* Drive22 flat sprint build-up t25 12.5->8.5s */
-                1 - Math.max(vx, 0) / (2.2 + 7.0 * this.cadence))
+              + 2.2 * Math.max(0, /* Drive22 flat sprint build-up; 2026-12-25 surge floor 2.2->3.4 so hold-W clears the 16.6 km/h sprint by 10s without moving the 30s tap shoulder */
+                1 - Math.max(vx, 0) / (3.4 + 7.0 * this.cadence))
               * clamp(1 - Math.max(0, gradeA) / .8, 0, 1)))
       : gearDrive
         // Drive15: loaded cut tapers with speed (.78 launch ->
@@ -3243,7 +3256,25 @@ export class Vehicle {
     // Drive32 w10: open-diff cap — buried driven patch caps axle
     // torque for both wheels (water.ts driveScale; 1 = dry).
     driveA *= clamp(isFinite(this.extDriveScale) ? this.extDriveScale : 1, 0, 4.6); // Drive37 low-range + Drive58 w06 harsh-torque claw (water.ts; >1.35 only after >9s sustained full throttle in silt)
-    if (this.bogHoldGear === this.gear && s.gearTops.length > 1
+    // Drive126 thar tarmac-slower: Drive91 3rd-gear torque (2.04
+    // vs rpickup 1.92) wins the 44-66 band, so full-W 0-60 is
+    // 7.47 against rpickup 7.55. gearAccel is shared with crop
+    // (equilibrium in 3rd, top 63.7) — a table cut moves offroad.
+    // Tarmac only (pucca roll 0; kharanja .18 and worse stay),
+    // straight-line only (handbrake drift feed reads driveA),
+    // fading across 3rd and out by 70 so 0-40, johad and the
+    // top-end are untouched.
+    if (this.id === 'thar' && this.surface.roll < .05
+        && Math.abs(input.steer) < .02 && !input.handbrake) {
+      const band = smooth01(43, 50, kmhNow) * (1 - smooth01(62, 70, kmhNow));
+      driveA *= 1 - .14 * band;
+    }
+    // Same taper on a load-held gear. Without it the .985 redline
+    // exemption was the only thing stopping 2nd running past its
+    // top, and that exemption was the 3<->2 hunt. Settles ~2% over
+    // top; a real descent still exceeds 1.08x and clears the hold.
+    if ((this.bogHoldGear === this.gear || this.loadHoldGear === this.gear)
+        && s.gearTops.length > 1
         && kmhNow > s.gearTops[this.gear - 1])
       driveA *= clamp(1 - (kmhNow / s.gearTops[this.gear - 1] - 1) * 10,
         .3, 1);
@@ -3350,6 +3381,20 @@ export class Vehicle {
         * Math.exp(-this.bikeTurnT / .9); // fully transient: settled W spot pins bit-identical
       if (trimK > 0) driveTerm = Math.min(driveTerm,
         driveTerm * (1 - trimK) + 1.30 * trimK);
+      // Curve-top entry hold. The transient trim above is fully
+      // off by 64 (smooth01 54-64). Free W+full lock then climbs
+      // 64->71 through 3rd/4th and the arc leaves the road
+      // (steering-margin bike@64 outMax 4.0 > 3.0) even though
+      // the same entry pinned at 64 stays inside (~0.5m). Shed
+      // the excess drive once deep lock is already working above
+      // the curve-top so speed cannot climb through the corner.
+      // Opens above 64.15: pinned-64 steady/needLock/trace and
+      // the <=45kmh turn-in pins (R 21.8 / climb 45.3) stay
+      // bit-identical. Handbrake/drift excluded by the guard.
+      const holdK = smooth01(.78, .95, Math.abs(this.steer))
+        * smooth01(64.15, 65.0, kmhNow)
+        * smooth01(3.5, 6.0, Math.abs(this.ayPrev));
+      if (holdK > 0) driveTerm *= (1 - .55 * holdK);
     } // Drive21 per-vehicle pedal exp // DRIVE19 cycle: cadence already encodes effort, pedal^1.25 double-counted (analog .2 dead)
     // Drive14 engine braking scales with rpm in gear (was flat per
     // gear: pickup 4th/5th lift-off both ~0.68, idle-rpm 5th braked
@@ -3754,9 +3799,13 @@ export class Vehicle {
       // X08: handbrake heats the rear circuit at 0.3x service
       // rate, capped at heat .72 (fade01 ~.5): donut sessions
       // warm the pedal, they cannot cook it to full fade alone.
+      // Drive126 gave auto/scooter/cycle a fade cap; the heat-rate
+      // table omitted them, so undefined * hbDecel wrote NaN heat
+      // and the next service brake NaN'd the state. Rates match
+      // the service heatK table. ?? 1 keeps a future id finite.
       if (this.brakeMaxFade > 0 && this.brakeHeat < .72)
         this.brakeHeat = Math.min(.72, this.brakeHeat + .3 * .00102
-          * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8, ptruck: 1.7, thar: 1.1, rpickup: 1.05, willys: 1.1, ttruck: 1.7 } as any)[this.id]
+          * (({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8, ptruck: 1.7, thar: 1.1, rpickup: 1.05, willys: 1.1, ttruck: 1.7, cycle: .6, scooter: .8, auto: .9 } as any)[this.id] ?? 1)
           * this.loadHeat() * hbDecel * Math.abs(vx) * dt);
       fxF = driveAllow * driveA * Math.pow(this.pedal, .55) * this.torqueScale
           * (s.driveF ?? 0); // Drive59 FWD front pull in HB drift
@@ -3788,7 +3837,7 @@ export class Vehicle {
         // perpetual circle. Into-steer/donut taxed lighter
         // (initiation bleed band), counter-hold full rate.
         - Math.sign(vx) * .06 * driveAllow * driveA
-          * (countering ? 1 + (KERB_KG[this.id] >= 1600 ? 3.0 : 2.4) * (s.lean ? 4.5 : 1) /* Drive126 lean 2.4->4.5: mass factor ~.39 starved lean tax, bike counter-hold@30 GAINED to 35.9 vs cap21.6; sustainK grades it out at/below cap, into/neutral untouched. Weight governs: heavy 3.0, sedan-class 2.4 (3.0 ended sedan 8s hold at 25.0, drive89 pin >25; 2.4 left pickup 28->28) */ * (1 - smooth01(34, 48, Math.abs(vx) * 3.6)) * sustainK /* Drive126: boost grades out at sustain cap — full counter settles at cap, not bog; above cap+5 unchanged (fade 34-48 kept: kb full-counter hold@50 37.8<38 trace pin) */ * smooth01(.5, .95, Math.abs(this.steer)) /* Drive93 integrator composed fix: boost is for FULL-counter circling (lane-feel protocol steer -1); partial counter -.45 thr.85 (trace Drive12/14/18/25) must keep speed/beta grading — unscaled boost bled pickup counter-hold 47->25kmh/5s and inverted counter grading. Partial counter = sustainable drift, full counter at village speed = decay. */ : 1 /* lean: mass factor ~.39 starved bike/scooter tax */) // Drive93: counter-hold at 30-entry GAINED speed/5s (pickup 28->32, bike 30->34 = perpetual circle; low-gear drive > fixed scrub). Tax scales drive/mass/beta, fades by 55kmh: 50/80 bleed + donut unchanged
+          * (countering ? 1 + (KERB_KG[this.id] >= 1600 ? 3.0 : this.id === 'auto' ? 5.2 : 2.4) * (s.lean ? 4.5 : 1) /* Drive126 lean 2.4->4.5: mass factor ~.39 starved lean tax, bike counter-hold@30 GAINED to 35.9 vs cap21.6; sustainK grades it out at/below cap, into/neutral untouched. Weight governs: heavy 3.0, sedan-class 2.4, auto 5.2 (counter-hold@30 gained 28->29 vs cap 21.6; 5.2 bleeds 27.5->26.4 beta held) (3.0 ended sedan 8s hold at 25.0, drive89 pin >25; 2.4 left pickup 28->28) */ * (1 - smooth01(34, 48, Math.abs(vx) * 3.6)) * sustainK /* Drive126: boost grades out at sustain cap — full counter settles at cap, not bog; above cap+5 unchanged (fade 34-48 kept: kb full-counter hold@50 37.8<38 trace pin) */ * smooth01(.5, .95, Math.abs(this.steer)) /* Drive93 integrator composed fix: boost is for FULL-counter circling (lane-feel protocol steer -1); partial counter -.45 thr.85 (trace Drive12/14/18/25) must keep speed/beta grading — unscaled boost bled pickup counter-hold 47->25kmh/5s and inverted counter grading. Partial counter = sustainable drift, full counter at village speed = decay. */ : 1 /* lean: mass factor ~.39 starved bike/scooter tax */) // Drive93: counter-hold at 30-entry GAINED speed/5s (pickup 28->32, bike 30->34 = perpetual circle; low-gear drive > fixed scrub). Tax scales drive/mass/beta, fades by 55kmh: 50/80 bleed + donut unchanged
           * Math.pow(this.pedal, .55) * this.torqueScale
           * smooth01(KERB_KG[this.id] >= 4000 ? 6 : 9, KERB_KG[this.id] >= 4000 ? 12 : 15, Math.abs(betaDeg)) // Drive94: bus/ptruck beta caps ~9-10deg, 9-15 gate starved tax to ~0 and counter-hold@30 GAINED 24.7->26.5 (circling); heavy gate 6-12, others bit-identical // deep slip pays, shallow drift sustainable
           * (countering ? 1.1 - .1 * smooth01(.15, .8, Math.abs(this.steer)) : Math.abs(this.steer) < .08 ? .8
@@ -6275,7 +6324,7 @@ export class Vehicle {
     // drag above is tyre scrub and still adds no brake heat.
     if (escScrub > 0 && this.brakeMaxFade > 0 && this.brakeHeat < .72)
       this.brakeHeat = Math.min(.72, this.brakeHeat + .6 * .00102
-        * ({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8, ptruck: 1.7, thar: 1.1, rpickup: 1.05, willys: 1.1, ttruck: 1.7 } as any)[this.id]
+        * (({ pickup: 1, tractor: 1.2, truck: 1.6, sedan: 1, lorry: 1.4, bike: .7, bus: 1.8, ptruck: 1.7, thar: 1.1, rpickup: 1.05, willys: 1.1, ttruck: 1.7, cycle: .6, scooter: .8, auto: .9 } as any)[this.id] ?? 1)
         * this.loadHeat() * (escScrub / (1 + .55 * this.pedal))
         * Math.abs(vx) * dt);
     const vxDot = fxBody + aExt + this.vy * this.yawRate

@@ -45,9 +45,16 @@ import { coneSpots, CONE_R } from '../sim/roadProps.ts';
 export const ROAD_SEGS: RoadSeg[] =
   loopRoadSegs(LOOP.a, LOOP.b, LOOP.roadHalf);
 
-export const buildingPlaced = (): Placed[] => BUILDING_REGISTRY.map(b => ({
-  id: b.id, cls: 'building', x: b.x, z: b.z,
-  r: 2 * Math.sqrt(b.hw * b.hd / Math.PI) }));
+export const buildingPlaced = (): Placed[] => BUILDING_REGISTRY.map(b => {
+  // Haveli Drive126 grew hd 3.5 -> 6.5 so the open darwaza courtyard
+  // is a tree/height pad (visualHd). That disc is open ground, not a
+  // blocking building: counting it newly flags parked sedan (8,26,
+  // Drive75-pinned) and lorry (-14,31), both outside the walls.
+  // Density disc stays the solid range so the ratchet stays 43.
+  const hd = b.id === 'haveli' ? 3.5 : b.hd;
+  return { id: b.id, cls: 'building' as const, x: b.x, z: b.z,
+    r: 2 * Math.sqrt(b.hw * hd / Math.PI) };
+});
 export const propPlaced = (): Placed[] => PROP_SPOTS
   .filter(p => p.r > 0)
   .map(p => ({ id: `prop:${p.kind}@${p.x},${p.z}`, cls: 'prop' as const,

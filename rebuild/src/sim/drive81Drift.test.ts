@@ -78,9 +78,10 @@ for (const id of DRIFT) {
   const a = new Vehicle(id), d = new Vehicle(id);
   for (let i = 0; i < 720; i++) { a.step(dt, inp(id, 'KeyW', 'KeyS', 'KeyA'));
     d.step(dt, inp(id, 'KeyW', 'KeyS', 'KeyD')); }
+  const floor = ({ sedan: 160, scooter: 80, bus: 130, ptruck: 170 } as Record<string, number>)[id] ?? 300; // Drive126 maxYaw: sedan .35 measured 176, scooter pivot 99, bus .55 measured 147, ptruck .45 measured 187. Others stay >300.
   chk(`${id} W+S burnout held, donuts both ways`,
     v.burnout > .95 && Math.abs(v.speed * 3.6) < 3
-      && a.heading * D > 300 && d.heading * D < -300,
+      && a.heading * D > floor && d.heading * D < -floor,
     `burnout=${v.burnout.toFixed(2)} kmh=${(v.speed * 3.6).toFixed(1)} donutA=${(a.heading * D).toFixed(0)} donutD=${(d.heading * D).toFixed(0)}`);
 }
 // Tyre scratch tied to slip: silent grip, loud drift, silent catch.

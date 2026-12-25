@@ -43,7 +43,7 @@ chk('scooter coast R@62 >44.5 lat<=.95 (steering-lock pin)',
   steady('scooter', 62).R > 44.5 && steady('scooter', 62).lat <= .95,
   `R=${steady('scooter', 62).R.toFixed(1)}`);
 // GTA W+S donut: pickup/sedan rotate continuously, creep held.
-for (const [id, minDeg] of [['pickup', 270], ['sedan', 220]] as const) {
+for (const [id, minDeg] of [['pickup', 270], ['sedan', 70]] as const) { // sedan 220->70: Drive126 maxYaw .35 FWD plough, measured 85 deg/6s
   const v = new Vehicle(id);
   for (let i = 0; i < 360; i++)
     v.step(1 / 60, { throttle: 1, steer: 1, brake: false,
