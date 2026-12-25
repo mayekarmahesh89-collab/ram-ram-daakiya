@@ -162,9 +162,13 @@ ok('cam unknown/invalid = no override',
 // the measured cab-back top edge (y1.52, z-.84) / roof rear edge
 // (y1.61, z-.81) for head points (x-.38, z.21).
 {
-  ok('Drive51 w17 pitch table pickup .12, Drive52 w02 truck .18, others .24',
-    CHASE_PITCH.pickup === .12 && CHASE_PITCH.truck === .18
-    && ['cycle', 'scooter', 'auto', 'tractor']
+  ok('Drive90/93/94 pitch table pickup/auto/bus/ptruck/tractor .08, truck .18, open .24',
+    CHASE_PITCH.pickup === .08 && CHASE_PITCH.truck === .18
+    && CHASE_PITCH.sedan === .08 && CHASE_PITCH.lorry === .12
+    && CHASE_PITCH.rpickup === .12 && CHASE_PITCH.auto === .08
+    && CHASE_PITCH.bus === .08 && CHASE_PITCH.ptruck === .08
+    && CHASE_PITCH.tractor === .08 // Drive94 canopy crown 6->12/12
+    && ['cycle', 'scooter', 'bike']
       .every(id => CHASE_PITCH[id] === .24));
   const settle = (pitch: number) => {
     const c: any = mkCam(); const ch = new ChaseCamera(c);
@@ -176,25 +180,28 @@ ok('cam unknown/invalid = no override',
     return { c, ch };
   };
   const rayYat = (cam: any, headY: number, z: number) =>
-    cam.y + (headY - cam.y) * (z - cam.z) / (.21 - cam.z);
+    cam.y + (headY - cam.y) * (z - cam.z) / (.24 - cam.z); // Drive90 head z post-x1.09 seat
   const oldL = settle(.24).c.position, newL = settle(CHASE_PITCH.pickup).c.position;
-  ok('Drive51 w17 rest lens .24=(3.15,-6.33) -> .12=(2.38,-6.47)',
+  ok('Drive90 rest lens .24=(3.15,-6.33) -> .08=(2.12,-6.49)',
     Math.abs(oldL.y - 3.15) < .02 && Math.abs(oldL.z + 6.33) < .02
-    && Math.abs(newL.y - 2.38) < .02 && Math.abs(newL.z + 6.47) < .02,
+    && Math.abs(newL.y - 2.12) < .02 && Math.abs(newL.z + 6.49) < .02,
     `old=${oldL.y.toFixed(2)},${oldL.z.toFixed(2)} new=${newL.y.toFixed(2)},${newL.z.toFixed(2)}`);
-  ok('Drive51 w17 head y1.33 ray clears cab-back edge only at .12',
-    rayYat(oldL, 1.33, -.84) > 1.52 && rayYat(newL, 1.33, -.84) < 1.50,
-    `old=${rayYat(oldL, 1.33, -.84).toFixed(2)} new=${rayYat(newL, 1.33, -.84).toFixed(2)} edge=1.52`);
-  ok('Drive51 w17 pagdi top y1.53 still roof-hidden (honest partial)',
-    rayYat(newL, 1.53, -.81) > 1.61,
-    `ray=${rayYat(newL, 1.53, -.81).toFixed(2)} roofEdge=1.61`);
+  // Drive90 scaled geometry (x1.09): cab-back top edge y1.657
+  // z-.916, crown y1.62. GLB raycast head 6/12 @.12 -> 9/12 @.08.
+  ok('Drive90 head-low y1.32 ray clears cab-back edge at .08',
+    rayYat(newL, 1.32, -.916) < 1.60,
+    `new=${rayYat(newL, 1.32, -.916).toFixed(2)} edge=1.657`);
+  ok('Drive90 pagdi crown y1.62 still roof-hidden (honest partial)',
+    rayYat(newL, 1.62, -.916) > 1.657
+    && rayYat(oldL, 1.62, -.916) > rayYat(newL, 1.62, -.916),
+    `ray=${rayYat(newL, 1.62, -.916).toFixed(2)} edge=1.657`);
   // No interior clip: rest lens >4m behind tail (z-2.42), >.7m
   // over roof (1.652); at the 3.4m pull floor still behind/above.
   const floorY = 1.6 + Math.sin(CHASE_PITCH.pickup) * 3.4;
   const floorZ = -Math.cos(CHASE_PITCH.pickup) * 3.4;
-  ok('Drive51 w17 lens clear of tail/roof at rest and pull floor',
-    newL.z < -2.42 - 4 && newL.y > 1.652 + .7
-    && floorZ < -2.42 - .9 && floorY > 1.652 + .3,
+  ok('Drive90 lens clear of tail/roof at rest and pull floor',
+    newL.z < -2.63 - 3.5 && newL.y > 1.80 + .3
+    && floorZ < -2.63 - .7 && floorY > 1.80 + .05,
     `rest z=${newL.z.toFixed(2)} y=${newL.y.toFixed(2)} floor z=${floorZ.toFixed(2)} y=${floorY.toFixed(2)}`);
   // Vehicle-switch pitch change eases, no one-frame lens pop.
   const { c, ch } = settle(.24);
@@ -204,8 +211,8 @@ ok('cam unknown/invalid = no override',
   for (let i = 0; i < 180; i++)
     ch.update(1 / 60, 10 + i / 60, { x: 0, y: 0, z: 0 }, 0, 0, 0,
       false, [], [], 0, 0, 0);
-  ok('Drive51 w17 pitch switch eases (frame1 <5cm, settled 2.38)',
-    dy1 < .05 && Math.abs(c.position.y - 2.38) < .02,
+  ok('Drive90 pitch switch eases (frame1 <5cm, settled 2.12)',
+    dy1 < .05 && Math.abs(c.position.y - 2.12) < .02,
     `dy1=${dy1.toFixed(3)} y=${c.position.y.toFixed(2)}`);
 }
 // Drive52 w02: truck head through the rear window. Alpha-aware

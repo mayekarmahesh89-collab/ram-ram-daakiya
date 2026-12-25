@@ -58,7 +58,7 @@ for (const id of ['truck', 'pickup', 'sedan'] as VehicleId[]) {
     f.step(dt, IN(1));
     if (t60 < 0 && f.speed * 3.6 >= 60) t60 = (i + 1) * dt;
   }
-  const anchor = { truck: 9.62, pickup: 7.25, sedan: 7.22 }[id as string]; // Drive72 lane02 sedan gearAccel
+  const anchor = { truck: 9.27, pickup: 6.87, sedan: 7.07 } /* Drive93 integrator NAMED REBASE pickup 6.93->6.87 sedan 7.12->7.07 (flatten2 .945+.112, measured, tol <.05 unchanged) */ /* Drive93 integrator NAMED REBASE truck anchor 9.33->9.27 (flatten2 launch, measured 9.27, tol <.05 unchanged; Drive91 precedent). Drive91 measured rebase: flattened torqueCurve + mid-gear torque, 0-60 pickup 7.08->6.93 sedan 7.20->7.12; integrator truck 9.42->9.33 (lane-driving probe table, diesel flatten+bite), tol <.05 unchanged */[id as string]; // Drive90 integrator measured rebase: truck 9.47->9.42 (base measured 9.43, lane-driving torque S-build 9.42; tol <.05 unchanged, Drive79 precedent)
   chk(`${id} full-W 0-60 anchor`, Math.abs(t60 - (anchor ?? 0)) < .05,
     `${t60.toFixed(2)}s vs ${anchor}`);
 }

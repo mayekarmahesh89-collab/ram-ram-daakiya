@@ -537,7 +537,7 @@ function bootErrSurface(bodyPresent = true) {
       && !mainSrc.includes('Ctrl/C'),
     'no Ctrl crouch binding or teaching anywhere in main');
   ok(mainSrc.includes('footOff + heroLift - camCrouchDrop')
-      && mainSrc.includes('stepCamCrouchDrop(camCrouchDrop'),
+      && mainSrc.includes('stepCamCrouchDrop(camCrouchState'), // Drive91 phase API
     'chase target: jump lift raises, crouch drop lowers (live state)');
   ok(mainSrc.includes("onRelease: code => { if (code === 'Space') releaseJump(heroJump); }")
       && mainSrc.includes('◉ koodo · 🚪 darwaza · C jhuko'),
@@ -549,11 +549,13 @@ function bootErrSurface(bodyPresent = true) {
 // throttle+burnout (cycle excluded), readout.burnout feeds
 // smoke/screech/wheel-spin, stamp is rate-gated.
 {
-  ok(mainSrc.includes("keys.has('KeyW') || keys.has('ArrowUp'))")
-      && mainSrc.includes("keys.has('KeyS') || keys.has('ArrowDown'))")
-      && mainSrc.includes("{ throttle: 1, burnout: true }")
-      && mainSrc.includes("v.id !== 'cycle'"),
-    'W+S (canonical, remap-safe) -> burnout input, cycle excluded');
+  const gtaSrc = readFileSync(join(here, 'ui/gtaControls.ts'), 'utf8');
+  ok(gtaSrc.includes("keys.has('KeyW') || keys.has('ArrowUp')")
+      && gtaSrc.includes("keys.has('KeyS') || keys.has('ArrowDown')")
+      && gtaSrc.includes("burnout ? { burnout: true }")
+      && gtaSrc.includes("vehicleId !== 'cycle'")
+      && mainSrc.includes('driveInputFromKeys(keys, lastSteerKey, onFoot, v.id)'),
+    'W+S (canonical, remap-safe) -> burnout input, cycle excluded'); // Drive79 laneO law moved to gtaControls.ts
   ok(mainSrc.includes('const burnNow = (readout.burnout ?? 0) > .05')
       && mainSrc.includes('burnout: burnNow')
       && mainSrc.includes('(readout.wheelSpin ?? 0)')

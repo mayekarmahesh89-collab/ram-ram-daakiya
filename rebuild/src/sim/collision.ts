@@ -21,6 +21,8 @@ export const MASS: Record<VehicleId, number> = {
   truck: 5200,  // loaded rusty truck
   sedan: 1250, lorry: 2100, // mini-lorry laden (kerb 1450 + load)
   bike: 210,    // motorcycle + rider
+  bus: 11000, ptruck: 8500, thar: 1850, rpickup: 1750, // Drive79 laden heavy
+  willys: 1250, ttruck: 14000, // Drive95 laden
 };
 
 export interface Body {
@@ -446,6 +448,20 @@ export function wallDeflectRate(into: number, spd: number): number {
   return (.35 + 1.3 * i) * fade * Math.min(1, Math.abs(spd) / 6);
 }
 
+/** Drive87 lane COLLISION: restitution of a gaadi body vs a hard
+ *  wall (parked/traffic resolveBodyWorld callers). Was parked
+ *  `v -= into*n*1.08` — a flat 8% bounce at ANY closing speed, so
+ *  a truck launched at a house at 10 m/s rebounded .8 m/s like a
+ *  ball, and only the LAST hit normal was answered (corner hit:
+ *  velocity into the second wall survived, grinding). Cars
+ *  crumple: slight spring at parking taps, dead at speed (same
+ *  shape as vehicleImpact restitution). closing<=0 / non-finite
+ *  = 0. Callers apply per distinct hit normal. */
+export function wallRestitution(closing: number): number {
+  if (!isFinite(closing) || closing <= 0) return 0;
+  return closing < 1.5 ? .18 : Math.max(0, .18 - (closing - 1.5) * .03);
+}
+
 /** Footprint circle offsets along heading, spaced <=.75r so the
  *  scallop between circles is shallow. Old fixed [-half,0,+half]
  *  left pickup side half-width .64m at longitudinal .7 vs .95 at
@@ -800,12 +816,9 @@ export function npcCullIndices(
 }
 
 // ---- Drive25 W10-A: impact feedback helpers (pure, trace-testable) ----
-// main.ts wiring (w10 B/C/G): replace every Math.min(1, vn / 9)
-// crash/onImpact site with impactStrength(vn), route crash/scrape
-// through crashAt/scrapeAt with audioDistGain-shaped attenuation in
-// audio.ts, and queue riderShouldFall into the deferred pendingFall
-// (finishExit, never inline). Until that wiring lands these are
-// inert exports; scrape intensity above is live immediately.
+// Drive93 lane-sound: the crash half of that wiring finally
+// landed as crashStrength() below (mass-aware); onImpact trauma
+// sites still use min(1, vn/9) — feel, not sound, left alone.
 
 /** Impact strength 0..1 from normal closing speed vn (m/s). Was
  *  min(1, vn/9): saturated at 32 km/h and a 2 km/h parking tap
@@ -814,6 +827,29 @@ export function npcCullIndices(
 export function impactStrength(vn: number): number {
   if (!isFinite(vn) || vn <= 0) return 0;
   return 1 - Math.exp(-vn / 7);
+}
+/** Drive93 lane-sound crash loudness by impulse/energy, wired in
+ * main at every vehicle-pair + wall crash site. The old
+ * min(1, vn/9) saturated at 9 m/s (32 km/h closing): a 32 and a
+ * 90 km/h hit were the identical full-strength crash, and mass
+ * never entered — cycle-cycle (reduced mass 48 kg) sounded like
+ * bus-bus (5500 kg) at the same closing speed, ~115x the
+ * dissipated energy. Strength now rides the Drive25 exponential
+ * (pickup-pickup reduced mass 1050 kg = reference, bit-identical
+ * to impactStrength there) scaled by (mu/1050)^1/4: energy
+ * amplitude ~sqrt(mu) with perceptual compression. massB omitted
+ * = immovable (wall), mu = massA. vn 9: cycle-cycle .45,
+ * auto-auto .62, pickup-pickup .72, bus-bus .86, bus-wall .91;
+ * vn 25 pickup .97 (headroom past 32 km/h restored). Plan math
+ * only — timbre UNHEARD headless. NaN-safe. */
+export function crashStrength(vn: number, massA: number,
+    massB?: number): number {
+  if (!isFinite(vn) || vn <= 0 || !isFinite(massA) || massA <= 0)
+    return 0;
+  const mu = massB !== undefined && isFinite(massB) && massB > 0
+    ? massA * massB / (massA + massB) : massA;
+  const f = Math.max(.35, Math.min(1.9, Math.pow(mu / 1050, .25)));
+  return 1 - Math.exp(-vn / 7 * f);
 }
 /** Crash/scrape distance gain: 0/18/60/150 m -> 1/.5/.083/.014.
  *  Inverse-square-ish with an 18 m knee so village-scale hits stay

@@ -42,9 +42,12 @@ function runTo(id: VehicleId, kmhT: number, thr = 1, surf?: any) {
 {
   const t40 = runTo('truck', 40), t60 = runTo('truck', 60);
   const p40 = runTo('pickup', 40).t, a40 = runTo('auto', 40).t;
-  chk('Drive68 truck 0-40<=5.5s 0-60<=9.7s peak>=2.85',
-    t40.t > 0 && t40.t <= 5.5 && t60.t > 0 && t60.t <= 9.7
-      && t60.peak >= 2.85,
+  // Drive79 laneA supersession (Ratin: acceleration too drastic):
+  // peak deliberately trimmed 2.94->2.72, 0-40 5.40->5.52; band
+  // now caps peak too. Pace/grade/part-throttle pins unchanged.
+  chk('Drive68/79 truck 0-40<=5.65s 0-60<=9.85s peak 2.65..3.0 (A+M rebase, measured 2.93, base 2.94)',
+    t40.t > 0 && t40.t <= 5.65 && t60.t > 0 && t60.t <= 9.85
+      && t60.peak >= 2.65 && t60.peak <= 3.0,
     `0-40=${t40.t.toFixed(2)}s 0-60=${t60.t.toFixed(2)}s peak=${t60.peak.toFixed(2)}`);
   chk('Drive68 hierarchy pickup<truck<auto 0-40, top cap 62',
     p40 < t40.t && t40.t < a40 && t60.v.speed * 3.6 <= 62.5,

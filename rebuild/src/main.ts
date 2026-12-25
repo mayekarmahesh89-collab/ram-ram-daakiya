@@ -1,18 +1,23 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Vehicle, SPECS, PARCEL_KG, type VehicleId, type Readout } from './sim/vehicles';
-import { Suspension, squashDelta, cornerSpeed, camberDelta, bulgeScale, cornerTravelLoad } from './sim/suspension';
+import { Suspension, squashDelta, cornerSpeed, camberDelta, bulgeScale, cornerTravelLoad, wheelNodeY, trafficSteerRad } from './sim/suspension';
 import { wheelBumps } from './sim/rockBump'; // Drive60 w07 rock lift + Drive72 lane05 platform lift
-import { scrubGroupKey, bodyScrubApplies } from './sim/obstacle'; // Drive67+69 lane10 scrub dedup/leading-circle
+import { scrubGroupKey, bodyScrubApplies, scrubFx } from './sim/obstacle'; // Drive67+69 lane10 scrub dedup/leading-circle
 import { exhaustSmoke, TRACTOR_STACK } from './sim/exhaust'; // v04b
-import { MASS, vehicleImpact, scrapeFriction, sustainedPush, wallDeflectRate, parkedLateralDecel, footprintOffsets, circleBoxPush, circleCirclePush, buildingSpeedKeep, wallTangentialKeep, grindPinKeep, ContactGate, footprintFollowGap, personFollowGap, trafficLookahead, trafficBrakeTarget, trafficBrakeDecel, ellipseArcAhead, TRAFFIC_BRAKE_SERVICE, separationShare, freshImpact, trafficSwerveVel, circleFootprintPush, driverExitCandidates, npcCullIndices } from './sim/collision';
+import { MASS, vehicleImpact, scrapeFriction, sustainedPush, wallDeflectRate, wallRestitution, parkedLateralDecel, footprintOffsets, circleBoxPush, circleCirclePush, buildingSpeedKeep, wallTangentialKeep, grindPinKeep, ContactGate, footprintFollowGap, personFollowGap, trafficLookahead, trafficBrakeTarget, trafficBrakeDecel, ellipseArcAhead, TRAFFIC_BRAKE_SERVICE, separationShare, freshImpact, crashStrength, trafficSwerveVel, circleFootprintPush, driverExitCandidates, npcCullIndices } from './sim/collision'; // crashStrength: Drive93 lane-sound
 import { crushImpact, startCrush, stepCrush, crushPose, lowSpeedAvoid, downBodyShove,
   type CrushImpact, type CrushBody } from './sim/crush'; // Drive61 wB
 import { LOOP, heightAt, surfaceAt, waterDepthAt, mudDepthAt, canalOff, clampWorld, type SurfaceKind } from './world/height'; // B35 canonical surface + B39 depth truth
 import { MARK_STYLES, markBaseAlpha, markFadeAlpha, nextMarking,
   paintGate, scrubHalfW, segmentCount, MARK_GAP_BREAK_M,
   burnoutStampDue, dustRoost } from './world/skidMarks'; // Drive72 lane09 dust roost law // Drive37 X07 skid/drift marks
-import { ChaseCamera, parseProofCam, CHASE_PITCH } from './camera/chase'; // w33 + Drive51 w17 pitch
+import { ChaseCamera, parseProofCam, CHASE_PITCH, CLOSE_YAW_BIAS, CLOSE_PITCH } from './camera/chase'; // w33 + Drive51 w17 pitch + Drive91 close bias
+import { followCamPose, heroInFrame } from './camera/heroProof'; // Drive81 lane02 hero-in-frame proof + tracking lens
+import { createHumanStage, applyPunchFreeze, applyGuardFreeze,
+  applyJumpFreeze, applyCrouchFreeze, stagedNpcPose, reactKey,
+  REACT_HOLD_T, type PunchKind,
+  type HumanStageSnapshot } from './camera/humanStage'; // Drive86 human freeze/stage hooks (?proof=1)
 import { CAM_VIEWS, nextCamView, viewAnchor, heroHiddenInView, speedCue, rigidShake, rigidLookAhead, shiftKick, camViewLabel, FOOT_CAM_DISTS, FOOT_CAM_LABELS, nextFootCam, rigidEyeY, rigidViewActive } from './camera/views'; // Drive70 lane08 entry gate (from Drive69 lane08) // Drive65 laneF anchors/cue; Drive68 lane08 rigid shake/look + shift kick
 import { chooseDialoguePose, scoreDialoguePose, panelFraming,
   nameplateModel, escapeHtml, talkableState, dlgStagePlan, dlgAuthoredDist,
@@ -25,24 +30,30 @@ import { cropActorRadius, cropActorStrength, cropAmbientRadius,
   type CropAmbientKind } from './world/cropSway'; // Drive63+67+68
 import { GOLDEN } from './world/goldenLight'; // Drive57 w05 golden grade
 import { themeMaterial } from './world/theme'; // Drive60 w06 rusty unify
-import { registryContacts, refreshLegacy, VEHICLE_STEP_OVER_M } from './world/colliders'; // Drive29 w06; Drive44 w16 slab step-over; Drive60 w08 door legacy refresh
+import { registryContacts, refreshLegacy, VEHICLE_STEP_OVER_M, visualBounds } from './world/colliders'; // Drive29 w06; Drive44 w16 slab step-over; Drive60 w08 door legacy refresh
 import { isFiniteNum, sanitizePose, snapshotPose, validTeleport,
   validVelocityKmh, FrameGuard, type PoseSnapshot } from './sim/finiteGuard'; // Drive64 lane19 P0 NaN freeze guard
-import { JUMP, createJump, pressJump, releaseJump, stepJump, jumpPose,
+import { JUMP, createJump, pressJump, releaseJump, stepJump, jumpPose, airLift,
   createCrouch, stepCrouch, crouchHeightM, crouchSpeedCap, crouchPose,
-  stepCamCrouchDrop, crouchJumpV0Scale,
+  stepCamCrouchDrop, createCamCrouchDrop, crouchJumpV0Scale, stepAirPosePhase,
   canStand, DOOR, createDoor, toggleDoor, stepDoor, doorAngleRad,
   vehicleDoorAutoClose, leafGeom, circleLeafPush, heroBlocksDoor, leafSweepBlocks,
   pickDoor, doorPrompt, type DoorState, type DoorCandidate } from './world/heroActions'; // Drive60 w08 jump/crouch/doors
-import { clampInteriorCamera, stepInteriorLens, interiorExitTarget, DAKGHAR_ROOM, HAVELI_ROOM, DAKGHAR_DOOR, HAVELI_DOOR, landmarkDoorState, landmarkStepThrough, type InteriorRoom } from './world/dakghar'; // Drive31 w02 + Drive33 glide + Drive36 w09 haveli room + Drive37 X02 exit routing
-import { HOUSES, houseDoorState, houseStepThrough, houseDoorLeaf, houseFrontHint, clampHouseCamera, stepHouseLens, houseExitTarget } from './world/houseInterior'; // Drive59 w01 enterable houses
+import { PUNCHES, createPunch, pressPunch, stepPunch,
+  registerContact, punchPose, punchBusy, pickPunchTarget,
+  hitReaction, hitReactPose } from './world/punch'; // Drive79 laneP
+import { clampInteriorCamera, stepInteriorLens, interiorExitTarget, DAKGHAR_ROOM, DAKGHAR_DOOR, HAVELI_DOOR, landmarkDoorState, landmarkStepThrough, haveliRoomAt, type InteriorRoom } from './world/dakghar'; // Drive31 w02 + Drive126 haveli per-room clamp
+import { HAVELI_LEAVES } from './world/haveli2'; // Drive126 compound room doors
+import { HOUSES, houseDoorState, houseStepThrough, houseDoorLeaf,
+  houseFrontDoorLeaf, houseFrontHint, clampHouseCamera, stepHouseLens,
+  houseExitTarget } from './world/houseInterior'; // Drive59 w01 + Drive126 front door
 import { FAR_HUTS, hutDoorState, hutStepThrough, hutDoorLeaf, hutWrongSideHint, clampHutCamera, stepHutLens, hutExitTarget, type FarHut } from './world/farHuts'; // Drive67 lane01 enterable far huts
 import { spawnGroundBlock, seedDryBlock, searchSpawnPose, spawnRelocatedMsg,
   spawnRejectMsg, type SpawnBlock } from './world/spawnGuard'; // Drive63 lane03 P1-7 spawn placement guard
 import type { BuildingPlacement } from './world/buildings';
 import { createFootState, footYOf, isClimbContact, supportAt,
   stepFootState, snapFootState } from './world/stepUp'; // Drive30 w05
-import { estimateVram, planRender, assessPerfBudget, VRAM_CAP_MB, type VramReport } from './world/vram'; // Drive30 w05 + Drive32 w03 plan + Drive36 w05 budget
+import { estimateVram, planRender, assessPerfBudget, VRAM_CAP_MB, govStep, govPixelRatio, type VramReport, type GovState } from './world/vram'; // Drive30 w05 + Drive32 w03 plan + Drive36 w05 budget + Drive177 governor
 import { VEHICLE_WHOLE_CULL_M, VEHICLE_WHOLE_SHOW_M } from './world/perfCull'; // Drive59 w10 parked/traffic whole-cull
 import { vehicleMesh, personMesh, preloadVehicles, loadErrors, emptySeatedPose, type Person } from './world/assets';
 import { seatedPose, seatLocalPos, updateSteerVisual, setDoorAngle, dressVehicle,
@@ -55,7 +66,7 @@ import { PARKED_MAX, PARKED_SEED, TRAFFIC_INITIAL, TRAFFIC_CRUISE,
   trafficReplacement, pickEnterCandidate, enterPrompt, refusalPrompt,
   claimDriver, nextVehicleUid, npcOccupant, vehicleLabel, shouldSeed, // Drive72 lane04 labels; Drive75 seed gate
   PLAYER_OCCUPANT, ENTER_REACH, type EnterCandidate } from './world/fleet'; // Drive59 w03 drive every car
-import { gaitFor, gaitRate, liftFor, stanceGroundY, footstepStride,
+import { gaitFor, gaitRate, liftFor, stanceGroundY, stanceBlend, footstepStride, airRateDamp,
   skatePct, cadenceSpm, rateClampHit, turnCap, yawAccelCap, shuffleSpeed, bankFor, footAccelCap,
   type HeroGait } from './world/heroGait'; // Drive32 w07 + Drive37 W01/W02 + Drive60 w01 jump/crouch
 import { displacementSpeed, smoothSpeed } from './world/heroFootplant'; // Drive37 W01
@@ -64,7 +75,7 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
   NPC_ACCEL_CARRY, NPC_ACCEL_CARRY_EMPTY, NPC_ACCEL_FLEE, NPC_ACCEL_SIDESTEP,
   NPC_DODGE_SPEED, NPC_LEANHOP_SPEED, NPC_STAGGER_CAP, NPC_HOME_SPEED,
   strollWait, strollProfile, homeReturnThreshold, vehicleThreat, shouldDodge, dodgeVelocity,
-  hornReaction, waveDelay, useCarryClip, npcVariant,
+  hornReaction, waveDelay, useCarryClip, npcVariant, npcCrownHeight, npcEyeHeight,
   approachCorridor } from './world/npcGait'; // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
 import { stationBeat, stationBeatYaw, attentiveLatch } from './world/stationIdle'; // Drive44 w14 station beats + Drive56 w09 turn blend
 import { dadiPose, SeatRegistry, PlayerSit, SeatedNpc, PassengerRegistry,
@@ -73,6 +84,8 @@ import { dadiPose, SeatRegistry, PlayerSit, SeatedNpc, PassengerRegistry,
 import { initBirds } from './world/birds'; // Drive28 B46 visible birds
 import { initAnimals, GRASS_CARRIERS, GrassCarrierRoute,
   grassBundleGeometry } from './world/animals'; // Drive29 w09 + Drive30 w03 carriers
+import { initCamels } from './world/camelAmbient'; // Drive95 kenchoo CC BY animated camels
+import { initAnimalSkins } from './world/animalSkins'; // Drive95 Sketchfab horse/cow/dog skins
 import { mountColliderDebug } from './world/colliderDebug'; // B20 ?colliders=1
 import { HORSE_RIDE, riderBob, rideCamera, dismountSpot, canDismount, rideEffects } from './world/horseRide'; // Drive58 w02 + Drive67 dismount + Drive68 hoof-dust law (was dead)
 import { createJumpState, resetJump, findMantle, startMantle, mantlePose, stepJump as stepMantleJump, MANTLE_MIN_RISE } from './world/jump'; // Drive61 wF mantle
@@ -82,7 +95,7 @@ import { LadderClimb, nearestLadder, roofSupportAt, clampToRoof,
 import { carryPose, carryWeightStep, LoadLag, blendCarryPose,
   gripCarryPose, cloneCarryPose,
   type CarryKind, type CarryPose } from './world/carryPose'; // Drive38 P02 setCarry wiring; Drive43 w02 handoff blend
-import { GameAudio, launchChirp, handbrakeTerm, brakeLockTerm, LOCK_SLIP } from './ui/audio'; // Drive34 launch; Drive43 lock terms; Drive64 lane17 scratch lock norm
+import { GameAudio, launchChirp, handbrakeTerm, brakeLockTerm, LOCK_SLIP, crashSpatial } from './ui/audio'; // Drive91 lane-sound crashSpatial // Drive34 launch; Drive43 lock terms; Drive64 lane17 scratch lock norm
 import { aggregateTyreScratch, scratchSurfaceOf } from './ui/tyreScratch'; // Drive61 wC drift scratch
 import { footstepKind } from './ui/stepAudio'; // Drive52 w08 ford/johad voice routing
 import { ShorTracker, type RepEvent } from './sim/reputation'; // Drive28 B56
@@ -93,10 +106,13 @@ import { promptOrder, type PromptAction } from './ui/promptPriority'; // Drive63
 import { appendToBody } from './ui/dom.ts'; // Drive45 w12 null-body append fix
 import { PedalTeach } from './ui/pedalTeach'; // Drive32 w86 tap-W teaching (w58 f4)
 import { BrakeTeach } from './ui/brakeTeach'; // Drive35 brake-for-curve teaching (66 limit + Shift tier)
+import { DriftTeach } from './ui/driftTeach'; // Drive126 counter-steer donut teaching
+const driftTeach = new DriftTeach(); // Drive126, persists across frames
 import { CanalTeach, pushDirectionLine, pushYawStep, pushSwingHero,
   pushExitReady, inCanalPushBand, pushDirSign, pushEndSeek,
   lightCanalStuckLine } from './ui/canalTeach'; // Drive37 X01 canal 3-point-turn teaching; Drive43 w07 push direction; Drive45 w06 swing to taught exit; Drive46 w07 shoulder push band; Drive49 w07 beside-hero dead zone; Drive54 w04 seated light-class line wired (was tested, never called)
 import { Minimap } from './ui/minimap'; // Drive25 W25
+import { driveInputFromKeys, gameKeyClaim } from './ui/gtaControls'; // Drive79 laneO GTA controls
 import { hudHtml, BUILD_LABEL } from './ui/hud'; // Drive28 B59 (L9 B5)
 import { topViewFrame } from './camera/views'; // Drive67 lane08 top-view speed framing
 import { Diary } from './ui/diary'; // Drive28 B59 dak diary
@@ -141,6 +157,8 @@ const PROOF_CAM = params.has('cam') || params.has('camera');
 const PROOF = params.has('proof');
 let stageCam: { p: [number, number, number];
   t: [number, number, number] } | null = null;
+let stageFollow: { dist: number; yawOffDeg: number; camY: number;
+  lookY: number } | null = null; // Drive81 lane02 tracking proof lens
 let COARSE = matchMedia('(pointer:coarse)').matches; // touch labels in the controls hint
 // Drive32 w23: primary pointer can change mid-session (tablet +
 // trackpad plugged in); labels/hints must follow, CSS already does.
@@ -150,16 +168,26 @@ matchMedia('(pointer:coarse)').addEventListener?.('change',
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 // Drive32 w03 VRAM: ?shadow=1024 (default) | 2048, ?pr=<max ratio>.
 // planRender caps pixelRatio (<=1.5) so est. VRAM <=96MB: at
-// 1920x1080 shadow1024 -> pr~0.924, est 96MB incl MSAA (Drive34
-// honest base 61 + shadow 8MB colour+depth; the old pr1.04 shipped
-// ~101.7MB true). Shadow2048/1440p floor pr at .75 and est busts
-// the cap — renderPlan.overCap says so. Resize re-plans.
+// 1920x1080 shadow1024 -> pr~0.821, est 96MB incl MSAA (Drive126
+// honest base 66.65 + shadow 8MB colour+depth). Shadow2048/1440p
+// floor pr at .75 and est busts the cap — renderPlan.overCap says
+// so. Resize re-plans. Drive177 FPS governor then steps pr DOWN
+// from the plan ratio under sustained load (?gov=0 opts out).
 const shadowMapSize = params.get('shadow') === '2048' ? 2048 : 1024;
 const maxPr = Math.min(2, Math.max(.5, parseFloat(params.get('pr') ?? '') || 1.5));
 let renderPlan = planRender({ cssW: innerWidth, cssH: innerHeight,
   devicePixelRatio, maxPixelRatio: maxPr, shadowMapSize });
 renderer.setPixelRatio(renderPlan.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
+// Drive177 governor: 3s boot grace so shader-compile/GLB-load
+// spikes cannot step down before first drive. Realloc (setSize)
+// only on a level change, never per frame.
+const GOV_ON = params.get('gov') !== '0';
+let gov: GovState = { level: 0, emaMs: 16.7, dwellS: 0, coolS: 3 };
+const applyGov = () => {
+  renderer.setPixelRatio(govPixelRatio(renderPlan.pixelRatio, gov.level));
+  renderer.setSize(innerWidth, innerHeight);
+};
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; // h14: Neutral left paint/glass dead; ACES+env below
@@ -182,7 +210,23 @@ const animals = initAnimals(scene, { heightAt, registry,
       water: waterDepthAt(x, z), mud: mudDepthAt(x, z) }; },
   // Drive68 lane03: horse knocks cones/crates at capsule contact.
   onKnockProp: (id, vx, vz, x, z) => knockRoadProp(id, vx, vz, x, z, false, 500), // Drive68 lane10 horse mass
-  onSound: (id, x, z, seed) => audio.animal(id, x, z, seed) }); // Drive43 individual pitch
+  onSound: (id, x, z, seed) => audio.animal(id, x, z, seed), // Drive43 individual pitch
+  // Drive93 integrator: hoof strike/liftoff dust into the shared
+  // dust pool, scaled by the canonical surface dust factor (pucca
+  // dust=0 => no dust on tarmac; kachcha full). spawnDust is a
+  // hoisted declaration; this fires only from the update loop,
+  // after the pool arrays exist. Liftoff kicks harder (law in
+  // gaitEvents.hoofDustStrength), count follows strength.
+  onHoofDust: (_sp, x, z, strength, _kind, _leg) => {
+    const sf = surfaceAt(x, z);
+    const s = strength * sf.dust;
+    if (s <= .02) return;
+    const n = 1 + Math.round(s * 2);
+    for (let i = 0; i < n; i++)
+      spawnDust(x, heightAt(x, z), z, 0, 0, .25 + .75 * s, false, sf.kind);
+  } });
+const camels = initCamels(scene, { heightAt, registry }); // Drive94
+const animalSkins = initAnimalSkins(scene, animals); // Drive95 GLB skins over clay
 const colliderDebug = mountColliderDebug(scene, () => registry.all()); // w06: real classes/shapes
 // Drive28 B11 depth: far 700->450 (sky dome r380 follows camera, day fog
 // ends 320; far barely moves depth precision, near does). Near stays .1:
@@ -731,7 +775,7 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
       // catch bite thins the mark as the rear regrips. Drive27 W11
       // graded long term: HB .62, S/Shift unchanged at .8.
       const inten = Math.max(
-        ramp01(alphaDeg, 7, 17) * ramp01(slipMag() * 57.2958, 4, 15),
+        ramp01(alphaDeg, 7, 17) * ramp01(slipMag() * 57.2958, 3, 12),
         longAt > .78 ? .8 : ramp01(longAt, .38, .75) * .8) // Drive42 w02: inten ramp matches per-vehicle HB long slip (see skidMarks paintGate)
         * (1 - .5 * ((v as any).driftState?.catchK ?? 0));
       const kind = wheelSurfKind[i];
@@ -746,7 +790,8 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
       // burnout/launch paint + smoke + stamp — rear-only left
       // the sedan spinning its fronts with no mark or smoke.
       const drivenTyre = (spec.driveF ?? 0) > .5 ? i < 2 : i >= 2;
-      const gate = paintGate({ kind, spd, latPaint: latSlipPaint(i, ws),
+      const latP = latSlipPaint(i, ws);
+      const gate = paintGate({ kind, spd, latPaint: latP,
         longAt, longSlip, launch, ws, handbrake, rear: i >= 2,
         driven: drivenTyre,
         cycleFront: v.id === 'cycle' && i < 2, contact: tyreContact,
@@ -755,7 +800,9 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
       // Hysteresis: start on gate+inten>.25, feather tail to .12.
       // Lift-off cuts the strip at once (no streak under an airborne
       // tyre, feather restarts on touchdown), it does not feather.
-      skidMarking[i] = tyreContact && nextMarking(wasMarking, inten, gate) && !!style;
+      skidMarking[i] = tyreContact && nextMarking(wasMarking, inten, gate,
+        latP && handbrake ? .08 : .25,
+        latP && handbrake ? .05 : .12) && !!style;
       if (skidMarking[i] && style) {
         if (!wasMarking || skidKind[i] !== kind) {
           // New strip / surface change: break, never colour a quad
@@ -1006,8 +1053,9 @@ let paintVariantSeq = 0; // B33: rotate paint variants across spawns/switches
 // hollow shells with the occupant sitting on air, and a
 // never-driven sedan/lorry kept its fallback tub inside the GLB
 // cabin. All vehicleMesh creation goes through here.
-function spawnVehicleMesh(id: VehicleId, variant = 0): THREE.Group {
-  const m = vehicleMesh(id, variant);
+function spawnVehicleMesh(id: VehicleId, variant = 0,
+    parkedTier = false): THREE.Group {
+  const m = vehicleMesh(id, variant, { parkedTier });
   dressVehicle(m, id);
   m.userData.onLoaded = () => dressVehicle(m, id);
   return m;
@@ -1037,12 +1085,30 @@ function poseWheels(m: THREE.Group, wheels: { travel: number }[], loads: number[
     // sidewall bulge and travel camber on the wrap.
     const dq = squashDelta(load, id, wi.corner);
     const r = wi.corner < 2 ? (spec.wheelRF ?? spec.wheelR) : spec.wheelR;
-    wi.node.position.y = wi.basePosY + tr - dq; // patch-compensated
-    wi.node.scale.y = 1 - dq / r;
-    const bg = bulgeScale(dq, r); wi.node.scale.x = bg.x; wi.node.scale.z = bg.z;
-    wi.node.rotation.z = camberDelta(tr, id, wi.corner, wi.centre) * (wi.camberSign ?? 1);
-    (wi.spinNode ?? wi.node).rotation.x -=
-      cornerSpeed(fwd, yawRate, spec.track, wi.corner, wi.centre) * dt / r;
+    wi.node.position.y = wheelNodeY(wi.basePosY, tr, dq, wi.yScale ?? 1); // patch-compensated, scale-aware (Drive96)
+    // Drive177: deform inside steer frame (was wrap: bulge/
+    // camber body-aligned at lock = spiral). Wrap = travel only.
+    wi.deformNode.scale.y = 1 - dq / r;
+    const bg = bulgeScale(dq, r); wi.deformNode.scale.x = bg.x; wi.deformNode.scale.z = bg.z;
+    wi.deformNode.rotation.z = camberDelta(tr, id, wi.corner, wi.centre) * (wi.camberSign ?? 1);
+    const sn = wi.spinNode ?? wi.node;
+    sn.rotation.y = 0; sn.rotation.z = 0; // spin only; steer on steerNode
+    // Drive96: traffic front tyres steer with the turn (was spin
+    // only, straight through the loop). Ackermann split as player;
+    // steerByParent bars (cycle/scooter/bike) stay straight here —
+    // their steer node is player-only (updateSteerVisual).
+    if (wi.steer && !wi.steerByParent) {
+      const delta = trafficSteerRad(spec.wheelbase, spec.steerDeg, fwd, yawRate);
+      let ang = delta;
+      if (!wi.centre && Math.abs(delta) > .002 && spec.track > .2) {
+        const R = spec.wheelbase / Math.tan(delta);
+        const side = wi.corner % 2 === 0 ? 1 : -1; // left = +x
+        ang = Math.atan(spec.wheelbase / (R - side * spec.track / 2));
+      }
+      wi.steerNode.rotation.y = wi.baseY + ang;
+    } else wi.steerNode.rotation.y = wi.baseY; // rear/steerByParent parked straight
+    sn.rotation.x -=
+      cornerSpeed(fwd, yawRate, spec.track, wi.corner, wi.centre) * dt / r * (wi.spinSign ?? 1);
   }
 }
 // Drive68 lane10: OBB stone too (ford kerb / wash slab) — circle-
@@ -1066,11 +1132,36 @@ const platformsNear = (x: number, z: number) =>
       && (c.shape.kind === 'obb' || c.shape.kind === 'circle'))
     .map(c => c.shape.kind === 'circle'
       ? { x: c.x, z: c.z, r: c.shape.r, y0: c.y0, y1: c.y1,
-          material: c.material, cls: c.cls }
+          material: c.material, cls: c.cls, role: c.role }
       : { x: c.x, z: c.z, hw: (c.shape as { hw: number }).hw,
           hd: (c.shape as { hd: number }).hd,
           rot: (c.shape as { rot: number }).rot,
-          y0: c.y0, y1: c.y1, material: c.material, cls: c.cls });
+          y0: c.y0, y1: c.y1, material: c.material, cls: c.cls,
+          role: c.role }); // Drive126 porch-ramp tier lift
+// Drive91 lane COLLISION: low hard concrete/brick kerb candidates
+// (bridge wing walls) for per-tyre lift — Drive90 mounts them in
+// obstacle.ts but no tyre sampled them (ghost kerb). Query r=.9
+// (signed-distance exact) covers ramp reach a<=.64 (tractor);
+// kerbLiftAt gates by the contact law itself. Capsule offsets are
+// centre-relative (colliders.ts capsuleFromWorld), made world here;
+// thinM/footprintR mirror circleContact exactly.
+const kerbsNear = (x: number, z: number) =>
+  registry.query(x, z, .9, { classes: ['hard'] })
+    .filter(c => (c.material === 'concrete' || c.material === 'brick')
+      && c.y1 > .05 && c.y1 <= .45 && c.shape.kind !== 'heightfield')
+    .map(c => {
+      const sh = c.shape as any;
+      const base = { x: c.x, z: c.z, y0: c.y0, y1: c.y1,
+        material: c.material, cls: c.cls };
+      if (sh.kind === 'capsule2d') return { ...base,
+        ax: c.x + sh.ax, az: c.z + sh.az, bx: c.x + sh.bx, bz: c.z + sh.bz,
+        r: sh.r, thinM: sh.r,
+        footprintR: Math.hypot(sh.bx - sh.ax, sh.bz - sh.az) / 2 + sh.r };
+      if (sh.kind === 'obb') return { ...base, hw: sh.hw, hd: sh.hd,
+        rot: sh.rot, thinM: Math.min(sh.hw, sh.hd),
+        footprintR: Math.hypot(sh.hw, sh.hd) };
+      return { ...base, r: sh.r, thinM: sh.r, footprintR: sh.r };
+    });
 const entSusp = new WeakMap<object, { s: Suspension; x: number; z: number; h: number; spd: number }>();
 function entityPose(ent: object, id: VehicleId, x: number, z: number,
     h: number, fwd: number, yawRate: number | undefined, dt: number) {
@@ -1086,7 +1177,7 @@ function entityPose(ent: object, id: VehicleId, x: number, z: number,
   const yaw = Math.max(-1.5, Math.min(1.5, yawRate ??
     ((h - st.h + Math.PI * 3) % (Math.PI * 2) - Math.PI) / Math.max(dt, 1e-4)));
   st.x = x; st.z = z; st.h = h; st.spd = fwd;
-  st.s.setBumpInput(wheelBumps(id, sp, x, z, h, rocksNear, platformsNear)); // Drive60 w07 + Drive72 lane05
+  st.s.setBumpInput(wheelBumps(id, sp, x, z, h, rocksNear, platformsNear, kerbsNear)); // Drive60 w07 + Drive72 lane05
   return { pose: st.s.step(dt, x, z, h, heightAt, accel,
     Math.max(-1, Math.min(1, fwd * yaw / 9.81))), yaw };
 }
@@ -1213,15 +1304,19 @@ function tryHouse(): boolean {
   // Drive67 lane01: far huts, same E verb (hutDoorState).
   const hut = st?.atDoor || lm?.atDoor ? null : hutDoorState(v.x, v.z);
   if (!st?.atDoor && !lm?.atDoor && !hut?.atDoor) return false;
-  const doorId = st?.atDoor ? st.house.id
+  // Drive126: front door leaf id is `${house.id}-front` (leaf lookup
+  // below); buildingReady still judges the base house id.
+  const doorId = st?.atDoor
+    ? st.house.id + (st.door === 'front' ? '-front' : '')
     : lm?.atDoor ? lm.id : hut!.hut.id;
-  const entering = st?.atDoor ? st.lz < -2.32
+  const entering = st?.atDoor
+    ? (st.door === 'front' ? st.lz > 3.37 : st.lz < -2.32)
     : lm?.atDoor ? !lm.inside : !hut!.inside;
   // Drive66 lane04: no E into the clay placeholder — pre-load the
   // door-gap colliders are live but the visual is a solid box, and
   // on load-fail a house seals (union OBB) yet E still teleported
   // in. Exit is never gated (never trap the hero inside).
-  if (entering && !buildingReady(doorId)) {
+  if (entering && !buildingReady(st?.atDoor ? st.house.id : doorId)) {
     say('Ghar abhi ban raha hai — ek pal ruko'); return true; }
   if (Math.abs(v.speed) > 2.2) {
     say('Dheere! Darwaze pe ruko, phir ' + enterLbl() + ' dabao');
@@ -1242,14 +1337,22 @@ function tryHouse(): boolean {
   if (!t) return false;
   v.x = t.x; v.z = t.z; v.heading = t.heading;
   v.speed = 0; v.slideX = 0; v.slideZ = 0;
-  snapHeroFoot(); resetInterp(); chase.alignTo(v.heading);
+  // Drive78 lane03: reframe behind the hero through the door.
+  // alignTo() is inert on foot, so chase yaw kept the inside
+  // heading and orbited the exit (haveli E-exit: lens dragged to
+  // top-down, hero cropped — Drive76 tester). The interior lens
+  // still glides to the now-stable chase pose, no visible pop.
+  snapHeroFoot(); resetInterp();
+  chase.reframeBehind(v.heading, chase.baseDist);
   say(t.entering
     ? (doorId === 'dakghar' ? 'Dakghar ke andar aa gaye'
       : doorId === 'haveli' ? 'Haveli ke andar aa gaye'
       : hut?.atDoor ? 'Jhopdi ke andar aa gaye'
       : 'Ghar ke andar aa gaye')
       + ' — darwaze pe ' + enterLbl() + ' = bahar niklo'
-    : st?.atDoor ? 'Veranda pe bahar aa gaye' : 'Bahar aa gaye');
+    : st?.atDoor ? (st.door === 'front'
+        ? 'Porch pe bahar aa gaye' : 'Veranda pe bahar aa gaye')
+      : 'Bahar aa gaye');
   return true;
 }
 // Drive58 w02: rideable horse. riding = animal id while mounted;
@@ -1355,17 +1458,24 @@ function attachSeated() {
   hero.group.visible = true;
   hero.setAnim('Idle_Loop');
 }
-function startEntry(phase: EntryPhase, exitSide?: -1 | 1) {
+function startEntry(phase: EntryPhase, exitSide?: -1 | 1,
+    heroAt?: { x: number; z: number; heading: number }) {
   scene.attach(hero.group); // world transform preserved either way
   hero.group.visible = true;
-  // Hero start in vehicle-local frame from the rendered hero
-  // position (v.x/v.z already flipped to the vehicle pose by the
-  // caller); seated exit starts at the seat socket (start ignored).
+  // Drive86 lane-seated: hero start from the AUTHORITATIVE foot
+  // pose captured by the caller BEFORE v.x/v.z flip to the
+  // vehicle. Was hero.group.position (rendered/interpolated):
+  // after a proof teleport at SwiftShader frame rates no frame
+  // may render before E, so the path started at the pre-teleport
+  // spot tens of metres away and the hero glided/absent through
+  // the entry (drive85 thar boarding: empty seats, PASS asserts).
+  // Seated exit starts at the seat socket (start ignored).
   const start = phase === 'out' ? { x: 0, z: 0 }
     : toLocal(v.x, v.z, v.heading,
-        hero.group.position.x, hero.group.position.z);
+        heroAt?.x ?? hero.group.position.x,
+        heroAt?.z ?? hero.group.position.z);
   const path = buildEntry(v.id, phase, start.x, start.z,
-    hero.group.rotation.y - v.heading, exitSide);
+    (heroAt?.heading ?? hero.group.rotation.y) - v.heading, exitSide);
   entry = { phase, t: 0, path, eject: null };
 }
 attachSeated(); // spawn seated (saved on-foot state detaches below)
@@ -1378,11 +1488,11 @@ let playerUid: string | null = nextVehicleUid(v.id); // instance hero is driving
 const seededUids = new Set<string>(); // Drive59 w03 seeded instances stay cap-protected across enter/exit
 // h14: restore parked fleet + on-foot state from save (see save writer below)
 if (savedMission && Array.isArray(savedMission.parked)) {
-  const IDS2 = ['pickup','cycle','tractor','scooter','auto','truck','sedan','lorry','bike'];
+  const IDS2 = ['pickup','cycle','tractor','scooter','auto','truck','sedan','lorry','bike','bus','thar','ptruck','rpickup','willys','ttruck'];
   for (const [pi, p] of savedMission.parked.slice(0, PARKED_MAX).entries()) {
     if (!p || !IDS2.includes(p.id) || !isFinite(p.x) || !isFinite(p.z)) continue;
     const [px, pz] = clampWorld(p.x, p.z); // v08 ring450 bounds
-    const m = spawnVehicleMesh(p.id, pi % 3); m.position.set(px, .06, pz); // B33 variant
+    const m = spawnVehicleMesh(p.id, pi % 3, true); m.position.set(px, .06, pz); // B33 variant, Drive86 parked tier
     m.rotation.y = isFinite(p.heading) ? p.heading : 0; // Drive47 w08: was inside the // comment above
     scene.add(m); parked.push({ mesh: m, id: p.id, x: px, z: pz, heading: m.rotation.y, vx: 0, vz: 0, yawVel: 0,
       uid: nextVehicleUid(p.id), occupant: null, seeded: !!p.seeded });
@@ -1424,7 +1534,7 @@ if (opening.active && opening.beat !== 'ride' && opening.beat !== 'delivered'
     v.z - Math.cos(v.heading) * chase.dist * Math.cos(chase.pitch));
   cam.lookAt(v.x, heightAt(v.x, v.z) + 1.4, v.z);
   scene.remove(mesh);
-  mesh = spawnVehicleMesh('cycle');
+  mesh = spawnVehicleMesh('cycle', 0, true); // staged parked, Drive86 tier
   mesh.position.set(OPENING_STAGE.cycle.x, .06, OPENING_STAGE.cycle.z);
   mesh.rotation.y = OPENING_STAGE.cycle.heading; // facing east, ready
   scene.add(mesh);
@@ -1445,6 +1555,7 @@ if (opening.active && opening.beat !== 'ride' && opening.beat !== 'delivered'
 }
 const keys = new Set<string>();
 let jcAirW = 0; // Drive60: w01 air-pose weight, driven by w08 jump state
+let jcAirPhase = 0; // Drive90 smootherstep phase behind jcAirW
 let camView = 0; let footCam = 0; let cropDustAcc = 0, ambDustAcc = 0; // Drive68 ambient crop dust // Drive60 w09 V/C cycle; CAM_VIEWS in camera/views.ts
 // Drive67 lane09 ambient crop disturbance scratch (preallocated)
 const cropAmbSlots = Array.from({ length: 32 }, () =>
@@ -1481,6 +1592,7 @@ const touch = mountTouch(keys, {
     // Drive51 w19: Q/V restored — the seat-verb trailing comment had
     // eaten both branches, so touch shove/gaadi buttons were dead.
     else if (code === 'KeyQ') tryShove(); else if (code === 'KeyV') cycleVehicle();
+    else if (code === 'KeyX') tryPunch(); // Drive79 laneP (touch: Q shove unchanged)
     else if (code === 'KeyB') tryDoorToggle(); // Drive60 w08 darwaza
     else if (code === 'KeyT') tryTalk(); // Drive63 lane02 T verb (talk/stand/handpump) touch parity
     else if (code === 'KeyC') pressC(); // Drive63 lane02 jhuko / camera-prev
@@ -1585,12 +1697,21 @@ addEventListener('keydown', e => { void audio.resume();
   // codes directly into `keys`, never through here, so touch is immune.
   const code = canonicalCode(settings, e.code);
   if (!code) return; // moved-away default key is dead, not secretly live
-  // w23: Space/Enter/arrows on a focused native control (credits
-  // summary, diary button, slider) belong to that control — they
-  // used to ALSO drift/steer the gaadi.
-  if (['Space', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)
-      && (e.target as HTMLElement)?.closest?.('input,button,summary,select,textarea'))
+  // Drive79 laneO (Ratin: W+A+Space not drifting, simple A turn):
+  // w23 gave Space/arrows to any focused native control, but W/A
+  // were never guarded — after a mouse click left focus on a
+  // button/credits summary/dialogue close, W+A drove while Space
+  // never entered `keys`. GTA rule: Space is always the handbrake
+  // while playing; only Tab focus (:focus-visible) or a text field
+  // keeps Space/arrows, Enter stays with the control. Blur the
+  // mouse-focused control so Space keyup cannot click it either.
+  const ctrl = (e.target as HTMLElement)?.closest?.(
+    'input,button,summary,select,textarea') as HTMLElement | null;
+  if (ctrl && gameKeyClaim(code, true,
+      /^(INPUT|SELECT|TEXTAREA)$/.test(ctrl.tagName),
+      ctrl.matches?.(':focus-visible') ?? false) === 'control')
     return;
+  if (ctrl && (code === 'Space' || code.startsWith('Arrow'))) ctrl.blur();
   if (diary?.open) { // panel owns keys (sliders/remap); J/Esc close only
     // w23: no keys.clear() — held touch/keyboard desynced on close
     // (drive17 dlg lesson); input is zeroed while open instead.
@@ -1631,8 +1752,11 @@ addEventListener('keydown', e => { void audio.resume();
   if (code === 'KeyB') tryDoorToggle(); // Drive60 w08 darwaza kholo/band
   if (code === 'KeyV') cycleCam(1); // Drive63 lane02 + Drive68 lane12 foot distance (riding gated inside)
   if (code === 'KeyQ') tryShove();
+  if (code === 'KeyX') tryPunch(); // Drive79 laneP punch combo
   if (code === 'KeyR') tryTow(); // B26 tow-rope attach/detach
   if (code === 'KeyH') honk();
+  if (code === 'KeyU') { hudExpanded = !hudExpanded; // Drive77 HUD collapse toggle
+    say(hudExpanded ? 'HUD bada — U dabake chhota karo' : 'HUD chhota — U dabake bada karo'); }
   if (code === 'KeyM') { // B58 persisted mute; w10 settings.audio is home
     audio.setMuted(!audio.getSettings().muted);
     settings = { ...settings, audio: audio.getSettings() };
@@ -1676,7 +1800,14 @@ addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('pagehide', () => saveNow()); // Million W31 tab-close keeps rupees/parcel
 
 let drag = false, dragId = -1; // drive17: first pointer owns camera drag
-addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return; if (dragId < 0) { drag = true; dragId = e.pointerId; } });
+addEventListener('pointerdown', e => { if (e.button !== 0 && e.pointerType === 'mouse') return;
+  // Drive79 laneP: LMB on foot near a villager (or mid-combo)
+  // punches GTA-style; elsewhere LMB stays camera drag. X
+  // punches anywhere (whiff practice / no target).
+  if (e.pointerType === 'mouse' && onFoot && !dlg && !riding
+      && (punchBusy(heroPunch) || npcs.some(n =>
+        Math.hypot(n.x - v.x, n.z - v.z) < 3.2))) { tryPunch(); return; }
+  if (dragId < 0) { drag = true; dragId = e.pointerId; } });
 const endDrag = (e: PointerEvent) => {
   if (e.pointerId !== dragId) return; // other finger lifting must not kill the drag
   drag = false; dragId = -1; chase.releaseDrag();
@@ -1696,7 +1827,7 @@ addEventListener('pointermove', e => { if (drag && e.pointerId === dragId && !dl
   dragX = e.clientX; dragY = e.clientY;
   if (isFinite(dx) && isFinite(dy)) chase.drag(dx, dy, performance.now() / 1000); } });
 
-const VEHICLE_ORDER: VehicleId[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck', 'sedan', 'lorry', 'bike'];
+const VEHICLE_ORDER: VehicleId[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck', 'sedan', 'lorry', 'bike', 'bus', 'thar', 'ptruck', 'rpickup', 'willys', 'ttruck']; // Drive95
 function cycleVehicle() { // touch gaadi button = 1-6 for coarse pointers
   switchVehicle(VEHICLE_ORDER[(VEHICLE_ORDER.indexOf(v.id) + 1) % VEHICLE_ORDER.length]);
 }
@@ -1856,6 +1987,7 @@ function enterParked(p: typeof parked[number]) {
   // and overspeed bleed from v.speed, which was still the hero's
   // sprint (4.6m/s), so a stopped truck/tractor was entered in 2nd.
   const pfx = Math.sin(p.heading), pfz = Math.cos(p.heading);
+  const heroAt = { x: v.x, z: v.z, heading: v.heading }; // Drive86: pre-flip foot pose
   v.x = p.x; v.z = p.z; v.heading = p.heading;
   v.speed = p.vx * pfx + p.vz * pfz;
   v.switch(p.id);
@@ -1864,7 +1996,7 @@ function enterParked(p: typeof parked[number]) {
   susp.reset(SPECS[v.id].suspHz, SPECS[v.id].suspTravel, SPECS[v.id].wheelbase, SPECS[v.id].track, SPECS[v.id].axleF, SPECS[v.id].axleR, SPECS[v.id].wheelHz, v.id === 'tractor', v.id === 'auto'); // X06
   wheelLoadsS = [1, 1, 1, 1]; (v as any).setWheelLoads?.(null); // drive12
   onFoot = false; restagePassengerProof(); // Drive32 w33 proof re-claim
-  startEntry('in'); // Drive29 W04 path (dur from entryPath)
+  startEntry('in', undefined, heroAt); // Drive29 W04 path (dur from entryPath)
   chase.alignTo(v.heading); resetInterp(); saveNow(); // drive12: enter (E + same-id 1-6) saves now
 }
 
@@ -2063,7 +2195,7 @@ const TRAFFIC_FIT: Record<VehicleId, { rearZ: number; lightX: number; lightY: nu
   // B33: frontZ/headX/headY = modelled-position headlamp seats (forward
   // +Z; headX 0 = single centre lamp, scooter/cycle). Estimated from
   // fallback footprints — visual matrix still owed (L5 Task 6 evidence).
-  pickup:  { rearZ: -2.44, lightX: .80, lightY: .88, lightW: .09, frontZ: 2.28, headX: .72, headY: .92 }, // Tacoma (drive3): rear face z=-2.42, brake pair just proud of modelled tail-lights
+  pickup:  { rearZ: -2.66, lightX: .83, lightY: 1.0, lightW: .09, frontZ: 2.45, headX: .65, headY: 1.04 }, // Drive86 x1.09 Tacoma: nose 2.45, tail -2.64, projector centre x+-.65 y1.04 (beam seat)
   tractor: { rearZ: -1.75, lightX: .62, lightY: .95, frontZ: 1.58, headX: .52, headY: 1.02 },
   auto:    { rearZ: -1.32, lightX: .52, lightY: .78, frontZ: 1.28, headX: .40, headY: .82 },
   scooter: { rearZ: -.92,  lightX: .16, lightY: .72, lightW: .09, frontZ: .92, headX: 0, headY: .96 },
@@ -2073,6 +2205,12 @@ const TRAFFIC_FIT: Record<VehicleId, { rearZ: number; lightX: number; lightY: nu
   sedan:   { rearZ: -2.05, lightX: .68, lightY: .78, lightW: .09, frontZ: 2.06, headX: .62, headY: .72 },
   lorry:   { rearZ: -1.95, lightX: .72, lightY: .72, frontZ: 1.96, headX: .60, headY: .88 },
   bike:    { rearZ: -1.02, lightX: .10, lightY: .82, lightW: .07, frontZ: .94, headX: 0, headY: .95 },
+  bus:     { rearZ: -4.56, lightX: 1.05, lightY: 1.05, frontZ: 4.56, headX: .95, headY: 1.05 },
+  ptruck:  { rearZ: -3.66, lightX: 1.0, lightY: 1.0, frontZ: 3.66, headX: .90, headY: 1.10 },
+  thar:    { rearZ: -1.94, lightX: .78, lightY: .95, lightW: .09, frontZ: 1.94, headX: .68, headY: .95 },
+  rpickup: { rearZ: -2.34, lightX: .85, lightY: .95, lightW: .09, frontZ: 2.34, headX: .78, headY: .95 },
+  willys: { rearZ: -1.75, lightX: .70, lightY: .80, frontZ: 1.57, headX: .62, headY: .85 }, // Drive95 GLB extents (game +Z nose)
+  ttruck: { rearZ: -4.77, lightX: 1.05, lightY: 1.0, frontZ: 4.16, headX: .95, headY: 1.15 },
 };
 // Brake-light pair merged into ONE geometry = 1 draw per vehicle; driver
 // silhouette (torso capsule + head sphere) likewise merged = 1 draw.
@@ -2128,14 +2266,36 @@ const truckArtMat = (() => {
   g.fillText('JAI HO ★ KEEP DISTANCE', 256, 178);
   g.fillStyle = '#7c4a12'; g.font = '700 27px system-ui, sans-serif';
   g.fillText('SARSONPUR · HR', 256, 218);
+  // Drive87 rusty cohesion: the auto card was the last bright
+  // cream sign (env 1.0 default, no weathering) vs the rusty
+  // fleet. Deterministic dust/rust speckle + bottom grime,
+  // env capped like the Drive86 truck decals (.35).
+  let seed = 87;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  for (let i = 0; i < 700; i++) {
+    g.fillStyle = rnd() < .5 ? 'rgba(94,64,36,.20)' : 'rgba(60,44,30,.16)';
+    g.beginPath(); g.arc(rnd() * 512, rnd() * 256, .6 + rnd() * 2.2, 0, 7); g.fill();
+  }
+  const grime = g.createLinearGradient(0, 196, 0, 256);
+  grime.addColorStop(0, 'rgba(122,92,58,0)');
+  grime.addColorStop(1, 'rgba(122,92,58,.55)');
+  g.fillStyle = grime; g.fillRect(0, 196, 512, 60);
+  g.fillStyle = 'rgba(250,238,205,.10)'; g.fillRect(0, 0, 512, 256);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({ map: tex, roughness: .82 });
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: .72,
+    metalness: .02, envMapIntensity: .35 });
 })();
 function addTruckArt(group: THREE.Group, id: VehicleId) {
-  if (group.userData.truckArt || (id !== 'pickup' && id !== 'truck' && id !== 'auto')) return;
+  // Drive86 lane-truck: this flat cream card DUPLICATED the Drive80
+  // procedural truck paint -- on truck it sat 17mm proud of the
+  // painted rear panel (1.45x.73 at y1.11 vs decal 1.85x.74 y.94),
+  // hiding the realistic art behind a cartoon sign; on the Tacoma
+  // it pasted truck lettering over the tailgate. Auto keeps it
+  // (rickshaw rear art, no other paint system covers it).
+  if (group.userData.truckArt || id !== 'auto') return;
   const f = TRAFFIC_FIT[id];
-  const w = id === 'truck' ? 1.45 : Math.min(1.15, f.lightX * 2 * .72); // w70: truck tailgate reads at distance
+  const w = Math.min(1.15, f.lightX * 2 * .72); // auto-only card (Drive86)
   const art = new THREE.Mesh(new THREE.PlaneGeometry(w, w * .5), truckArtMat);
   art.position.set(0, f.lightY + .16, f.rearZ - .025);
   art.rotation.y = Math.PI; // face rearward (-Z local)
@@ -2212,7 +2372,8 @@ function ensureLampMeshes(group: THREE.Group, id: VehicleId): LampMeshes {
     const uniforms = { value: new Float32Array(5) };
     uniforms.value[1] = LAMP_EMISSIVE.tail;
     const mat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: .35, metalness: .1 });
+      vertexColors: true, roughness: .2, metalness: .05,
+      envMapIntensity: .45 }); // Drive91: overlay lenses were env 1.0
     mat.onBeforeCompile = shader => {
       shader.uniforms.uLampI = uniforms;
       shader.vertexShader = shader.vertexShader
@@ -2248,14 +2409,29 @@ function ensureLampMeshes(group: THREE.Group, id: VehicleId): LampMeshes {
 function driveLamps(group: THREE.Group, id: VehicleId, st: LampState,
                     dt = 0, dist = 0) {
   const lm = ensureLampMeshes(group, id);
-  lm.group.visible = dist < 65; // lane14: was 80; lamp quads unreadable past 65m in fog
+  // Drive79 laneI: overlay lamp BOXES only for atlas gaadis with no
+  // modelled lenses. Pickup/sedan/lorry/bike GLBs carry real lamp
+  // prims, and the estimated overlay seats floated proud of them
+  // (Tacoma head boxes at x+-.72 z2.28 vs modelled lenses
+  // |x|<=.683 z<=2.13, y .92 vs .93-.97) — Ratin's "headlights
+  // wrong/different": two cream boxes hovering off the nose over
+  // the real lamps. Modelled lenses below carry every channel,
+  // indicators split L/R in assets.ts. Fallback mesh (pre-GLB,
+  // lamps undefined) keeps the boxes until the real model lands.
+  const modelledLamps = group.userData.lamps as
+    Record<string, THREE.MeshStandardMaterial> | undefined;
+  const hasModelled = !!modelledLamps && Object.keys(modelledLamps).length > 0;
+  lm.group.visible = dist < 65 && !hasModelled; // lane14: was 80
   const blink = (simT * LAMP_BLINK_HZ) % 1 < .55 ? 1 : 0;
   const turnL = (st.hazard || st.turn < 0) && !st.parked ? blink : 0;
   const turnR = (st.hazard || st.turn > 0) && !st.parked ? blink : 0;
   const brake = st.parked ? LAMP_EMISSIVE.parked
     : st.brake ? LAMP_EMISSIVE.brake : LAMP_EMISSIVE.tail; // brake = 9.7x tail (>=3x)
   const rev = !st.parked && st.reverse ? LAMP_EMISSIVE.reverse : 0;
-  const head = !st.parked && st.head ? LAMP_EMISSIVE.head : 0;
+  // Drive79 laneI: DRL floor — a modern Tacoma/sedan reads with its
+  // daytime running lamps lit; head=0 left the lenses dead cream
+  // in daylight. Parked stays dark (<=.12 law is tail; head 0).
+  const head = st.parked ? 0 : st.head ? LAMP_EMISSIVE.head : .3;
   const k = dt > 0 ? Math.min(1, dt * 16) : 1; // filament ramp, player/traffic
   lm.brakeI += (brake - lm.brakeI) * k;
   if (st.absPulse) lm.brakeI *= 1 - .18 * st.absPulse;
@@ -2265,18 +2441,54 @@ function driveLamps(group: THREE.Group, id: VehicleId, st: LampState,
   // Modelled lenses (pickup): same state. turn material is shared by
   // both sides in the GLB, so it blinks for either side/hazard; the
   // lamp meshes above carry the side.
-  const lamps = group.userData.lamps as
-    Record<string, THREE.MeshStandardMaterial> | undefined;
+  const lamps = modelledLamps;
   if (lamps) {
     if (lamps.brake) lamps.brake.emissiveIntensity = lm.brakeI;
-    if (lamps.tail) lamps.tail.emissiveIntensity =
-      st.parked ? LAMP_EMISSIVE.parked : LAMP_EMISSIVE.tail;
+    // Drive81 lane08: sedan/bike GLBs have no brake_lights prim
+    // (only rear_lights), so braking never brightened their tail
+    // lamps at all. Tail carries the brake intensity when there
+    // is no dedicated brake channel (Tacoma keeps both).
+    if (lamps.tail) lamps.tail.emissiveIntensity = lamps.brake
+      ? (st.parked ? LAMP_EMISSIVE.parked : LAMP_EMISSIVE.tail)
+      : lm.brakeI;
     if (lamps.reverse) lamps.reverse.emissiveIntensity = rev;
     if (lamps.head) lamps.head.emissiveIntensity = head;
-    if (lamps.head2) lamps.head2.emissiveIntensity = head * .8;
-    if (lamps.turn) lamps.turn.emissiveIntensity =
+    // Drive87: head2 = Tacoma housing/DRL shell (Drive86 dark
+    // smoked colour) but drove at head*.8 -- the whole housing
+    // glowed warm at 80% of the projector, negating the split
+    // (flat cream slab again when lit). Drive97: .18x still
+    // washed the whole shell warm when lit; .08x DRL strip only.
+    if (lamps.head2) lamps.head2.emissiveIntensity = head * .08;
+    // Drive79 laneI: indicators split by side in the lamp merge
+    // (assets.ts turnL/turnR channels); shared-material fallback
+    // (unmerged prims) still blinks both, door repeater follows max.
+    if (lamps.turnL) lamps.turnL.emissiveIntensity =
+      turnL * LAMP_EMISSIVE.turn;
+    if (lamps.turnR) lamps.turnR.emissiveIntensity =
+      turnR * LAMP_EMISSIVE.turn;
+    if (!lamps.turnL && lamps.turn) lamps.turn.emissiveIntensity =
+      Math.max(turnL, turnR) * LAMP_EMISSIVE.turn;
+    if (lamps.turnDoor) lamps.turnDoor.emissiveIntensity =
       Math.max(turnL, turnR) * LAMP_EMISSIVE.turn;
   }
+}
+// Drive79 laneI: real headlight beam for the PLAYER gaadi only
+// (emissive lenses alone threw no light on the road — L/fog lit
+// the lamp faces but the tarmac stayed dark). One SpotLight,
+// no shadow, aimed from the modelled headlamp seat (TRAFFIC_FIT
+// frontZ/headY) down the heading; off on foot / lamps off.
+const headBeam = new THREE.SpotLight(0xffe2b0, 0, 48, .44, .65, 1.55);
+headBeam.name = 'player-head-beam';
+scene.add(headBeam); scene.add(headBeam.target);
+function driveHeadBeam(on: boolean) {
+  const f = TRAFFIC_FIT[v.id];
+  const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+  headBeam.position.set(v.x + fx * f.frontZ,
+    heightAt(v.x, v.z) + f.headY, v.z + fz * f.frontZ);
+  headBeam.target.position.set(v.x + fx * (f.frontZ + 26),
+    heightAt(v.x + fx * 20, v.z + fz * 20) - .4,
+    v.z + fz * (f.frontZ + 26));
+  headBeam.intensity = on ? 240 : 0;
 }
 // Contact-shadow discs: one InstancedMesh (player + traffic + parked +
 // hero + player tyre patches), soft radial falloff, grounds vehicles
@@ -2351,6 +2563,22 @@ function setContact(i: number, x: number, z: number, heading: number, w: number,
     geo.rotateY(Math.atan2(-nx, -nz)); // painted face toward the road
     geo.translate(x, heightAt(x, z) + .3, z);
     parts.push(geo.index ? geo.toNonIndexed() : geo);
+    // Drive86 lane COLLISION: milestones had NO collider — hero and
+    // every gaadi ghosted through a .69m whitewashed concrete stone
+    // (the white rock that was not solid at all). Register the
+    // measured box (.42x.78x.3, bottom buried .09): hard concrete,
+    // blocks light actors like the handpump/dung-stack precedent;
+    // it is a set-in-ground marker, not a knockable cone.
+    // Drive87: role 'milestone' — heavy gaadi (>=1750kg) crack/
+    // topple it with scrub instead of an 11t bus dead-stopping on
+    // a .42m white stone (obstacle.ts momentum law).
+    const mShape = { kind: 'obb' as const, hw: .21, hd: .15,
+      rot: Math.atan2(-nx, -nz) };
+    registry.register({ id: `milestone-${i}`, x, z, shape: mShape,
+      y0: heightAt(x, z) - .09, y1: heightAt(x, z) + .69,
+      cls: 'hard', material: 'concrete', role: 'milestone',
+      visual: { bounds: visualBounds(mShape, x, z),
+        src: 'milestone stone .42x.78x.3' } });
   });
   const stones = new THREE.Mesh(mergeGeometries(parts)!,
     new THREE.MeshStandardMaterial({ map: tex, roughness: .95 }));
@@ -2469,7 +2697,8 @@ function updateDetail(dt: number, ix: number, iz: number, ih: number,
       turn: (input.steer ?? 0) > .15 ? -1 : (input.steer ?? 0) < -.15 ? 1 : 0,
       absPulse: v.absPulse,
     }, dt, 0);
-  }
+    driveHeadBeam(lampsOn || fogOn);
+  } else driveHeadBeam(false);
   for (const p of parked) // parked gaadis sit dark (<=.12, L5)
     driveLamps(p.mesh, p.id, { head: false, brake: false, reverse: false,
       turn: 0, parked: true }, 0, Math.hypot(p.x - ix, p.z - iz));
@@ -2706,6 +2935,46 @@ if (opening.beat === 'wake' || opening.beat === 'ramesh'
 // State 'carry' keeps them out of stroll/home-return/helper/nearNpc;
 // knock -> stagger -> scold -> idle, controller below reclaims them.
 // Bundle mesh rides the person group (head/shoulder), visible loaded.
+// Drive126 lane-npc: per-person dialogue hooks. Repeat talk used
+// one gossip/rank opener for all 10 names and carriers shared
+// identical lines; persons must sound like themselves. Hook slot
+// is talked-branch only (startDlg precedence untouched).
+const NPC_HOOKS: Record<string, { shor: string; izzat: string }> = {
+  'Tau Ramphal': { shor: 'Shor machaya toh bhains bhi chaunk jaati hai, beta.',
+    izzat: 'Gaon mein tera naam izzat se liya jaata hai ab.' },
+  'Dadi Phoolwati': { shor: 'Itna shor? Mere kaan ab bhi tez hain, beta.',
+    izzat: 'Sab kehte hain daakiya bada shareef hai. Lassi piyega?' },
+  'Sunita': { shor: 'Bacche shor se padh nahi paate, daakiya ji.',
+    izzat: 'Bacche aapki cycle ki ghanti pehchaan lete hain ab.' },
+  'Ramesh': { shor: 'Shor kam, kaam zyada — bhool gaya nuskha?',
+    izzat: 'Shabaash. Senior daakiya ko tujh par garv hai.' },
+  'Seth Banwari': { shor: 'Shor se graahak bhaag jaate hain, daakiya ji!',
+    izzat: 'Izzat wala graahak hai tu — chai meri taraf se.' },
+  'Amro': { shor: 'Peepal ke neeche bhi shor sunai deta hai, beta.',
+    izzat: 'Izzat badhi hai teri — darwaze khul rahe hain.' },
+  'Kamla': { shor: 'Gaadi dheere chalao, ghaas gir jaati hai!',
+    izzat: 'Tum raasta chhod dete ho, ye baat yaad rehti hai.' },
+  'Rajbala': { shor: 'Horn kam bajao, bhains raaste mein hoti hai.',
+    izzat: 'Gaon wale tumhari taareef karte hain, daakiya.' },
+  'Balwan': { shor: 'Khet ki med par shor nahi, mehnat hoti hai.',
+    izzat: 'Balwan bhi maanta hai — daakiya time ka pakka hai.' },
+  'Driver': { shor: 'Phir shor? Meri gaadi wapas kar pehle!',
+    izzat: 'Gaadi toh gayi, par tu bura aadmi nahi lagta.' },
+};
+const CARRIER_LINES: Record<string, { lines: Line[]; again: Line[] }> = {
+  'Kamla': { lines: [['npc', 'Ram Ram! Sir par ghaas hai, bhains bhookhi hai.'],
+      ['hero', 'Ram Ram Kamla ji, raasta aapka pehle.']],
+    again: [['npc', 'Subah khet, shaam ghar — ghaas kabhi khatm nahi hoti.'],
+      ['hero', 'Mehnat ko salaam ji.']] },
+  'Rajbala': { lines: [['npc', 'Ram Ram daakiya! Ghaas le ja rahi hoon, zara side do.'],
+      ['hero', 'Ram Ram Rajbala ji, aaram se jao.']],
+    again: [['npc', 'Bhains doodh degi toh chai pakki tumhari.'],
+      ['hero', 'Intezaar rahega ji!']] },
+  'Balwan': { lines: [['npc', 'Ram Ram! Kandhe par ghaas hai, pashu intezaar kar rahe hain.'],
+      ['hero', 'Ram Ram Balwan, bojh bhaari lagta hai.']],
+    again: [['npc', 'Bojh se dosti ho gayi hai, daakiya.'],
+      ['hero', 'Taaqat ko salaam!']] },
+};
 const carriers: { route: GrassCarrierRoute; npc: Npc; bundle: THREE.Mesh;
   carryW: number; carryT: number; lag: LoadLag }[] = []; // Drive38 P02
 {
@@ -2728,12 +2997,10 @@ const carriers: { route: GrassCarrierRoute; npc: Npc; bundle: THREE.Mesh;
     person.group.add(bundle);
     const npc: Npc = { person, x: sx, z: sz, vx: 0, vz: 0, state: 'carry', t: 0,
       home: def.to, name: def.name, role: def.role,
-      lines: [['npc', def.carry === 'head'
-          ? 'Ram Ram! Ghaas le ja rahi hoon, bhains intezaar kar rahi hai.'
-          : 'Ram Ram! Ghaas kandhe par hai, pashu intezaar kar rahe hain.'],
-        ['hero', 'Ram Ram ji, raasta chhod deta hoon.']],
-      again: [['npc', 'Khet se ghar, ghar se khet — yehi din hai.'],
-        ['hero', 'Mehnat ko salaam ji.']],
+      lines: CARRIER_LINES[def.name]?.lines ?? [['npc', 'Ram Ram!'],
+        ['hero', 'Ram Ram ji!']],
+      again: CARRIER_LINES[def.name]?.again ?? [['npc', 'Ram Ram!'],
+        ['hero', 'Ram Ram ji!']],
       talked: 0, yaw: Math.PI, phase: 4.1 + i * 2.3, strollT: 99, tx: sx, tz: sz };
     (npc as any).carrier = def.id;
     npcs.push(npc);
@@ -2762,7 +3029,7 @@ promptEl.style.cssText = 'position:fixed;z-index:7;left:50%;transform:translateX
   'bottom:calc(' + (matchMedia('(pointer:coarse)').matches ? '148px' : '16px') + ' + env(safe-area-inset-bottom));display:none;' +
   'background:rgba(24,18,10,.78);color:#ffe9b0;border:1px solid rgba(255,201,51,.5);' +
   'border-radius:16px;padding:6px 14px;font:600 13px system-ui,sans-serif;' +
-  'white-space:pre-line;max-width:92vw;text-align:center;line-height:1.35'; // Drive25 W25: wraps, stacks
+  'white-space:pre-line;max-width:min(88vw,480px);text-align:center;line-height:1.35'; // Drive25 W25 wraps/stacks; Drive91 lane-hud 560->480: long teach prompt was 471x67=21% of 512x288 and covered the credits pill at 800px; 480 clears credits >=~700px fine (520-700 residual named in lane report)
 // Drive65 laneF speed vignette: peripheral darkening cue (views.ts
 // speedCue), z5 BELOW prompt/dialogue (z7) + pointer-events none,
 // so it can never occlude or steal taps from the prompt.
@@ -2788,6 +3055,7 @@ appendToBody(dlgEl, promptEl);
 dlgEl.setAttribute('aria-live', 'polite'); // Drive25 W27
 promptEl.setAttribute('aria-live', 'polite'); // w21: opening objective is prompt-only
 let promptAction: PromptAction | null = null; // Drive63 lane02: promptOrder() top = tap target
+let hudExpanded = false; // Drive77: compact HUD default; U expands (legacy full)
 let parcelTooFast = false; // Drive25 W25/W33: sprint-through explains itself
 
 // ---- Drive60 w08: jump / crouch / openable doors -------------------
@@ -2802,9 +3070,25 @@ let parcelTooFast = false; // Drive25 W25/W33: sprint-through explains itself
 // gets a hinged B/tap door; static duplicate leaves removed.
 // Drive67 lane01: + 6 far huts = 14/14 dwellings with real doors.
 const heroJump = createJump(0);
+// Drive79 laneP punch state (punch.ts owns combo/stamina/pose).
+const heroPunch = createPunch();
+let punchHitStopT = 0, punchRepDone = false;
+let punchTarget: Npc | null = null;
+// Drive86 HUMAN-HOOKS: freeze/stage staging (?proof=1 hooks below).
+// Inert in normal play: hooks install only under PROOF, so hold()
+// is always null and every tick-hold branch is skipped.
+const humanStage = createHumanStage();
+interface StagedNpcSave { x: number; z: number; vx: number; vz: number;
+  yaw: number; state: string; t: number; tx: number; tz: number;
+  strollT: number; hitT: unknown; hitMag: unknown; hitSide: unknown;
+  composure: unknown; baseYaw: unknown }
+let stagedNpc: { npc: Npc; distM: number; save: StagedNpcSave } | null = null;
+let lastReactKey = '';
+let stagedContactHit: boolean | null = null;
 const heroCrouch = createCrouch();
 let heroLift = 0; // feet height above support while airborne (resolve/pose)
-let camCrouchDrop = 0; // Drive67 rate-capped chase-target crouch drop
+let camCrouchDrop = 0; // Drive67 chase-target crouch drop
+const camCrouchState = createCamCrouchDrop(); // Drive91 phase (trapezoid velocity)
 interface DoorLeaf {
   hingeX: number; hingeZ: number; length: number;
   dirX: number; dirZ: number; sign: 1 | -1; baseRotY: number;
@@ -2871,6 +3155,7 @@ function addHouseDoor(id: string, label: string, centreX: number,
       shape: { kind: 'obb', hw: lf.length / 2, hd: .05, rot: geom.rot },
       x: geom.cx, z: geom.cz, y0: baseY, y1: baseY + height,
       cls: 'hard', material: 'wood', entity: 'door:' + id,
+      role: 'doorleaf', // Drive94: >=900kg snaps the leaf (obstacle.ts)
       visual: { bounds: [geom.cx - lf.length / 2, geom.cz - lf.length / 2,
         geom.cx + lf.length / 2, geom.cz + lf.length / 2],
         src: 'heroActions door leaf (Drive60 w08)' } });
@@ -2887,12 +3172,20 @@ addHouseDoor('dakghar', DAKGHAR_DOOR.label, DAKGHAR_DOOR.centreX,
 addHouseDoor('haveli', HAVELI_DOOR.label, HAVELI_DOOR.centreX,
   HAVELI_DOOR.centreZ, HAVELI_DOOR.baseY, HAVELI_DOOR.height,
   [...HAVELI_DOOR.leaves]);
+// Drive126: haveli ground room doors (baithak/store/side/back/stair).
+for (const lf of HAVELI_LEAVES)
+  addHouseDoor(lf.id, lf.label, lf.centreX, lf.centreZ,
+    lf.baseY, lf.height, [lf.leaf]);
 // Drive63 lane10: every NPC house door (rotated placements; hinge/
 // closedDir/baseRotY from houseInterior.houseDoorLeaf, ships open).
+// Drive126: + front porch leaf per house (ships open).
 for (const b of HOUSES) {
   const lf = houseDoorLeaf(b);
   addHouseDoor(b.id, lf.label, lf.centreX, lf.centreZ,
     lf.baseY, lf.height, [lf]);
+  const ff = houseFrontDoorLeaf(b);
+  addHouseDoor(b.id + '-front', ff.label, ff.centreX, ff.centreZ,
+    ff.baseY, ff.height, [ff]);
 }
 // Drive67 lane01: far field huts get the same hinged leaf (was a
 // painted panel on a solid box) — every dwelling now 14/14 doors.
@@ -2961,12 +3254,19 @@ function vehDoorLeaf(p: typeof parked[number]) {
 function doorCandidates(): { cand: DoorCandidate;
   toggle: () => void }[] {
   const out: { cand: DoorCandidate; toggle: () => void }[] = [];
-  if (!onFoot || dlg || entry || riding || sit.seat || heightBlocked()) return out; // Drive62 lane12: no roof door flip/prompt
+  if (!onFoot || dlg || entry || riding || sit.seat
+      || climb.active || falling) return out;
+  // Drive126: height gate is per-door (baseY vs feet), not blanket
+  // foot.offset>1.2 — haveli upper/gallery heroes may toggle room
+  // doors on their floor, a roof hero still cannot flip a door
+  // 7m below (baseY mismatch), ground hero cannot flip upper doors.
+  const footYNow = heightAt(v.x, v.z) + foot.offset;
   const facing = (x: number, z: number) => {
     const dx = x - v.x, dz = z - v.z, d = Math.hypot(dx, dz) || 1;
     return (dx * Math.sin(v.heading) + dz * Math.cos(v.heading)) / d;
   };
   for (const door of houseDoors) {
+    if (Math.abs(door.baseY - footYNow) > 1.2) continue;
     const dist = Math.hypot(door.centreX - v.x, door.centreZ - v.z);
     if (dist > DOOR.reachM + .6) continue;
     out.push({ cand: { id: 'house:' + door.id, label: door.label,
@@ -2979,6 +3279,7 @@ function doorCandidates(): { cand: DoorCandidate;
       open: door.state.target === 1 },
       toggle: () => { toggleDoor(door.state); } });
   }
+  if (heightBlocked()) return out; // vehicle doors: ground only
   for (const p of parked) {
     const leaf = vehDoorLeaf(p);
     if (!leaf) continue;
@@ -3036,8 +3337,10 @@ function stepDoors(dt: number) {
       { cx: 0, cz: 0, rot: 0, tipX: leaf.tip.x, tipZ: leaf.tip.z,
         dirX: 0, dirZ: 0 }, leaf.hinge.x, leaf.hinge.z);
     if (stepDoor(leaf.state, dt, blocked).moved)
+      // Drive97: standalone toggle is the driver leaf (vehDoorLeaf
+      // canonical hinge); bus passenger leaf opens on entry only.
       setDoorAngle(p.mesh,
-        doorAngleRad(leaf.state.frac, leaf.spec.maxAngle));
+        doorAngleRad(leaf.state.frac, leaf.spec.maxAngle), -1);
   }
   // Player gaadi door: entry anim / attachSeated own it; driving
   // with a door left open (standalone toggle, then 1-6 switch) shuts.
@@ -3052,10 +3355,16 @@ function tryMantle(): boolean {
   const feetY = footYOf(foot, heightAt(v.x, v.z)) + heroLift;
   const t = findMantle(registry.query(v.x, v.z, 1.6), v.x, v.z, v.heading, feetY, heroJump.air ? 0.12 : MANTLE_MIN_RISE);
   if (!t) return false;
-  startMantle(jump, t, v.x, v.z, feetY); heroJump.air = false; heroLift = 0;
+  startMantle(jump, t, v.x, v.z, feetY);
+  // Drive79 laneE: clear the ballistic state, not just .air —
+  // stale vy/y from a mid-air mantle made the first grounded
+  // stepJump after top-out read a ledge drop and fall again.
+  heroJump.air = false; heroJump.vy = 0; heroJump.buffer = 0;
+  heroJump.y = feetY; heroLift = 0; v.speed = 0; v.slideX = 0; v.slideZ = 0;
   say('Chadh gaye — sambhal ke'); return true;
 }
 function stepHeroActions(dt: number) {
+  const hold = humanStage.hold(); // Drive86: null in normal play
   // Drive67 lane12: C toggle only — never Ctrl (Ctrl+W closes tab).
   const wantCrouch = onFoot && !riding && !entry && !dlg && !sit.seat
     && heroCrouch.toggled;
@@ -3065,7 +3374,9 @@ function stepHeroActions(dt: number) {
     headroomOk = canStand(
       registry.query(v.x, v.z, .35, { includeAll: true }), footY);
   }
-  stepCrouch(heroCrouch, dt, wantCrouch && !heroJump.air, headroomOk);
+  if (hold?.mode === 'crouch') // Drive86 crouch hold: no toggle decay
+    applyCrouchFreeze(heroCrouch, hold.w ?? 1);
+  else stepCrouch(heroCrouch, dt, wantCrouch && !heroJump.air, headroomOk);
   if (!onFoot || riding || entry || sit.seat) {
     heroJump.air = false; heroJump.buffer = 0; heroLift = 0;
     heroJump.y = heightAt(v.x, v.z);
@@ -3075,18 +3386,35 @@ function stepHeroActions(dt: number) {
     const ev2 = stepMantleJump(jump, dt, foot.supportY, false);
     const mp = mantlePose(jump);
     if (mp) { v.x = mp.x; v.z = mp.z; }
+    // Drive79: stepFoot already ran this substep and held-W kept
+    // building v.speed under the pose overwrite — top-out then
+    // launched at full walk/sprint speed. Pose owns XZ; kill it.
+    v.speed = 0; v.slideX = 0; v.slideZ = 0;
     foot.offset = Math.max(0, jump.y - heightAt(v.x, v.z));
-    if (ev2.mantleDone) { foot.supportY = jump.y; snapHeroFoot(); }
+    if (ev2.mantleDone) { foot.supportY = jump.y; heroJump.y = jump.y;
+      heroJump.vy = 0; snapHeroFoot(); }
     heroLift = 0; return;
   }
   const { terrainY, support } = heroSupport(true);
   const groundY = Math.max(terrainY, support.y);
   const canJump = !dlg && !pickupBusy()
     && !(carrying && parcelKind === 'heavy');
+  if (hold?.mode === 'jump' && hold.vy !== undefined) {
+    // Drive86 jump hold: vy + apex-consistent lift pinned, no
+    // gravity/landing; pose channels set to targets (humanStage).
+    heroCrouch.amount = 0; heroCrouch.toggled = false;
+    heroLift = applyJumpFreeze(heroJump, hold.vy,
+      terrainY + foot.offset);
+    return;
+  }
   const ev = stepJump(heroJump, dt, groundY, canJump,
     (carrying ? JUMP.carryV0Scale : 1)
       * crouchJumpV0Scale(heroCrouch.amount)); // Drive67 crouch-jump .8x
-  heroLift = ev.lift;
+  // Drive79 laneE: lift above the rendered base (terrain +
+  // eased foot.offset), not above the support — crossing a
+  // crate edge mid-air jumped groundY and dipped/popped the
+  // body by the support delta in one substep (see airLift).
+  heroLift = heroJump.air ? airLift(heroJump.y, terrainY + foot.offset) : 0;
   if (ev.tookOff) heroCrouch.toggled = false; // jump stands you up
   if (ev.landed) {
     snapHeroFoot(); // feet exactly on the support landed on
@@ -3180,7 +3508,7 @@ let dlgCamBlend = 0, dlgCamSide = 1;
 let dlgPose: DlgPose | null = null, dlgPanelPx = 0, dlgCheckT = 0, dlgReposeT = 0;
 const VEHICLE_H: Record<VehicleId, number> = // occluder top heights (m)
   { cycle: 1.15, scooter: 1.25, auto: 1.85, pickup: 1.95, tractor: 2.5, truck: 2.9,
-    sedan: 1.65, lorry: 1.85, bike: 1.25 };
+    sedan: 1.65, lorry: 1.85, bike: 1.25, bus: 3.1, thar: 2.01, ptruck: 3.34, rpickup: 1.95, willys: 1.52, ttruck: 3.41 };
 function dlgOccluders() {
   // Static world (legacy view, y1 = top height) + parked/traffic
   // vehicles + other villagers. Animals are dynamic registry capsules
@@ -3268,7 +3596,9 @@ function updateDlgCam(dt: number) {
       dlgPanelPx = Math.max(0, innerHeight - dlgEl.getBoundingClientRect().top);
     const frame = panelFraming({ viewportH: innerHeight, occupiedPx: dlgPanelPx,
       fovDeg: dlgFov(), dist: dlgDist(sep), baseLookY: .82, // Drive35: never lower for seated NPC (cropped hero)
-      heroHeadH: 1.72, npcHeadH: dadi ? 1.42 : 1.72 }); // seated crown = eye 1.28 + .14
+      // Drive80 laneG: per-person crown (was flat 1.72: 9.3cm over
+      // Sunita's head, under Balwan's). Dadi seated crown kept.
+      heroHeadH: 1.72, npcHeadH: dadi ? 1.42 : npcCrownHeight(n.name) }); // seated crown = eye 1.28 + .14
     dlgFrame = frame;
     const effDist = dlgDist(sep) * frame.distScale; // panel-widened authored distance
     // w19 re-pose: staging walk, a villager, or traffic can move an
@@ -3280,7 +3610,7 @@ function updateDlgCam(dt: number) {
       dlgCheckT = 0;
       const occ = dlgOccluders();
       const cur = scoreDialoguePose(dlgPose.camX, dlgPose.camZ, dlgPose.camY - gy,
-        v, n, occ, 1.58, dadi ? 1.28 : 1.58);
+        v, n, occ, 1.58, dadi ? 1.28 : npcEyeHeight(n.name));
       // Drive36: also re-search a degraded gali pose (axial/pull-in)
       // when the panel-widened distance has moved >25% from what it
       // was searched at (resize/subtitle change) — it may fit a
@@ -3292,7 +3622,7 @@ function updateDlgCam(dt: number) {
         dlgPose = chooseDialoguePose({ hero: v, npc: n,
           prefSide: dlgPose.side as 1 | -1, dist: effDist,
           groundY: gy, groundAt: heightAt, occluders: occ,
-          npcHeadH: dadi ? 1.28 : 1.58 });
+          npcHeadH: dadi ? 1.28 : npcEyeHeight(n.name) });
         dlgCamSide = dlgPose.side; dlgPoseEffDist = effDist;
       }
     }
@@ -3333,7 +3663,7 @@ function dlgProofPx() {
       behind: _dlgPv.z > 1 };
   };
   const hg = heightAt(v.x, v.z), ng = heightAt(n.x, n.z);
-  const nh = dadi ? 1.28 : 1.58;
+  const nh = dadi ? 1.28 : npcEyeHeight(n.name); // Drive80 laneG
   const panelTop = Math.round(innerHeight - dlgPanelPx);
   const heroHead = px(v.x, hg + 1.58, v.z), heroTorso = px(v.x, hg + 1.02, v.z),
     heroFeet = px(v.x, hg, v.z), npcHead = px(n.x, ng + nh, n.z),
@@ -3389,7 +3719,7 @@ function startDlg(n: Npc) {
     dlgPose = chooseDialoguePose({ hero: v, npc: n,
       prefSide: dlgCamSide as 1 | -1, dist: dlgDist(sep),
       groundY: heightAt(mx, mz), groundAt: heightAt,
-      occluders: dlgOccluders(), npcHeadH: dadi ? 1.28 : 1.58 });
+      occluders: dlgOccluders(), npcHeadH: dadi ? 1.28 : npcEyeHeight(n.name) });
     dlgCamSide = dlgPose.side; dlgCheckT = 0;
     dlgPoseEffDist = dlgDist(sep); // panel scale applied at placement
     dlgReposeT = dlgPose.clear ? 0 : 2; // blocked start: re-search at effDist ASAP
@@ -3419,7 +3749,11 @@ function startDlg(n: Npc) {
              ['npc', 'Waah, time par pahuncha diya! Dhanyavaad beta.'],
              ...(n.talked ? [] : n.lines)]
           : n.talked
-            ? (rep.gossip(izzat) // B56: Izzat 25/50 gossip in again pool
+            ? ((shor > 25 && NPC_HOOKS[n.name])
+                ? [['npc', NPC_HOOKS[n.name].shor], ...n.again.slice(1)] as Line[]
+                : (izzat >= 50 && NPC_HOOKS[n.name])
+                ? [['npc', NPC_HOOKS[n.name].izzat], ...n.again.slice(1)] as Line[]
+                : rep.gossip(izzat) // B56: Izzat 25/50 gossip in again pool
                 ? [['npc', rep.gossip(izzat)!], ...n.again.slice(1)]
                 : izzat >= 10
                 ? [['npc', 'Ram Ram, ' + (rankTitle() || 'Daakiya') + ' ji!'], ...n.again.slice(1)]
@@ -3782,6 +4116,7 @@ function tryEnter() {
     scene.remove(t.mesh);
     mesh = t.mesh; mesh.visible = true; scene.add(mesh); // Drive59 w10 whole-cull guard
     const hv = hv0; // carry its motion, no dead stop on enter
+    const heroAt = { x: v.x, z: v.z, heading: v.heading }; // Drive86: pre-flip foot pose
     // Drive16: speed before switch() (gear from the gaadi's speed,
     // not the hero's sprint — see enterParked).
     v.x = p.x; v.z = p.z; v.heading = p.heading;
@@ -3791,7 +4126,7 @@ function tryEnter() {
       v.slideX = hv.vx - v.speed * hfx; v.slideZ = hv.vz - v.speed * hfz; }
     susp.reset(SPECS[v.id].suspHz, SPECS[v.id].suspTravel, SPECS[v.id].wheelbase, SPECS[v.id].track, SPECS[v.id].axleF, SPECS[v.id].axleR, SPECS[v.id].wheelHz, v.id === 'tractor', v.id === 'auto'); // X06
   wheelLoadsS = [1, 1, 1, 1]; (v as any).setWheelLoads?.(null); // drive12
-    onFoot = false; restagePassengerProof(); startEntry('hijack'); // Drive29 W04 yank path + w33 proof
+    onFoot = false; restagePassengerProof(); startEntry('hijack', undefined, heroAt); // Drive29 W04 yank path + w33 proof
     shor = Math.min(100, shor + 25); izzat = Math.max(0, izzat - 4); // Drive25 W26
     rep.note(t.id + ' chheen li, driver bhaag gaya', simT, 25); // B56
     say('Hijacked the ' + vehicleLabel(t.id) + ' — driver fled! Shor +' + 25);
@@ -3820,6 +4155,148 @@ function tryEnter() {
 }
 
 let shoveCd = 0;
+/** Drive79 laneP: punch press (X / LMB near villager). Gates
+ *  mirror tryShove; carrying = hands full, no punch. Aim assist
+ *  is a heading ease during windup (stepPunchMain), never a snap. */
+function tryPunch() {
+  const legal = onFoot && !dlg && !riding && !entry && !sit.seat
+    && !climb.active && !pickupBusy() && !heroJump.air;
+  if (!legal) return;
+  if (carrying) { say('Parcel haath mein hai — pehle rakho, phir mukka'); return; }
+  const r = pressPunch(heroPunch, true);
+  if (r === 'exhausted') say('Thak gaye — saans lo, phir mukka');
+  else if (r === 'started') {
+    punchRepDone = false;
+    let bd = 3.2; punchTarget = null;
+    for (const n of npcs) {
+      const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz);
+      const facing = d < .01 || (dx * Math.sin(v.heading)
+        + dz * Math.cos(v.heading)) / d > .15;
+      if (d < bd && facing && !losBlocked(v.x, v.z, n.x, n.z))
+        { bd = d; punchTarget = n; }
+    }
+  }
+}
+// Drive86 one-shot staged hit-react: same pick/reaction math as the
+// live contact path below, but proof-only — no impulse, state,
+// composure, Shor/Izzat or audio, and the NPC stays pinned. Runs
+// once per reactKey (kind@t@dist); whiff clears any prior react.
+function resolveStagedReact(hold: HumanStageSnapshot) {
+  stagedContactHit = null;
+  const n = stagedNpc?.npc;
+  if (n) { (n as any).hitT = undefined; n.person.setHitReact(null); }
+  if (!hold.kind || hold.t === undefined
+      || hold.t < PUNCHES[hold.kind].contactS) return;
+  stagedContactHit = false;
+  if (!n) return;
+  const spec = PUNCHES[hold.kind];
+  const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz) || 1;
+  const pick = pickPunchTarget(spec, [{ id: n.name, distM: d,
+    facingDot: (dx * Math.sin(v.heading)
+      + dz * Math.cos(v.heading)) / d,
+    losClear: !losBlocked(v.x, v.z, n.x, n.z) }]);
+  if (!pick) return; // whiff: fist short / arc / wall — no react
+  stagedContactHit = true;
+  (n as any).hitT = REACT_HOLD_T;
+  (n as any).hitMag = Math.min(1.2, .45 + spec.power);
+  (n as any).hitSide = spec.side === 'L' ? 1 : -1;
+  const hp = hitReactPose(REACT_HOLD_T, (n as any).hitMag,
+    (n as any).hitSide);
+  n.person.setHitReact(hp.weight > 0 ? hp : null);
+}
+/** Per-substep punch: FSM, contact hit-test, NPC reaction,
+ *  footwork root velocity, pose to assets. Called after
+ *  stepFoot/stepHeroActions, before resolveWorld so walls and
+ *  bodies still have the final word on the step-in. Drive86 frozen
+ *  branches return before any of that (pose only, no root motion). */
+function stepPunchMain(dt: number) {
+  if (!onFoot || riding || entry) { hero.setPunch(null); return; }
+  const hold = humanStage.hold(); // Drive86: null in normal play
+  if (hold?.mode === 'punch' && hold.kind && hold.t !== undefined) {
+    // Punch FSM forced to (kind, t), clock never advances; pose at
+    // fixed timeS=0 so guard bounce cannot drift the contact frame.
+    // Root step/aim skipped: hero stays exactly as staged.
+    pinStagedNpc();
+    const key = reactKey(hold);
+    if (key !== lastReactKey) { lastReactKey = key;
+      resolveStagedReact(hold); }
+    applyPunchFreeze(heroPunch, hold.kind, hold.t, stagedContactHit);
+    punchTarget = stagedNpc?.npc ?? null;
+    hero.setPunch(punchPose(heroPunch, 0));
+    return;
+  }
+  if (hold?.mode === 'guard') { // guardW pinned 1, no strike
+    pinStagedNpc();
+    applyGuardFreeze(heroPunch);
+    hero.setPunch(punchPose(heroPunch, 0));
+    return;
+  }
+  // Hit-stop: brief punch-clock freeze on connect for weight.
+  let pdt = dt;
+  if (punchHitStopT > 0) { punchHitStopT -= dt; pdt = dt * .18; }
+  const ev = stepPunch(heroPunch, pdt);
+  if (ev.contact) {
+    const spec = PUNCHES[ev.contact];
+    const cands = npcs.map(n => {
+      const dx = n.x - v.x, dz = n.z - v.z;
+      const d = Math.hypot(dx, dz) || 1;
+      return { id: n.name, distM: d,
+        facingDot: (dx * Math.sin(v.heading)
+          + dz * Math.cos(v.heading)) / d,
+        losClear: !losBlocked(v.x, v.z, n.x, n.z), npc: n };
+    });
+    const pick = pickPunchTarget(spec, cands);
+    const hitNpc = pick ? cands.find(c => c.id === pick.id)?.npc
+      : undefined;
+    registerContact(heroPunch, !!hitNpc);
+    if (hitNpc) {
+      const n = hitNpc;
+      const isDadi = /Phoolwati/.test(n.name);
+      const comp = (n as any).composure ?? 100;
+      const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz) || 1;
+      const npcFacing = (dx / d) * Math.sin(n.yaw)
+        + (dz / d) * Math.cos(n.yaw); // 1 = punched from front
+      const react = hitReaction(spec, heroPunch.powerScale, comp,
+        npcFacing, isDadi ? .3 : 1);
+      (n as any).composure = react.down ? 45 : react.composureAfter;
+      (n as any).hitT = 0;
+      (n as any).hitMag = Math.min(1.2, .45 + spec.power);
+      (n as any).hitSide = spec.side === 'L' ? 1 : -1;
+      if (!isDadi) { // seated Dadi: flinch only, never launched
+        n.vx += dx / d * react.impulseMps;
+        n.vz += dz / d * react.impulseMps;
+        n.state = react.flee ? 'flee' : 'stagger';
+        n.t = Math.max(n.t, react.staggerS);
+      }
+      punchHitStopT = react.hitStopS;
+      audio.shove();
+      if (!punchRepDone) { // once per combo, no Shor farming
+        punchRepDone = true;
+        shor = Math.min(100, shor + 8);
+        izzat = Math.max(0, izzat - 3);
+        rep.note(n.name + ' ko mukka maara', simT, 8);
+      }
+      if (react.down) say(n.name + ' gir gaya — bas, bahut hua!');
+      else if (react.flee) say(n.name + ' bhaag raha hai — Shor +8');
+    }
+  }
+  if (ev.ended && !punchBusy(heroPunch)) punchTarget = null;
+  // Aim ease + footwork from the pose channels.
+  const pose = punchPose(heroPunch, simT);
+  if (punchBusy(heroPunch) && punchTarget) {
+    const want = Math.atan2(punchTarget.x - v.x,
+      punchTarget.z - v.z);
+    let dy = Math.atan2(Math.sin(want - v.heading),
+      Math.cos(want - v.heading));
+    v.heading += Math.max(-5.5 * dt, Math.min(5.5 * dt, dy));
+  }
+  if (pose.stepVelMps || pose.latVelMps) {
+    const fx = Math.sin(v.heading), fz = Math.cos(v.heading);
+    v.x += (fx * pose.stepVelMps + fz * pose.latVelMps) * dt;
+    v.z += (fz * pose.stepVelMps - fx * pose.latVelMps) * dt;
+  }
+  hero.setPunch(pose.weight > 0 ? pose : null);
+}
 function tryShove() { if (dlg || pickupBusy()) return;
   if (riding) { say('Ghode pe baithe dhakka nahi — pehle utro'); return; } // Drive51 w10: Q mid-grasp (horse kick moves the root the step-in owns)
   if (!onFoot) { say('Get out first (' + exitLbl() + ') to shove'); return; }
@@ -3957,9 +4434,12 @@ minimapEl.addEventListener('click',
   () => { if (opening.suppressHud && !isFutureSaveBlocked()) return; // w21: invisible stamp must not open diary; Drive36 w08 reset reachable
     keys.clear(); diary.update(diaryData()); diary.toggle(); });
 // w23: minimap is role=button/tabindex=0 in index.html — Enter/Space
-// must work, and must not also handbrake (stopPropagation).
+// must work for Tab users, and must not also handbrake. Drive79
+// laneO: mouse-click focus on the minimap must not trap Space as
+// diary-toggle while driving — only :focus-visible claims it.
 minimapEl.addEventListener('keydown', e => {
   if (e.code !== 'Enter' && e.code !== 'Space') return;
+  if (e.code === 'Space' && !minimapEl.matches(':focus-visible')) return;
   if (opening.suppressHud && !isFutureSaveBlocked()) return; // w21 guard applies to keyboard too; Drive36 w08
   e.preventDefault(); e.stopPropagation();
   diary.update(diaryData()); diary.toggle();
@@ -4086,6 +4566,7 @@ const DAKGHAR_PARCEL = { x: -16.9, z: 49.05, topY: .14 };
 const pickupFsm = new PickupFSM();
 const pickupIk = new PickupHandIk(hero.group);
 let pickupMode: 'pickup' | 'putdown' | null = null;
+let pickupCancelArmed = false; // Drive126 M3: S-cancel arms once S released
 let pickupScored = false; // putdown already paid (dialogue) vs doorstep
 let pickupCls: PickupClass = parcelClass(parcelKind);
 let pickupScale = 1;
@@ -4166,9 +4647,17 @@ function beginPickup() {
   pickupRestYaw = st.yaw; pickupMode = 'pickup'; pickupScored = false;
   pickupRestHome = true; regripFrom = null;
   seedStepIn(true); // w17: before zeroing foot vel (momentum kept)
+  // Drive126 M3 note: momentum already bleeds via seedStepIn (root
+  // step-in seeded with foot velocity) — adding slide bleed here
+  // would double-count it (stepFoot integrates slide while busy).
   v.speed = 0; v.slideX = 0; v.slideZ = 0;
+  pickupCancelArmed = !(keys.has('KeyS') || keys.has('ArrowDown'));
   pickupGripHeightM = Math.max(.05, pickupRest[1] - heightAt(v.x, v.z));
-  pickupFsm.start(pickupCls, pickupGripHeightM);
+  // Drive126 M3 aligned skip: stance err <.15m + yaw err <12deg.
+  const aligned = Math.hypot(pickupStance.x - v.x,
+      pickupStance.z - v.z) < .15
+    && Math.abs(wrapAngle(pickupStance.yaw - v.heading)) < .21;
+  pickupFsm.start(pickupCls, pickupGripHeightM, aligned);
 }
 function beginPutDown(scored: boolean, at?: { x: number; z: number }) {
   const half = parcelHalf();
@@ -4245,6 +4734,19 @@ function updatePickup(rawDt: number) {
   // short and fly the parcel to the hands. Progress = approach
   // fraction (distance and heading, whichever lags) so the
   // align pose ramps with the walk-in, not ahead of it.
+  // Drive126 M3: S cancels during align/reach only (hands not yet
+  // on the parcel); grasp/lift stay committed. Armed only after S
+  // has been released since the E press, so holding S into the
+  // press does not instantly cancel. abort() -> withdraw ->
+  // 'aborted' event clears the mode below.
+  if (!(keys.has('KeyS') || keys.has('ArrowDown')))
+    pickupCancelArmed = true;
+  else if (pickupCancelArmed && pickupMode === 'pickup'
+      && (prevSt === 'align' || prevSt === 'reach')) {
+    pickupCancelArmed = false;
+    pickupFsm.abort();
+    say('Parcel chhoda — phir ' + enterLbl() + ' dabao uthane ko');
+  }
   const stepping = prevSt === 'align' || prevSt === 'reach'
     || prevSt === 'grasp'
     || ((prevSt === 'regrip' || prevSt === 'lower') && !pickupScored);
@@ -4824,11 +5326,14 @@ function b5Probe(rate: number) {
 // heading (two disjoint circles left the sides with no collision).
 // half + r ≈ visual half-length so contact matches what you see.
 const FOOTPRINT: Record<VehicleId, { half: number; r: number }> = {
-  pickup: { half: 1.4, r: .95 }, cycle: { half: .45, r: .32 },
+  pickup: { half: 1.53, r: 1.04 }, cycle: { half: .45, r: .32 },
   tractor: { half: .85, r: .95 }, scooter: { half: .55, r: .35 },
   auto: { half: .6, r: .75 }, truck: { half: 2.1, r: 1.1 },
   sedan: { half: 1.12, r: .92 }, lorry: { half: 1.05, r: .88 },
   bike: { half: .60, r: .36 },
+  bus: { half: 3.31, r: 1.25 }, ptruck: { half: 2.44, r: 1.22 }, // Drive82 lane10: half=bodyHalfLen-r, no invisible nose/tail wall (was +.29/+.26m/end)
+  thar: { half: 1.1, r: .96 }, rpickup: { half: 1.35, r: 1.02 },
+  willys: { half: .85, r: .90 }, ttruck: { half: 3.19, r: 1.27 }, // Drive95 half=bodyHalfLen-r
 };
 // Resolve player vs world colliders. Called inside the fixed 60 Hz step
 // (no low-fps tunnelling, scrub is frame-rate independent) and once more
@@ -4839,6 +5344,7 @@ let wallContactT = 0;
 let substepId = 0; const wallGate = new ContactGate(); // drive12: one velocity response/substep/normal across all resolveWorld calls
 let lastWallNx = 0, lastWallNz = 0; // drive9: freshness per normal direction
 const scrubSeen = new Map<string, number>(); // Drive59 w05: one scrub per obstacle per substep (resolve runs 12 passes x circles x 3 calls)
+const scrubFxSeen = new Map<string, number>(); // Drive91: visual FX throttle, collider id -> substep (60/s)
 function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
   const fp = FOOTPRINT[v.id];
   const offs = onFoot ? [0] : footprintOffsets(fp.half, fp.r); // drive15
@@ -4904,7 +5410,7 @@ function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
         ? Math.max(-.2, Math.min(.2, (rz * push.nx - rx * push.nz) * closing * .02)) : 0;
       v.applyImpact(nvx - vel.vx, nvz - vel.vz, yawKick);
       if (fresh && into > .05) {
-        audio.crash(Math.min(1, closing / 9) * (.35 + .65 * into), 0, 0, 'masonry'); // lane15 wall, not sheet metal
+        audio.crash(crashStrength(closing, MASS[v.id]) * (.35 + .65 * into), 0, 0, 'masonry'); // lane15 wall; Drive93 mass-aware (was min(1,closing/9), saturated 32kmh)
         onImpact(Math.min(1, closing / 9) * into, v.x + fx * off, v.z + fz * off); // drive10 trauma+debris
         if (into > .6 && spd > 1 && msgT <= 0) say('Thok! Ghar ki deewar hai!');
       } else if (!fresh && spd > 2) {
@@ -4975,7 +5481,17 @@ function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
               // auto pinned on a crate). Tests passed because they
               // called obstacleResponse with a speed directly.
               vehicleSpeed: v.speed,
-              onScrub: (c, scrub) => {
+              // Drive86 lane COLLISION: travel direction for the
+              // platform descending law — reversing onto the porch
+              // then driving forward OFF it must not wall (front
+              // cap .248 < veranda .286). Velocity first (drift
+              // counts), heading+throttle at a standstill push.
+              vehicleTravel: (() => { const vel = v.velocity();
+                return Math.hypot(vel.vx, vel.vz) > .05
+                  ? { x: vel.vx, z: vel.vz }
+                  : { x: fx * (throttle < 0 ? -1 : 1),
+                      z: fz * (throttle < 0 ? -1 : 1) }; })(),
+              onScrub: (c, scrub, kind) => {
                 // Drive67 lane10: scrub only from the LEADING
                 // footprint circle (nose forward, tail in reverse).
                 // Before, any circle overlapping charged scrub, so
@@ -4994,6 +5510,27 @@ function resolveWorld(dt = 1 / 60, steerIn = 0, throttle = 0) {
                 scrubSeen.set(gk, substepId);
                 const vel = v.velocity();
                 if (vel.vx * c.nx + vel.vz * c.nz >= 0) return;
+                // Drive91 lane COLLISION: contact visual answer
+                // (sim/obstacle.ts scrubFx) — straw burst plowing a
+                // haystack, snap puff, kerb scrape + trauma. Was
+                // speed-only: ghost through intact baked dressing.
+                // Throttled per collider id; pool/trauma bounded
+                // by the law's intervalS. Player only (traffic
+                // scrub stays silent, as its knock dust is).
+                const fxLaw = scrubFx(c, kind as never, v.speed);
+                if (fxLaw && substepId - (scrubFxSeen.get(c.id) ?? -1e9)
+                    >= fxLaw.intervalS * 60) {
+                  scrubFxSeen.set(c.id, substepId);
+                  const px2 = v.x + fx * off, pz2 = v.z + fz * off;
+                  for (let i = 0; i < fxLaw.dust; i++)
+                    spawnDust(px2, heightAt(px2, pz2)
+                      + Math.min(Math.max(c.y1, 0), 1.2) * .5, pz2,
+                      vel.vx * .4, vel.vz * .4, fxLaw.strength,
+                      fxLaw.kind === 'grey',
+                      fxLaw.kind === 'straw' ? 'crop'
+                        : surfaceAt(px2, pz2).kind);
+                  chase.addTrauma(fxLaw.trauma);
+                }
                 const dec = scrub * dt;
                 v.speed = Math.sign(v.speed)
                   * Math.max(0, Math.abs(v.speed) - dec);
@@ -5033,6 +5570,10 @@ function resolveBodyWorld(x: number, z: number, heading: number, id: VehicleId,
   const fp = FOOTPRINT[id];
   const fx = Math.sin(heading), fz = Math.cos(heading);
   let hitNx = 0, hitNz = 0, hit = false;
+  // Drive87: every DISTINCT hit normal (dot<=.85), not just the
+  // last — a corner hit answered only one wall, velocity into
+  // the second survived and ground along it.
+  const hits: { nx: number; nz: number }[] = [];
   // Drive69 lane10: traffic/parked scrub. No onScrub was passed,
   // so obstacle/knock scrub was computed then dropped — traffic
   // bulldozed crates/sacks/signs/rocks free, a shoved parked
@@ -5057,6 +5598,7 @@ function resolveBodyWorld(x: number, z: number, heading: number, id: VehicleId,
         { stepOverM: VEHICLE_STEP_OVER_M,
           vehicle: id, vehicleSpeed: Math.hypot(vx, vz),
           vehicleAxle: velFwd < -.05 ? 'rear' as const : 'front' as const, // Drive72 lane05
+          vehicleTravel: { x: vx, z: vz }, // Drive86 descending law
           // Drive68 lane10: knock with the body's REAL velocity +
           // mass. Was fx*4 for everyone: a parked gaadi creeping
           // at .2m/s launched cones at 3.4m/s, a truck at 15m/s
@@ -5073,11 +5615,13 @@ function resolveBodyWorld(x: number, z: number, heading: number, id: VehicleId,
       if (push) {
         x += push.nx * push.pen; z += push.nz * push.pen;
         hitNx = push.nx; hitNz = push.nz; hit = true; pushed = true;
+        if (!hits.some(h => h.nx * push.nx + h.nz * push.nz > .85))
+          hits.push({ nx: push.nx, nz: push.nz });
       }
     }
     if (!pushed) break;
   }
-  return { x, z, hit, nx: hitNx, nz: hitNz, scrubDv };
+  return { x, z, hit, nx: hitNx, nz: hitNz, hits, scrubDv };
 }
 // Hero on foot vs vehicle footprints. Drive9: a moving vehicle
 // KNOCKS him (slide velocity + shor) instead of the pure push-out
@@ -5089,9 +5633,9 @@ function pushHeroOutOfVehicles() {
   // resolve) — everything here must be idempotent or cd-gated with
   // the cd ticked once per substep in heroFinalResolve.
   const vs = [
-    ...parked.map(p => ({ x: p.x, z: p.z, heading: p.heading, id: p.id, vx: p.vx, vz: p.vz })),
+    ...parked.map(p => ({ x: p.x, z: p.z, heading: p.heading, id: p.id, vx: p.vx, vz: p.vz, pk: p as any, tr: null as any })),
     ...traffic.map(t => { const q = trafficPoseKnocked(t), tv = trafficVel(t, q);
-      return { x: q.x, z: q.z, heading: q.heading, id: t.id, vx: tv.vx, vz: tv.vz }; }),
+      return { x: q.x, z: q.z, heading: q.heading, id: t.id, vx: tv.vx, vz: tv.vz, pk: null as any, tr: t as any }; }),
   ];
   for (const q of vs) {
     const fp = FOOTPRINT[q.id], fx = Math.sin(q.heading), fz = Math.cos(q.heading);
@@ -5106,10 +5650,21 @@ function pushHeroOutOfVehicles() {
         const toward = -(q.vx * nx + q.vz * nz); // vehicle closing on hero
         if (toward > 1.2 && heroKnockCd <= 0) {
           heroKnockCd = .8;
-          let kx = q.vx * .7 + nx * 1.4, kz = q.vz * .7 + nz * 1.4;
-          const ksp = Math.hypot(kx, kz);
-          if (ksp > 7) { kx *= 7 / ksp; kz *= 7 / ksp; }
-          v.slideX += kx; v.slideZ += kz;
+          // Drive87 lane COLLISION: hero knock was mass-blind
+          // (.7*v+1.4n cap 7: a 95kg cycle and an 11t bus at
+          // 8 m/s knocked him identically, and the cycle paid
+          // nothing). Same momentum law as NPC crush: victim
+          // velocity by mass share, Newton scrub on the gaadi
+          // (cycle 8->~4 m/s, bus barely notices).
+          const imp = crushImpact({ vehVx: q.vx, vehVz: q.vz,
+            vehMass: MASS[q.id], victimVx: v.slideX, victimVz: v.slideZ,
+            victimMass: 75, nx, nz });
+          if (imp) {
+            v.slideX = imp.victimVx; v.slideZ = imp.victimVz;
+            if (q.pk) { q.pk.vx += imp.vehDvx; q.pk.vz += imp.vehDvz; }
+            else if (q.tr) applyTrafficImpulse(q.tr, q.heading,
+              imp.vehDvx, imp.vehDvz, 0);
+          } else { v.slideX += nx * 1.4; v.slideZ += nz * 1.4; }
           // Drive36 w11: traffic hit the hero — the victim pays no Shor.
           audio.shove();
           if (msgT <= 0) say('Arre! Gaadi ne dhakka diya — sambhal ke!');
@@ -5217,7 +5772,7 @@ function crushThud(imp: CrushImpact, x: number, z: number) {
   const d = Math.hypot(x - v.x, z - v.z);
   if (imp.tier === 'nudge') { if (d < 12) audio.shove(); }
   else audio.crash(imp.thud, d, // lane15 body thud + pan (pan was dead: no caller passed it)
-    ((x - v.x) * Math.cos(v.heading) - (z - v.z) * Math.sin(v.heading)) / (d || 1) * .8, 'body');
+    crashSpatial(v.x, v.z, v.heading, x, z).pan, 'body'); // Drive91 pan sign = spatialize (was mirrored)
 }
 // Drive13: villagers resolve vs parked/traffic gaadis (was ghosting
 // through both; stepPeople only covers the player vehicle).
@@ -5253,7 +5808,15 @@ function stepNpcVehicles(dt: number) {
     // Drive32 w09: deepest-only + re-query (see resolveWorld).
     for (let pass = 0; pass < 12; pass++) {
       const push = registryContacts(n.x, n.z, .35, undefined, 1.7,
-        { skipLowSteppable: true })[0]; // w03 villagers step over bunds
+        { skipLowSteppable: true,
+          // Drive86 lane COLLISION: a cone is not a wall for a
+          // villager either (was: no onPushable, NPC pin/slide on
+          // a 3kg cone; hero/gaadi/horse all knock it). Cones
+          // only — crates/sacks/parcels stay solid for NPCs
+          // (declined knock falls through to the solid law).
+          onPushable: (id: string) => id.endsWith(':cone')
+            ? (knockRoadProp(id, n.vx, n.vz, n.x, n.z, true, 75), true)
+            : false })[0]; // w03 villagers step over bunds
       if (!push) break;
       n.x += push.nx * push.pen; n.z += push.nz * push.pen;
     }
@@ -5317,7 +5880,7 @@ function stepPeople(dt: number) {
           const closing = vel.vx * nx + vel.vz * nz;
           if (closing > 0) v.applyImpact(-closing * nx, -closing * nz, 0);
           if (cd <= 0 && spd > .8) { (n as any).hitCd = 1.2;
-            audio.crash(.35, Math.hypot(n.x - v.x, n.z - v.z), ((n.x - v.x) * Math.cos(v.heading) - (n.z - v.z) * Math.sin(v.heading)) / (Math.hypot(n.x - v.x, n.z - v.z) || 1) * .8, 'body'); // lane15
+            audio.crash(.35, Math.hypot(n.x - v.x, n.z - v.z), crashSpatial(v.x, v.z, v.heading, n.x, n.z).pan, 'body'); // lane15 Drive91 pan sign fixed
             shor = Math.min(100, shor + 12); izzat = Math.max(0, izzat - 4);
             say('Dadi Phoolwati: Arey! Charpai ke paas gaadi?!'); }
           break;
@@ -5388,6 +5951,120 @@ let interiorHouse: BuildingPlacement | null = null; // Drive59 w01: house owning
 let interiorHut: FarHut | null = null; // Drive67 lane01: far hut owning the glide, if any
 let prev = { x: v.x, z: v.z, h: v.heading, slip: 0, velA: v.heading, steer: 0, speed: 0, footOff: 0 }; // Drive24 w06 P0-3 + w05 foot offset
 function resetInterp() { prev = { x: v.x, z: v.z, h: v.heading, slip: 0, velA: v.heading, steer: 0, speed: v.speed, footOff: foot.offset }; }
+// Drive81 lane02: screen-space hero truth for every frame, the
+// dlgProof pattern applied to the hero himself. Drive80 tester
+// ranks 7/8/10 PASSed staging checks with the hero invisible —
+// heroVisible/seatedErr say nothing about pixels. Captures now
+// assert heroProof.inFrame + camDist. Head/torso heights are
+// pose approximations (seated crown ~1.5m, riding ~2.2m); this
+// proves framing, not occlusion by props/HUD — eyeball worst
+// frame still owed, Gate0 still Ratin's real-Chrome drive.
+const _heroPv = new THREE.Vector3();
+function heroProofPx() {
+  const gy = heightAt(v.x, v.z);
+  const base = gy + (onFoot && !riding ? foot.offset + heroLift : 0);
+  const headY = base + (riding ? 2.2 : onFoot ? 1.58 : 1.5);
+  const px = (y: number) => {
+    _heroPv.set(v.x, y, v.z).project(cam);
+    return { x: Math.round((_heroPv.x * .5 + .5) * innerWidth),
+      y: Math.round((-.5 * _heroPv.y + .5) * innerHeight),
+      behind: _heroPv.z > 1 };
+  };
+  const head = px(headY), torso = px(base + (riding ? 1.7
+    : onFoot ? 1.02 : 1.1)), feet = px(base);
+  return { head, torso, feet,
+    inFrame: heroInFrame(head, torso, innerWidth, innerHeight),
+    camDist: +Math.hypot(cam.position.x - v.x,
+      cam.position.z - v.z).toFixed(2),
+    visible: hero.group.visible };
+}
+// Drive86 HUMAN-HOOKS helpers (?proof=1 hooks in __stage below).
+// pinStagedNpc: staged NPC centre-to-centre distM in front of hero,
+// facing him, AI/react frozen except the one-shot react pose.
+function pinStagedNpc(render = false) {
+  if (!stagedNpc) return;
+  const n = stagedNpc.npc;
+  const q = stagedNpcPose(v.x, v.z, v.heading, stagedNpc.distM);
+  n.x = q.x; n.z = q.z; n.yaw = q.yaw; n.vx = 0; n.vz = 0;
+  n.state = 'idle'; n.t = 0; n.tx = q.x; n.tz = q.z;
+  (n as any).baseYaw = q.yaw; (n as any).walking = false;
+  (n as any).sp = 0; (n as any).gsp = 0;
+  if (stagedContactHit === true) { // re-hold the one-shot react
+    (n as any).hitT = REACT_HOLD_T;
+    const hp = hitReactPose(REACT_HOLD_T, (n as any).hitMag ?? .7,
+      (n as any).hitSide ?? 1);
+    n.person.setHitReact(hp.weight > 0 ? hp : null);
+  }
+  if (render) {
+    n.person.group.position.set(n.x, heightAt(n.x, n.z), n.z);
+    n.person.group.rotation.order = 'YXZ';
+    n.person.group.rotation.set(0, n.yaw, 0);
+    n.person.setRate(1); n.person.setAnim('Idle_Loop');
+  }
+}
+function ensureStagedNpc(distM: number) {
+  if (!stagedNpc) {
+    // Nearest eligible villager: never Dadi (seated pin), carriers
+    // (route controller), dialogue/helper NPCs, or down/staggering.
+    let best: Npc | null = null, bd = Infinity;
+    for (const n of npcs) {
+      if (/Phoolwati/.test(n.name) || dlg?.npc === n
+          || n === helperNpc || carriers.some(c => c.npc === n)
+          || (n.state !== 'idle' && n.state !== 'scold')) continue;
+      const d = Math.hypot(n.x - v.x, n.z - v.z);
+      if (d < bd) { bd = d; best = n; }
+    }
+    if (!best) return; // snapshot npcName=null exposes the miss
+    const n = best;
+    stagedNpc = { npc: n, distM, save: {
+      x: n.x, z: n.z, vx: n.vx, vz: n.vz, yaw: n.yaw,
+      state: n.state, t: n.t, tx: n.tx, tz: n.tz,
+      strollT: n.strollT, hitT: (n as any).hitT,
+      hitMag: (n as any).hitMag, hitSide: (n as any).hitSide,
+      composure: (n as any).composure,
+      baseYaw: (n as any).baseYaw } };
+  }
+  stagedNpc.distM = distM;
+  pinStagedNpc(true); // place NOW: react resolve reads true dist
+}
+function restoreStagedNpc() {
+  if (!stagedNpc) return;
+  const { npc: n, save } = stagedNpc;
+  n.x = save.x; n.z = save.z; n.vx = save.vx; n.vz = save.vz;
+  n.yaw = save.yaw; n.state = save.state; n.t = save.t;
+  n.tx = save.tx; n.tz = save.tz; n.strollT = save.strollT;
+  (n as any).hitT = save.hitT; (n as any).hitMag = save.hitMag;
+  (n as any).hitSide = save.hitSide;
+  (n as any).composure = save.composure;
+  (n as any).baseYaw = save.baseYaw;
+  n.person.setHitReact(null); // live loop re-applies if hitT < 1
+  n.person.group.position.set(n.x, heightAt(n.x, n.z), n.z);
+  n.person.group.rotation.set(0, n.yaw, 0);
+  stagedNpc = null;
+}
+// Reset every hero channel except the one being frozen, so any
+// freeze sequence (not just clear-first) lands deterministic.
+function resetHeroChannels(except: string) {
+  if (except !== 'punch') { // stale react must not haunt guard/jump
+    stagedContactHit = null; lastReactKey = '';
+    if (stagedNpc) { (stagedNpc.npc as any).hitT = undefined;
+      stagedNpc.npc.person.setHitReact(null); }
+  }
+  if (except !== 'punch' && except !== 'guard') {
+    heroPunch.active = null; heroPunch.t = 0; heroPunch.buffer = 0;
+    heroPunch.guardT = 0; heroPunch.contactHit = null;
+    heroPunch.blendFrom = null; // Drive87 carryover snapshot
+    heroPunch.contactFired = false; punchTarget = null;
+    hero.setPunch(null);
+  }
+  if (except !== 'jump') {
+    heroJump.air = false; heroJump.vy = 0; heroJump.buffer = 0;
+    heroLift = 0; heroJump.y = heightAt(v.x, v.z);
+  }
+  if (except !== 'crouch') {
+    heroCrouch.amount = 0; heroCrouch.toggled = false;
+  }
+}
 if (PROOF) (window as any).__stage = { // qa-hook: Drive43 capture staging, ?proof=1 only
   teleport(x: number, z: number, heading: number) {
     // Drive64 lane19: reject non-finite staging input outright —
@@ -5395,6 +6072,13 @@ if (PROOF) (window as any).__stage = { // qa-hook: Drive43 capture staging, ?pro
     if (!validTeleport(x, z, heading)) return false;
     [v.x, v.z] = clampWorld(x, z); v.heading = heading; v.speed = 0;
     v.slideX = 0; v.slideZ = 0; chase.yaw = heading; resetInterp();
+    // Drive86 lane-harness: __state is rewritten per rendered frame,
+    // so at SwiftShader fps<<1 a harness polling right after teleport
+    // read the pre-teleport x/z (Drive85 bridge: spawn z=59.3 read as
+    // crossed). Sync the pose fields now; next frame overwrites all.
+    const st = (window as any).__state;
+    if (st) { st.x = +v.x.toFixed(1); st.z = +v.z.toFixed(1);
+      st.heading = +v.heading.toFixed(2); st.kmh = 0; st.speedMs = 0; }
     return true;
   },
   // Entry-speed injection for curve/ford frames: sets forward speed
@@ -5405,20 +6089,73 @@ if (PROOF) (window as any).__stage = { // qa-hook: Drive43 capture staging, ?pro
     if (okKmh === null) return +(v.speed * 3.6).toFixed(1);
     v.speed = okKmh / 3.6; v.slideX = 0; v.slideZ = 0;
     v.gear = okKmh < 25 ? 2 : okKmh < 45 ? 3 : okKmh < 70 ? 4 : 5;
-    resetInterp(); return +(v.speed * 3.6).toFixed(1);
+    resetInterp();
+    const st = (window as any).__state; // Drive86: same staleness sync
+    if (st) { st.kmh = +(v.speed * 3.6).toFixed(1);
+      st.speedMs = +v.speed.toFixed(2); st.gear = v.gear; }
+    return +(v.speed * 3.6).toFixed(1);
   },
   camAt(px: number, py: number, pz: number,
         tx: number, ty: number, tz: number) {
     if (![px, py, pz, tx, ty, tz].every(isFiniteNum)) return false;
     stageCam = { p: [px, py, pz], t: [tx, ty, tz] };
+    stageFollow = null;
     return true;
   },
-  clearCam() { stageCam = null; },
+  // Drive81 lane02: tracking proof lens for moving-hero frames
+  // (walk/run/jump). camAt is a fixed world point; re-aiming it
+  // per harness poll lost the hero at headless frame rates
+  // (Drive80 rank 7: cam 15.7m from hero, checks still PASS).
+  // followCam re-poses from the interpolated hero/vehicle pose
+  // every frame. yawOffDeg: 0 rear, -90 left flank, 180 front
+  // (parseProofCam convention). camY/lookY are heights above
+  // ground at the hero. Mutually exclusive with camAt.
+  followCam(dist: number, yawOffDeg: number, camY: number,
+        lookY: number) {
+    if (![dist, yawOffDeg, camY, lookY].every(isFiniteNum))
+      return false;
+    stageFollow = { dist: Math.max(2, Math.min(8, dist)),
+      yawOffDeg, camY, lookY };
+    stageCam = null;
+    return true;
+  },
+  clearCam() { stageCam = null; stageFollow = null; },
   // Pin = graze-in-place form shot (labelled pinned in manifest);
   // release restores wander for gait frames.
   stageAnimal: (id: string, x: number, z: number, yaw: number) =>
     animals.stage(id, x, z, yaw),
   releaseAnimal: (id: string) => animals.release(id),
+  // Drive86 HUMAN-HOOKS (drive84 lane12 spec): deterministic human
+  // frames. Hooks do NOT eject a seated hero — capture must be on
+  // foot first (__state.humanStage.onFoot exposes a seated miss).
+  freezePunch: (kind: PunchKind, t?: number) => {
+    resetHeroChannels('punch');
+    return humanStage.freezePunch(kind, t);
+  },
+  freezeGuard: () => {
+    resetHeroChannels('guard');
+    return humanStage.freezeGuard();
+  },
+  freezeJump: (vy: number) => {
+    resetHeroChannels('jump');
+    return humanStage.freezeJump(vy);
+  },
+  freezeCrouch: (w?: number) => {
+    resetHeroChannels('crouch');
+    return humanStage.freezeCrouch(w);
+  },
+  stageNpc: (distM: number) => {
+    const snap = humanStage.stageNpc(distM);
+    ensureStagedNpc(distM);
+    return { ...snap, npcName: stagedNpc?.npc.name ?? null };
+  },
+  clearHumanStage: () => {
+    humanStage.clear();
+    restoreStagedNpc();
+    resetHeroChannels('none');
+    lastReactKey = ''; stagedContactHit = null;
+    return humanStage.snapshot();
+  },
 };
 let heroGait: HeroGait = 'Idle_Loop'; // walkfix hysteresis (w07 heroGait.ts)
 let acc = 0, last = performance.now(), fps = 0, frames = 0, fpsT = 0, simT = 0, totalFrames = 0;
@@ -5434,15 +6171,19 @@ function stepFoot(dt: number, input: { throttle: number; steer: number }) {
   // (rate .90, cadence ~154spm, skate ~0 — heroGait gaitRate),
   // and with the 2.35 engage + knee-drive/arm/lean laws the
   // gait reads distinct from the 1.6 walk, not a fast walk.
-  const cap0 = carrying && parcelKind === 'heavy' ? 1.4
-    : shift ? (carrying ? (parcelKind === 'fragile' ? 3.6 : 4.6) : 5.0) : 1.6;
-  // Drive38 P01: input locked mid-grasp; carry cap by class
-  // (A run / B jog 3.0 / C walk 1.5, T1 section 4).
+  // Drive126 M4: fragile = A class + tilt cap; its sprint stays
+  // 3.6 (careful hands), everything else reads the one table in
+  // pickup.ts (carryWalkMps/carrySprintMps).
+  const cap0 = shift ? 5.0 : 1.6;
   const cap1 = pickupBusy() ? 0
-    : carrying ? Math.min(cap0, carrySpeed(pickupCls, cap0).speedMps) : cap0;
+    : carrying ? (parcelKind === 'fragile' && shift ? 3.6
+                  : carrySpeed(pickupCls, shift)) : cap0;
   // Drive60 w08: crouch-walk cap (no sprint jhuk ke); airborne keeps
   // takeoff momentum (cap never cuts speed mid-jump, accel below).
-  const cap = heroJump.air ? Math.max(cap1, Math.abs(v.speed))
+  // Drive79 laneP: punching plants the feet — locomotion cap 0,
+  // root motion comes only from the punch step-in profile.
+  const cap = punchBusy(heroPunch) ? 0
+    : heroJump.air ? Math.max(cap1, Math.abs(v.speed))
     : crouchSpeedCap(cap1, heroCrouch.amount);
   const roofNow = foot.offset > 1.8 ? roofSupportAt(v.x, v.z, heightAt(v.x, v.z) + foot.offset) : null;
   const capRoof = roofNow?.ladder.kind === 'pitched' ? Math.min(cap, 2.3) : cap;
@@ -5455,7 +6196,7 @@ function stepFoot(dt: number, input: { throttle: number; steer: number }) {
   // B5 yaw rate ramps (was instant turntable); Drive37 W02 turnCap
   // by speed (rest 1.9 / walk 2.2 / sprint 1.35 rad/s) + asymmetric
   // yaw accel (ease in 7, stop 16: release overshoot 16.5->6.5deg).
-  const yawWant = pickupBusy() ? 0
+  const yawWant = pickupBusy() || punchBusy(heroPunch) ? 0
     : input.steer * turnCap(v.speed) * (0.45 + 0.55 * wF)
       * (heroJump.air ? .45 : 1); // P01 lock; Drive60 w08 air turn is weak
   const yawAcc = yawAccelCap(b5YawRate, yawWant);
@@ -5544,6 +6285,23 @@ function autoInput(dt: number) {
   return { throttle, steer, brake: v.speed > target + 3, handbrake: false };
 }
 
+// Drive87 lane COLLISION: fresh-impact gate for NON-player pairs.
+// Player vs traffic/parked had hitCd+freshImpact (Drive18: no
+// re-crash in sustained contact), but traffic<->parked,
+// traffic<->traffic and parked<->parked fired a full restitution
+// impulse EVERY substep closing stayed >.35 — probe: traffic
+// re-accelerating into a parked gaadi fired 24 impulses/3s
+// (repeated crash audio + restitution renewals), gated 5 with
+// scrape/sustainedPush carrying the contact. Pair contact-step
+// tracked by object identity; returns gap seconds, stamps now.
+const pairContactStep = new WeakMap<object, Map<object, number>>();
+function pairContactGap(a: object, b: object): number {
+  let m = pairContactStep.get(a);
+  if (!m) { m = new Map(); pairContactStep.set(a, m); }
+  const gap = (substepId - (m.get(b) ?? -999)) / 60;
+  m.set(b, substepId);
+  return gap;
+}
 function stepTraffic(dt: number, throttle = 0) {
   updateTrafficRespawns(dt);
   for (const t of traffic) {
@@ -5673,10 +6431,16 @@ function stepTraffic(dt: number, throttle = 0) {
       }
       if (rw.hit) {
         t.kx += rw.x - p.x; t.kz += rw.z - p.z; p.x = rw.x; p.z = rw.z;
-        const kvInto = t.kvx * rw.nx + t.kvz * rw.nz;
-        if (kvInto < 0) { t.kvx -= kvInto * rw.nx; t.kvz -= kvInto * rw.nz; }
-        const fwdInto = -(Math.sin(p.heading) * rw.nx + Math.cos(p.heading) * rw.nz);
-        if (fwdInto > .3) t.speed *= Math.max(.15, 1 - fwdInto * .8);
+        // Drive87: answer every distinct wall normal (corner hit
+        // kept velocity into the second wall); knock velocity
+        // crumples (wallRestitution), never ball-bounces.
+        for (const h of rw.hits) {
+          const kvInto = t.kvx * h.nx + t.kvz * h.nz;
+          if (kvInto < 0) { const k = 1 + wallRestitution(-kvInto);
+            t.kvx -= kvInto * k * h.nx; t.kvz -= kvInto * k * h.nz; }
+          const fwdInto = -(Math.sin(p.heading) * h.nx + Math.cos(p.heading) * h.nz);
+          if (fwdInto > .3) t.speed *= Math.max(.15, 1 - fwdInto * .8);
+        }
         t.yawVel *= .4;
       }
     }
@@ -5697,16 +6461,19 @@ function stepTraffic(dt: number, throttle = 0) {
       // contact normal c points parked->traffic; A=traffic so A->B = -c
       const hit = vehicleImpact(bodyT, bodyP, c.cx, c.cz, -c.nx, -c.nz);
       const closing = Math.max(0, -((tv.vx - pk.vx) * c.nx + (tv.vz - pk.vz) * c.nz));
+      const pkGap = pairContactGap(t, pk); // Drive87 stamp every contact substep
       const pkShare = separationShare(MASS[t.id], MASS[pk.id], closing, 0, 0); // drive18
       const tShare = 1 - pkShare;
       t.kx += c.nx * c.pen * tShare; t.kz += c.nz * c.pen * tShare;
       p.x += c.nx * c.pen * tShare; p.z += c.nz * c.pen * tShare;
       pk.x -= c.nx * c.pen * pkShare; pk.z -= c.nz * c.pen * pkShare;
-      if (hit && hit.normalSpeed > .35) {
+      if (hit && hit.normalSpeed > .35
+          && freshImpact(pkGap, hit.normalSpeed)) { // Drive87 no re-crash
         applyTrafficImpulse(t, p.heading, hit.dvx, hit.dvz, hit.yawKick);
         pk.vx += hit.ovx; pk.vz += hit.ovz;
         pk.yawVel += Math.max(-.85, Math.min(.85, hit.oYawKick));
-        audio.crash(Math.min(1, hit.normalSpeed / 9));
+        { const sp = crashSpatial(v.x, v.z, v.heading, c.cx, c.cz); // Drive91 non-player crash spatialised (was dist0/pan0 full at ear)
+          audio.crash(crashStrength(hit.normalSpeed, MASS[t.id], MASS[pk.id]), sp.dist, sp.pan); } // Drive93 impulse loudness
         t.knockT = Math.max(t.knockT, .8);
       } else {
         const sc = scrapeFriction(bodyT, bodyP, c.cx, c.cz, -c.nx, -c.nz, c.pen, dt);
@@ -5714,7 +6481,7 @@ function stepTraffic(dt: number, throttle = 0) {
           applyTrafficImpulse(t, p.heading, sc.dvx, sc.dvz, sc.yawKick);
           pk.vx += sc.ovx; pk.vz += sc.ovz;
           pk.yawVel += Math.max(-.85, Math.min(.85, sc.oYawKick));
-          audio.scrape(sc.intensity);
+          { const sp = crashSpatial(v.x, v.z, v.heading, c.cx, c.cz); audio.scrape(sc.intensity, sp.dist, sp.pan); } // Drive91
         }
         // Drive15: traffic creep-pushes parked instead of grinding.
         const pu = sustainedPush(bodyT, bodyP, c.cx, c.cz, -c.nx, -c.nz, dt,
@@ -5766,7 +6533,8 @@ function stepTraffic(dt: number, throttle = 0) {
           v.applyImpact(hit.dvx, hit.dvz, hit.yawKick);
           applyTrafficImpulse(t, p.heading, hit.ovx, hit.ovz, hit.oYawKick);
           t.knockT = Math.max(t.knockT, Math.min(2.2, .6 + hit.normalSpeed * .2));
-          audio.crash(Math.min(1, hit.normalSpeed / 9));
+          audio.crash(crashStrength(hit.normalSpeed, MASS[v.id], MASS[t.id]), 0, // Drive91 pan; Drive93 impulse loudness
+            crashSpatial(v.x, v.z, v.heading, contact.cx, contact.cz).pan);
           onImpact(Math.min(1, hit.normalSpeed / 9), contact.cx, contact.cz); // drive10 trauma+debris
           if (msgT <= 0 && hit.normalSpeed > 1.2)
             say(hit.glancing > .7 ? 'Scrape! Sambhal ke' : 'Thok! Mind the traffic');
@@ -5778,7 +6546,7 @@ function stepTraffic(dt: number, throttle = 0) {
           if (sc) {
             v.applyImpact(sc.dvx, sc.dvz, sc.yawKick);
             applyTrafficImpulse(t, p.heading, sc.ovx, sc.ovz, sc.oYawKick);
-            audio.scrape(sc.intensity);
+            audio.scrape(sc.intensity, 0, crashSpatial(v.x, v.z, v.heading, contact.cx, contact.cz).pan); // Drive91 contact-side pan
             shor = Math.min(100, shor + sc.intensity * dt * 8 * (carrying && parcelKind === 'fragile' ? 2 : 1)); // nazuk
             if (rep.lastCause !== 'gaadi ragad di' || simT - rep.lastCauseAt > 10) rep.note('gaadi ragad di', simT, 0); // w11: silent scrape Shor gets a cause
           }
@@ -5809,21 +6577,23 @@ function stepTraffic(dt: number, throttle = 0) {
     const bodyB = { x: pb.x, z: pb.z, heading: pb.heading, vx: vb.vx, vz: vb.vz,
       mass: MASS[b.id], yawVel: b.yawVel, halfLen: bfp.half + bfp.r };
     const hit = vehicleImpact(bodyA, bodyB, c.cx, c.cz, -c.nx, -c.nz);
+    const ttGap = pairContactGap(a, b); // Drive87
     const total = MASS[a.id] + MASS[b.id];
     const aShare = MASS[b.id] / total, bShare = MASS[a.id] / total; // inverse-mass
     a.kx += c.nx * c.pen * aShare; a.kz += c.nz * c.pen * aShare;
     b.kx -= c.nx * c.pen * bShare; b.kz -= c.nz * c.pen * bShare;
-    if (hit && hit.normalSpeed > .35) {
+    if (hit && hit.normalSpeed > .35 && freshImpact(ttGap, hit.normalSpeed)) {
       applyTrafficImpulse(a, pa.heading, hit.dvx, hit.dvz, hit.yawKick);
       applyTrafficImpulse(b, pb.heading, hit.ovx, hit.ovz, hit.oYawKick);
       a.knockT = Math.max(a.knockT, .8); b.knockT = Math.max(b.knockT, .8);
-      audio.crash(Math.min(1, hit.normalSpeed / 9));
+      { const sp = crashSpatial(v.x, v.z, v.heading, c.cx, c.cz); // Drive91 non-player crash spatialised (was dist0/pan0 full at ear)
+        audio.crash(crashStrength(hit.normalSpeed, MASS[a.id], MASS[b.id]), sp.dist, sp.pan); } // Drive93 impulse loudness
     } else {
       const sc = scrapeFriction(bodyA, bodyB, c.cx, c.cz, -c.nx, -c.nz, c.pen, dt);
       if (sc) {
         applyTrafficImpulse(a, pa.heading, sc.dvx, sc.dvz, sc.yawKick);
         applyTrafficImpulse(b, pb.heading, sc.ovx, sc.ovz, sc.oYawKick);
-        audio.scrape(sc.intensity);
+        { const sp = crashSpatial(v.x, v.z, v.heading, c.cx, c.cz); audio.scrape(sc.intensity, sp.dist, sp.pan); } // Drive91
       }
     }
     a.brakeMat.emissiveIntensity = 3.2; b.brakeMat.emissiveIntensity = 3.2;
@@ -5885,8 +6655,14 @@ function stepParked(dt: number, throttle = 0) {
     }
     if (rw.hit) {
       p.x = rw.x; p.z = rw.z;
-      const into = p.vx * rw.nx + p.vz * rw.nz;
-      if (into < 0) { p.vx -= into * rw.nx * 1.08; p.vz -= into * rw.nz * 1.08; }
+      // Drive87: per-normal crumple restitution (was flat 1.08
+      // bounce on the last normal only — 10 m/s wall hit
+      // rebounded .8 m/s, corner second-wall velocity survived).
+      for (const h of rw.hits) {
+        const into = p.vx * h.nx + p.vz * h.nz;
+        if (into < 0) { const k = 1 + wallRestitution(-into);
+          p.vx -= into * k * h.nx; p.vz -= into * k * h.nz; }
+      }
     }
     const fwdSp = p.vx * Math.sin(p.heading) + p.vz * Math.cos(p.heading);
     const ep = entityPose(p, p.id, p.x, p.z, p.heading, fwdSp, p.yawVel, dt);
@@ -5933,7 +6709,8 @@ function stepParked(dt: number, throttle = 0) {
           v.applyImpact(hit.dvx, hit.dvz, hit.yawKick);
           p.vx += hit.ovx; p.vz += hit.ovz;
           p.yawVel += Math.max(-.85, Math.min(.85, hit.oYawKick));
-          audio.crash(Math.min(1, hit.normalSpeed / 9));
+          audio.crash(crashStrength(hit.normalSpeed, MASS[v.id], MASS[p.id]), 0, // Drive91 pan; Drive93 impulse loudness
+            crashSpatial(v.x, v.z, v.heading, contact.cx, contact.cz).pan);
           onImpact(Math.min(1, hit.normalSpeed / 9), contact.cx, contact.cz); // drive10 trauma+debris
           if (msgT <= 0 && hit.normalSpeed > 1.2) say('Thok! Parked gaadi hai!');
         } else {
@@ -5943,7 +6720,7 @@ function stepParked(dt: number, throttle = 0) {
             v.applyImpact(sc.dvx, sc.dvz, sc.yawKick);
             p.vx += sc.ovx; p.vz += sc.ovz;
             p.yawVel += Math.max(-.85, Math.min(.85, sc.oYawKick));
-            audio.scrape(sc.intensity);
+            audio.scrape(sc.intensity, 0, crashSpatial(v.x, v.z, v.heading, contact.cx, contact.cz).pan); // Drive91 contact-side pan
             shor = Math.min(100, shor + sc.intensity * dt * 8 * (carrying && parcelKind === 'fragile' ? 2 : 1)); // nazuk
             if (rep.lastCause !== 'gaadi ragad di' || simT - rep.lastCauseAt > 10) rep.note('gaadi ragad di', simT, 0); // w11
           }
@@ -5972,21 +6749,23 @@ function stepParked(dt: number, throttle = 0) {
     const bodyB = { x: b.x, z: b.z, heading: b.heading, vx: b.vx, vz: b.vz,
       mass: MASS[b.id], yawVel: b.yawVel, halfLen: bfp.half + bfp.r };
     const hit = vehicleImpact(bodyA, bodyB, c.cx, c.cz, -c.nx, -c.nz);
+    const ppGap = pairContactGap(a, b); // Drive87
     const total = MASS[a.id] + MASS[b.id];
     const aShare = MASS[b.id] / total, bShare = MASS[a.id] / total;
     a.x += c.nx * c.pen * aShare; a.z += c.nz * c.pen * aShare;
     b.x -= c.nx * c.pen * bShare; b.z -= c.nz * c.pen * bShare;
-    if (hit && hit.normalSpeed > .35) {
+    if (hit && hit.normalSpeed > .35 && freshImpact(ppGap, hit.normalSpeed)) {
       a.vx += hit.dvx; a.vz += hit.dvz;
       a.yawVel += Math.max(-.85, Math.min(.85, hit.yawKick));
       b.vx += hit.ovx; b.vz += hit.ovz;
       b.yawVel += Math.max(-.85, Math.min(.85, hit.oYawKick));
-      audio.crash(Math.min(1, hit.normalSpeed / 9));
+      { const sp = crashSpatial(v.x, v.z, v.heading, c.cx, c.cz); // Drive91 non-player crash spatialised (was dist0/pan0 full at ear)
+        audio.crash(crashStrength(hit.normalSpeed, MASS[a.id], MASS[b.id]), sp.dist, sp.pan); } // Drive93 impulse loudness
     } else {
       const sc = scrapeFriction(bodyA, bodyB, c.cx, c.cz, -c.nx, -c.nz, c.pen, dt);
       if (sc) {
         a.vx += sc.dvx; a.vz += sc.dvz; b.vx += sc.ovx; b.vz += sc.ovz;
-        audio.scrape(sc.intensity);
+        { const sp = crashSpatial(v.x, v.z, v.heading, c.cx, c.cz); audio.scrape(sc.intensity, sp.dist, sp.pan); } // Drive91
       }
     }
   }
@@ -6466,6 +7245,13 @@ function frameBody(now: number) {
   updatePickup(dt); // Drive38 P01 FSM + align step-in, before substeps
   frames++; totalFrames++; fpsT += rawDt;
   if (fpsT >= .5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
+  // Drive177 governor feed: RAW frame ms; AUTO proof mode and
+  // tab-switch/stall spikes (rawDt>=.25) and first/negative frames
+  // excluded, so only sustained real load moves the ladder.
+  if (GOV_ON && !AUTO && rawDt > 0 && rawDt < .25) {
+    const r = govStep(gov, rawDt * 1000, rawDt); gov = r.state;
+    if (r.changed) applyGov();
+  }
   if (msgT > 0) msgT -= dt;
   if (msgPrioT > 0) msgPrioT -= dt;
   if (shoveCd > 0) shoveCd -= dt;
@@ -6485,19 +7271,12 @@ function frameBody(now: number) {
   let input = dlg || diary?.open || !vehicleReady ? { throttle: 0, steer: 0, brake: true, handbrake: false } : AUTO
     ? autoInput(dt)
     : {
-        // Drive58 w04 GTA burnout: W+S held together = burnout
-        // (sim brakes down to crawl first at road speed, A/D
-        // donuts, release S launches). S alone is brake/reverse;
-        // cycle excluded. Either Shift is the strong brake.
-        ...(((keys.has('KeyW') || keys.has('ArrowUp'))
-            && (keys.has('KeyS') || keys.has('ArrowDown'))
-            && !onFoot && v.id !== 'cycle')
-          ? { throttle: 1, burnout: true }
-          : { throttle: (keys.has('KeyS') || keys.has('ArrowDown')) ? -1
-              : (keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : 0 }),
-        steer: (() => { const L = keys.has('KeyA') || keys.has('ArrowLeft'), R = keys.has('KeyD') || keys.has('ArrowRight'); return L && R ? (['KeyA','ArrowLeft'].includes(lastSteerKey) ? 1 : -1) : L ? 1 : R ? -1 : 0; })(),
-        brake: (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !onFoot,
-        handbrake: keys.has('Space'),
+        // Drive79 laneO: GTA map in ui/gtaControls.ts (pure, tested
+        // with simulated keys). W+A/D+Space = powered handbrake
+        // drift, release Space + counter-steer = catch, W+S =
+        // burnout, S = brake/reverse, Shift = strong brake.
+        // Handbrake is independent — nothing suppresses it.
+        ...driveInputFromKeys(keys, lastSteerKey, onFoot, v.id),
         // DRIVE16: touch brake depth into the Drive15 brakeDepth
         // path. Rolling-forward only (held button at a stop =
         // reverse, as keyboard S), Shift/STOP tier wins outright.
@@ -6614,7 +7393,7 @@ function frameBody(now: number) {
     else riding = null;
   } else if (onFoot && climb.active) stepClimb(1 / 60, input);
   else if (onFoot) { stepFoot(1 / 60, input); updateHeroFoot(1 / 60);
-    stepHeroActions(1 / 60); } // w05 footY; Drive60 w08 jump/crouch
+    stepHeroActions(1 / 60); stepPunchMain(1 / 60); } // + laneP punch
   else { const ds = stepWaterStall(1 / 60, input.throttle, input.steer);
     readout = v.step(1 / 60, { ...input, throttle: input.throttle * ds }); }
     stepDoors(1 / 60); // Drive60 w08 door swings + colliders before resolve
@@ -6630,7 +7409,7 @@ function frameBody(now: number) {
     // with the noise dead, 4.5-9.6cm peak-peak wired; tarmac amp=0 so
     // breakers/bridges unchanged). setBumpInput stays unused: the
     // per-tyre ground function already carries the same signal.
-    if (!onFoot) { susp.setBumpInput(wheelBumps(v.id, SPECS[v.id], v.x, v.z, v.heading, rocksNear, platformsNear)); // Drive60 w07 + Drive72 lane05
+    if (!onFoot) { susp.setBumpInput(wheelBumps(v.id, SPECS[v.id], v.x, v.z, v.heading, rocksNear, platformsNear, kerbsNear)); // Drive60 w07 + Drive72 lane05
       suspPose = susp.step(1 / 60, v.x, v.z, v.heading, groundBumpy,
       readout.accel, readout.latG); // signed latG
       // Drive9 load wiring: per-axle loads (front pair / rear pair
@@ -6729,7 +7508,14 @@ function frameBody(now: number) {
     readout = { ...readout, kmh: b5Vmag * 3.6 };
     const turnSpeed = shuffleSpeed(b5YawRate); // Drive37 W02: .62 factor, 88deg/step (was .32, 170deg)
     b5EffSpeed = Math.max(b5Vmag, b5Vmag < .35 ? turnSpeed : 0);
-    heroGait = heroJump.air ? 'Idle_Loop' // Drive60 w08 no run-cycle in air
+    // Drive79 laneE (lane07): keep the takeoff gait clip in the
+    // air (rate damped at setRate). Forcing Idle_Loop spent its
+    // .30s crossfade — nearly half the .66s airtime — blending
+    // into a static pose, then .15s back on landing: the
+    // levitating-idle glitch. Mantle = Idle + press-up squat
+    // (displacement speed was picking Walk mid-mantle).
+    heroGait = jump.mode === 'mantle' || punchBusy(heroPunch) ? 'Idle_Loop' // laneP: planted stance, punch layer poses arms
+      : heroJump.air ? heroGait
       : gaitFor(heroGait, b5EffSpeed, b5Vmag, !!dlg?.stage); // w07
     hero.setAnim(heroGait);
     // Signed stride speed: total ground speed, sign from forward part
@@ -6743,7 +7529,10 @@ function frameBody(now: number) {
     const d = .3, capTilt = (x: number) => Math.max(-.3, Math.min(.3, x));
     // w05: standing on a step/plinth the top is flat — terrain micro
     // slope under it must not tilt the hero.
-    const slopeK = footOff > .03 ? .3 : 1;
+    // Drive91: stance/slope gain blends out over footOff
+    // 0..09 (stanceBlend) — binary .03 switch popped body Y
+    // up to 21mm and stepped tilt gain mid-climb (bridge deck).
+    const slopeK = 1 - .7 * (1 - stanceBlend(footOff));
     const slopePitch = capTilt(-Math.atan2(
       heightAt(ix + fx * d, iz + fz * d) - heightAt(ix - fx * d, iz - fz * d), 2 * d) * .85) * slopeK;
     const slopeRoll = capTilt(Math.atan2(
@@ -6753,9 +7542,17 @@ function frameBody(now: number) {
     b5PrevVf = b5Vf;
     const carryLean = (parcelKind === 'heavy' ? .075
       : parcelKind === 'fragile' ? .015 : .035) * b5CarryW;
-    const lean = Math.max(-.055, Math.min(.085, b5Accel * .011))
-      + (heroGait === 'Run_Loop' ? .045 * Math.min(1, b5Vmag / 4.6)
-        : .012 * Math.min(1, b5Vmag / 1.6)) + carryLean;
+    // Drive91: gait-flag lean stepped .012 -> .023 rad in the
+    // engage frame; blend by speed across 2.0-2.35 hysteresis.
+    const leanK = (() => { const u = Math.max(0,
+      Math.min(1, (b5Vmag - 2.0) / .35)); return u * u * (3 - 2 * u); })();
+    // Drive125 (#2): explicit group-lean cap .10 rad (heavy
+    // carry .075 + cruise share); brake bound -.055 preserved
+    // in the accel clamp, cap is upper-only.
+    const lean = Math.min(.10,
+      Math.max(-.055, Math.min(.085, b5Accel * .011))
+      + .012 * Math.min(1, b5Vmag / 1.6) * (1 - leanK)
+      + .045 * Math.min(1, b5Vmag / 4.6) * leanK + carryLean);
     const bank = bankFor(b5YawRate, b5Vmag); // Drive37 W02: yaw*speed, sprint 7.8deg (was 3)
     const kTilt = 1 - Math.exp(-dt * 10);
     b5Pitch += (slopePitch + lean - b5Pitch) * kTilt;
@@ -6774,15 +7571,25 @@ function frameBody(now: number) {
     hero.setGroundTilt(slopePitch, slopeRoll);
     // w07 stance ground: centre-only Y hovered on crests/buried in
     // furrows; blend toward fore/back mean (step footOff unaffected).
-    const gyStance = footOff > .03 ? gy : stanceGroundY(gy,
+    const gyStance = gy + (stanceGroundY(gy,
       heightAt(ix + fx * .28, iz + fz * .28),
-      heightAt(ix - fx * .28, iz - fz * .28));
-    jcAirW += ((heroJump.air ? 1 : 0) - jcAirW) * Math.min(1, dt * 10);
+      heightAt(ix - fx * .28, iz - fz * .28)) - gy)
+      * stanceBlend(footOff); // Drive91 blend, was binary .03
+    // Drive90: smootherstep phase (heroActions stepAirPosePhase)
+    // replaces linear dt*22/dt*10 — takeoff frame w .37 -> .06,
+    // full by .09s, out over .20s into the landing squash.
+    { const ap = stepAirPosePhase(jcAirPhase, heroJump.air, dt);
+      jcAirPhase = ap.phase; jcAirW = ap.weight; }
+    // Drive79 mantle press-up: crouch channel carries the squat
+    // (sin arc over the mantle), air pose stays off.
+    const mantleSquat = jump.mode === 'mantle' && jump.mantle
+      ? Math.sin(Math.PI * Math.min(1, jump.mantle.t / jump.mantle.dur)) * .8 : 0;
     // Drive62 lane07: landW was hard-wired 0, so the w01 landing
     // bone dip (hips/thigh/shin via heroCrouchPose cw) never ran
     // and touchdown was pure group scaleY shrink. Wire squash.
-    hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0, heroCrouch.amount,
-      heroJump.squashEased); // w01 pose; Drive72 eased landW (was one-frame dip)
+    hero.setJumpCrouch(jcAirW, heroJump.vy ?? 0,
+      Math.max(heroCrouch.amount, mantleSquat),
+      heroJump.squashEased, b5Vmag); // w01 pose; Drive72 eased landW; Drive79 speed-aware air pose
     hero.group.position.set(ix, gyStance + footOff + b5Lift + heroLift, iz); // w05 step; Drive60 w08 jump lift
     hero.group.scale.y = crouchPose(heroCrouch.amount).scaleY
       * jumpPose(heroJump).stretchY; // Drive60 w08 procedural pose (no clip)
@@ -6821,14 +7628,16 @@ function frameBody(now: number) {
         wi.corner, wi.centre); // Drive42 w04: same lookup as poseWheels
       const dq = squashDelta(load, v.id, wi.corner); // X06 per-vehicle squash
       const wr0 = wi.corner < 2 ? (spec.wheelRF ?? spec.wheelR) : spec.wheelR;
-      wi.node.position.y = wi.basePosY + travel - dq; // Drive22 squash, patch fixed
-      wi.node.scale.y = 1 - dq / wr0;
+      wi.node.position.y = wheelNodeY(wi.basePosY, travel, dq, wi.yScale ?? 1); // Drive22 squash, patch fixed; Drive96 scale-aware
+      // Drive177: deform inside steer frame (was wrap: bulge/
+      // camber body-aligned at lock = spiral). Wrap = travel only.
+      wi.deformNode.scale.y = 1 - dq / wr0;
       const bg = bulgeScale(dq, wr0); // X06 bulge + travel camber
-      wi.node.scale.x = bg.x; wi.node.scale.z = bg.z;
-      wi.node.rotation.z = camberDelta(travel, v.id, wi.corner, wi.centre) * (wi.camberSign ?? 1);
+      wi.deformNode.scale.x = bg.x; wi.deformNode.scale.z = bg.z;
+      wi.deformNode.rotation.z = camberDelta(travel, v.id, wi.corner, wi.centre) * (wi.camberSign ?? 1);
       const sn = wi.spinNode ?? wi.node;
-      sn.rotation.order = 'YXZ'; // steer then spin: XYZ wobbled steered wheels +-sin(steer) per rev
-      if (wi.steer && wi.steerByParent) sn.rotation.y = wi.baseY; // Drive24: steer node yaws it
+      sn.rotation.y = 0; sn.rotation.z = 0; // spin only; steer on steerNode
+      if (wi.steer && wi.steerByParent) wi.steerNode.rotation.y = wi.baseY; // Drive24: steer node yaws it
       else if (wi.steer) {
         // Ackermann (drive4): inner front turns more than outer.
         const delta = readout.wheelDeg * Math.PI / 180;
@@ -6838,8 +7647,8 @@ function frameBody(now: number) {
           const side = wi.corner % 2 === 0 ? 1 : -1; // left = +x
           ang = Math.atan(spec.wheelbase / (R - side * spec.track / 2));
         }
-        sn.rotation.y = wi.baseY + ang;
-      }
+        wi.steerNode.rotation.y = wi.baseY + ang;
+      } else wi.steerNode.rotation.y = wi.baseY;
       // Per-wheel radius (tractor fronts spun at rear radius = 54%
       // speed) + rear lock under handbrake drift (drive4).
       const wr = wi.corner < 2 ? (spec.wheelRF ?? spec.wheelR) : spec.wheelR;
@@ -6855,7 +7664,7 @@ function frameBody(now: number) {
           + (readout.wheelSpin ?? 0)
         : cornerSpeed(v.speed, v.yawRate, spec.track, wi.corner, wi.centre)
           * (1 - .8 * burn);
-      sn.rotation.x -= spin * dt / wr * lock; // Drive22 differential
+      sn.rotation.x -= spin * dt / wr * lock * (wi.spinSign ?? 1); // Drive22 differential; Drive177 spinSign
     }
   }
   // Drive24 W13: steering visual + seated IK / entry-exit arc.
@@ -6877,7 +7686,8 @@ function frameBody(now: number) {
     entry.t += dt;
     const k = Math.min(1, entry.t / entry.path.dur);
     const smp = entry.path.sample(k);
-    setDoorAngle(mesh, smp.doorAngle); // Drive30 W04 synced swing
+    // Drive30 W04 synced swing; Drive97 side selects bus leaf.
+    setDoorAngle(mesh, smp.doorAngle, entry.path.side);
     mesh.updateMatrixWorld(true);
     const localToWorld = (pt: [number, number, number],
         out: THREE.Vector3) =>
@@ -7145,7 +7955,7 @@ function frameBody(now: number) {
   // Signed total ground speed (incl. slide) so reverse/backpedal and
   // bail scramble match velocity; no moonwalk, no statue-glide.
   if (!onFoot || entry) { // seated/entry: B5 tilt must not leak in
-    if (jcAirW > 0) { jcAirW = 0; hero.setJumpCrouch(0, 0, 0, 0); }
+    if (jcAirW > 0) { jcAirW = 0; jcAirPhase = 0; hero.setJumpCrouch(0, 0, 0, 0); }
     const kOff = 1 - Math.exp(-dt * 10);
     b5Pitch += (0 - b5Pitch) * kOff; b5Roll += (0 - b5Roll) * kOff;
     b5Lift += (0 - b5Lift) * kOff; b5YawRate = 0;
@@ -7155,11 +7965,22 @@ function frameBody(now: number) {
   // .62s at walk-start rate .24 (statue blend) and compressed it at
   // sprint. heroLife/cloth already took real dt. Entry/seated set
   // their own rate; on foot we own it here.
-  const b5Rate = gaitRate(heroGait, b5RateSpeed, !!dlg?.stage);
+  // Drive79 laneE: retained Walk/Run clip settles in air (x.35)
+  // instead of cycling at ground cadence; warp speed damped too.
+  // Drive87: damp rides eased jcAirW, not the raw air flag —
+  // hard .35/1 switch teleported clip rate 2.86x at takeoff/land.
+  const airDamp = heroGait === 'Idle_Loop' ? 1 : airRateDamp(jcAirW);
+  const b5Rate = gaitRate(heroGait, b5RateSpeed, !!dlg?.stage) * airDamp;
+  // Drive79 laneE THE jump glitch: setFootIkEnabled was never
+  // called, so the plant lock latched mid-air/mantle (soleDist
+  // is origin-relative) and dragged feet to a world-fixed point
+  // while the body flew — leg stretch/snap every jump. Gate it.
+  hero.setFootIkEnabled(onFoot && !entry && !riding && !heroJump.air
+    && jump.mode !== 'mantle' && !climb.active && !falling);
   if (onFoot && !entry) hero.setRate(climb.active // Drive61 wE climb cadence
     ? climb.state !== 'climbing' ? .6
       : Math.max(.3, Math.abs(climb.vel) / 1.43)
-    : b5Rate, climb.active ? Math.abs(climb.vel) : b5RateSpeed); // Drive64 warp speed; Drive67 climb speed truth for lean/bob
+    : b5Rate, climb.active ? Math.abs(climb.vel) : b5RateSpeed * airDamp); // Drive64 warp speed; Drive67 climb speed truth for lean/bob
   pickupIk.restore(); // undo pickup IK before mixer (clock-spin)
   hero.update(dt, dt);
   applyPickupPose(dt); // Drive38 P01 palm-frame grips, after mixer
@@ -7342,7 +8163,7 @@ function frameBody(now: number) {
       if (ev === 'landed' && Math.hypot(n.x - v.x, n.z - v.z) < 30)
         audio.crash(crush.tier === 'severe' ? .5 : .32,
           Math.hypot(n.x - v.x, n.z - v.z),
-          ((n.x - v.x) * Math.cos(v.heading) - (n.z - v.z) * Math.sin(v.heading)) / (Math.hypot(n.x - v.x, n.z - v.z) || 1) * .8, 'body'); // lane15 landing body + pan
+          crashSpatial(v.x, v.z, v.heading, n.x, n.z).pan, 'body'); // lane15 landing body + pan Drive91 sign fixed
       if (crush.phase === 'done') {
         (n as any).crush = undefined;
         if (n.state === 'down') { n.state = 'scold'; n.t = 2.5; n.vx = 0; n.vz = 0; }
@@ -7431,7 +8252,10 @@ function frameBody(now: number) {
     // villager must not stagger through a house wall.
     for (let pass = 0; pass < 12; pass++) { // w09 deepest-only
       const push = registryContacts(n.x, n.z, .35, undefined, 1.7,
-        { skipLowSteppable: true })[0];
+        { skipLowSteppable: true,
+          onPushable: (id: string) => id.endsWith(':cone') // Drive86, see above
+            ? (knockRoadProp(id, n.vx, n.vz, n.x, n.z, true, 75), true)
+            : false })[0];
       if (!push) break;
       n.x += push.nx * push.pen; n.z += push.nz * push.pen;
     }
@@ -7495,7 +8319,11 @@ function frameBody(now: number) {
     // Drive61 wA cadence variation: authored/cadenceMul bounds
     // added slide to <=1.8% (npcVariant) while desyncing groups.
     const walkRate = npcWalkRate(gsp,
-      authoredWalk(n.name, carryClip) / npcVariant(n.name).cadenceMul); // Drive40
+      // Drive80 laneG: x heightMul — the group is scaled by it in
+      // personMesh, so the clip's ground speed at rate 1 scales by
+      // the same factor; without this a 1.02 villager slides -2%.
+      authoredWalk(n.name, carryClip) * npcVariant(n.name).heightMul
+        / npcVariant(n.name).cadenceMul); // Drive40
     (n as any).gaitPhase = ((n as any).gaitPhase ?? n.phase)
       + (walking ? dt * walkRate * Math.PI * (carryClip ? 1 : 1.5) : 0); // 2 steps/loop: carry 2s, Walk_Loop 1.333s
     // Drive44 w14: authored station beats (Tau/Seth/Amro) own the
@@ -7608,6 +8436,17 @@ function frameBody(now: number) {
     // slide stays <2% from stroll tail to dodge/flee. dt-scaled; real
     // dt passed for cloth springs.
     n.person.update(dt, dt); // w55 timeScale stride-match
+    // Drive79 laneP hit-reaction pose clock (assets layer).
+    if ((n as any).hitT !== undefined && (n as any).hitT < 1) {
+      (n as any).hitT += dt;
+      const hp = hitReactPose((n as any).hitT,
+        (n as any).hitMag ?? .7, (n as any).hitSide ?? 1);
+      n.person.setHitReact(hp.weight > 0 ? hp : null);
+    }
+    // Drive86 staged NPC pin LAST in its iteration: AI/separation/
+    // collider pushes above cannot move the rendered staged pose,
+    // and the hit-react clock is re-held at REACT_HOLD_T.
+    if (stagedNpc && n === stagedNpc.npc) pinStagedNpc(true);
   }
   if (dlg && (Math.hypot(dlg.npc.x - v.x, dlg.npc.z - v.z) > 4.5 || !onFoot)) closeDlg();
   if (dlg && !dlg.stage) { // hero turns to face speaker (staging faces travel)
@@ -7700,8 +8539,10 @@ function frameBody(now: number) {
   const anyDoorId = houseSt?.atDoor ? houseSt.house.id
     : lmSt?.atDoor ? lmSt.id
     : hutSt?.atDoor ? hutSt.hut.id : null;
+  const anyLeafId = houseSt?.atDoor && houseSt.door === 'front'
+    ? anyDoorId + '-front' : anyDoorId; // Drive126 front leaf
   const houseDoorShut = !!anyDoorId && !houseDoors.some(
-    d => d.id === anyDoorId && d.state.target === 1
+    d => d.id === anyLeafId && d.state.target === 1
       && d.state.frac > .7); // Drive63 lane10 mirrors tryHouse
   // Drive66 lane04: no enter promise into the clay placeholder
   // (mirrors tryHouse buildingReady gate; exit/hint always show).
@@ -7857,11 +8698,26 @@ function frameBody(now: number) {
     strongLabel: bindingLabel(settings, 'strongBrake') };
   brakeTeach.update(dt, brakeCtx);
   const brakeLine = !opening.suppressHud ? brakeTeach.line(brakeCtx) : null;
+  // Drive126: counter-steer lesson inside a latched W+Space slide
+  // (into-hold bogs by design; counter-hold sustains at the cap).
+  const driftSt = (v as any).driftState;
+  const driftCtx = { driving: !onFoot && v.id !== 'cycle'
+      && v.id !== 'tractor' && !entry && !dlg && !diary?.open,
+    dir: driftSt?.dir ?? 0, steer: input.steer,
+    handbrake: input.handbrake, throttle: input.throttle,
+    kmh: Math.abs(v.speed) * 3.6,
+    sustainKmh: driftSt?.sustainKmh ?? 0, coarse: COARSE,
+    leftLabel: bindingLabel(settings, 'left'),
+    rightLabel: bindingLabel(settings, 'right'),
+    forwardLabel: bindingLabel(settings, 'forward'),
+    handbrakeLabel: bindingLabel(settings, 'handbrake') };
+  driftTeach.update(dt, driftCtx);
+  const driftLine = !opening.suppressHud ? driftTeach.line(driftCtx) : null;
   // Drive37 X01: canal extraction lesson. Heavy classes only
   // (light stay drowned by contract); geography+slow trigger in
   // the director, not stall state (relief keeps it 'running').
   const canalCtx = { driving: !onFoot && !entry && !dlg && !diary?.open,
-    heavy: v.id === 'pickup' || v.id === 'tractor' || v.id === 'truck' || v.id === 'lorry',
+    heavy: v.id === 'pickup' || v.id === 'tractor' || v.id === 'truck' || v.id === 'lorry' || v.id === 'bus' || v.id === 'ptruck' || v.id === 'thar' || v.id === 'rpickup' || v.id === 'willys' || v.id === 'ttruck',
     id: v.id, // Drive44 w18: pickup/tractor straight-first, truck seedha-nahi
     x: v.x, heading: v.heading, depthM: depthAt(v.x, v.z),
     mudM: mudAt(v.x, v.z), canalOffM: canalOff(v.x, v.z),
@@ -7896,7 +8752,7 @@ function frameBody(now: number) {
     // refusal, recovery) below them so they never outrank a verb.
     // Teach lessons stay on top: they teach pedals/brake/canal,
     // not the prompt tap, and are driving-only.
-    : [canalLine ?? lightCanalLine ?? '', brakeLine ?? '', teachLine ?? '',
+    : [canalLine ?? lightCanalLine ?? '', brakeLine ?? '', driftLine ?? '', teachLine ?? '',
        ...orderedActions.map(a => actionLines[a]),
        (houseSt && !houseSt.atDoor) || (lmSt && !lmSt.atDoor) || (hutSt && !hutSt.atDoor) ? houseLine : '', // Drive68 lane01 hut inside hint
        frontHintLine, hutHintLine, // Drive68/70 wrong-side wayfinding
@@ -8159,6 +9015,8 @@ function frameBody(now: number) {
     animals.step(dt, { x: v.x, z: v.z, speed: v.speed, onFoot,
       vx: pv.vx, vz: pv.vz,
       halfWidth: onFoot ? 0 : FOOTPRINT[v.id].r }); } // w09 + w16 + Drive68 dodge corridor
+  camels.update(performance.now() / 1000, v.x, v.z); // Drive126 alert/far anchor
+  animalSkins.update(dt, v.x, v.z); // Drive95 horse/cow/dog GLB skins
   // Drive71 lane03 residual: barrel phase advanced inside
   // animals.step after hero pose built; translate whole rider
   // onto rendered saddle (pose preserved, tack stays fixed).
@@ -8170,15 +9028,24 @@ function frameBody(now: number) {
   // target.y = real ground height (was 0, which left the landing thump
   // inert): dropping off a canal bank now registers in chase.update.
   const rideCam = riding ? rideCamera(ridePose.speed, ridePose.y) : null;
-  chase.baseDist = rideCam ? rideCam.dist : onFoot ? FOOT_CAM_DISTS[footCam] : { cycle: 5.6, scooter: 6, auto: 6.8, pickup: 7.4, tractor: 7.6, truck: 9.4, sedan: 7.2, lorry: 7.8, bike: 6.0 }[v.id] * (camView === 1 && !onFoot ? .55 : 1); // Drive60 w09 close view
+  chase.baseDist = rideCam ? rideCam.dist : onFoot ? FOOT_CAM_DISTS[footCam] : { cycle: 5.6, scooter: 6, auto: 6.8, pickup: 7.4, tractor: 7.6, truck: 9.4, sedan: 7.2, lorry: 7.8, bike: 6.0, bus: 13.5, ptruck: 11.5, thar: 7.6, rpickup: 7.8, willys: 7.2, ttruck: 13.0 }[v.id] * (camView === 1 && !onFoot ? .55 : 1); // Drive60 w09 close view
   // Drive68 lane08: pullbackScale existed since Drive66 (tested in
   // chase.test by setting it manually) but main NEVER set it, so
   // close view still converged toward chase framing at speed.
   chase.pullbackScale = camView === 1 && !onFoot ? .55 : 1;
   chase.accelIn = onFoot || riding ? 0 : readout.accel; // Drive68 lane08 accel surge FOV/dist
   chase.topKmh = onFoot || riding || v.id === 'cycle' ? 0 : SPECS[v.id].maxKmh; // Drive70 lane09 effort shake
-  chase.pullMinDist = rideCam ? rideCam.pullMin : onFoot ? 1.6 : { cycle: 2.2, scooter: 2.4, auto: 3, pickup: 3.4, tractor: 3.4, truck: 4.6, sedan: 3.4, lorry: 3.6, bike: 2.4 }[v.id];
-  chase.pitch = rideCam ? rideCam.pitch : onFoot ? .24 : CHASE_PITCH[v.id]; // Drive51 w17 pickup .12 + Drive52 w02 truck .18 (head through rear glass)
+  chase.pullMinDist = rideCam ? rideCam.pullMin : onFoot ? 1.6 : { cycle: 2.2, scooter: 2.4, auto: 3, pickup: 3.4, tractor: 3.4, truck: 4.6, sedan: 3.4, lorry: 3.6, bike: 2.4, bus: 7.5, ptruck: 6.0, thar: 3.6, rpickup: 3.8, willys: 3.4, ttruck: 7.0 }[v.id];
+  // Drive91 lane-seated: close view = rear-3/4 driver-side for
+  // cabs whose hero is dead-rear invisible (auto/bus/ptruck/
+  // pickup/rpickup/thar, GLB raycast in chase.ts); chase/foot/
+  // riding stay dead-rear (bias 0). Pitch drops only where the
+  // side opening needs it (CLOSE_PITCH).
+  const closeBias = camView === 1 && !onFoot && !riding;
+  chase.yawBias = closeBias ? (CLOSE_YAW_BIAS[v.id] ?? 0) : 0;
+  chase.pitch = rideCam ? rideCam.pitch : onFoot ? .24
+    : closeBias ? (CLOSE_PITCH[v.id] ?? CHASE_PITCH[v.id])
+    : CHASE_PITCH[v.id]; // Drive51 w17 + Drive52 w02 truck .18
   chase.baseFov = chaseFov(); // Drive34: 58 landscape / 74 portrait rest FOV; chase adds speed widening
   camObstacles.length = CAM_STATIC;
   camBoxes.length = 0;
@@ -8193,7 +9060,8 @@ function frameBody(now: number) {
     // beside the hero used to pull/slide the camera like a truck).
     camBoxes.push({ x: q.x, z: q.z, hw: fp.r, hd: fp.half + fp.r, rot: q.heading,
       y0: 0, y1: { cycle: 1.1, scooter: 1.25, bike: 1.25, auto: 1.85,
-        sedan: 1.5, pickup: 1.9, lorry: 2.6, tractor: 2.4, truck: 3.0 }[q.id] ?? 2 });
+        sedan: 1.5, pickup: 1.9, lorry: 2.6, tractor: 2.4, truck: 3.0,
+        bus: 3.1, ptruck: 3.34, thar: 2.01, rpickup: 1.95, willys: 1.52, ttruck: 3.41 }[q.id] ?? 2 });
   }
   // Drive15: landing thump from suspension airborne state.
   const airNow = !onFoot && !!(suspPose as any).airborne;
@@ -8202,7 +9070,7 @@ function frameBody(now: number) {
   // Was footOff - jump.crouchW*.25: jump.ts crouchW is never stepped
   // outside mantle (always 0), so the camera never lowered on crouch,
   // and heroLift was missing so it never rose with a jump either.
-  camCrouchDrop = stepCamCrouchDrop(camCrouchDrop,
+  camCrouchDrop = stepCamCrouchDrop(camCrouchState,
     onFoot && !riding ? heroCrouch.amount : 0, dt);
   chase.update(dt, now / 1000, _camTarget.set(ix, gy + (rideCam ? rideCam.targetY : onFoot ? footOff + heroLift - camCrouchDrop : 0), iz), ih, iSpeed, // w05 steps; Drive67 jump lift + crouch drop
     riding || onFoot ? 0 : iSlip, riding ? false : onFoot, camObstacles, camBoxes,
@@ -8264,7 +9132,12 @@ function frameBody(now: number) {
       const k = shiftKick(shiftAge, shiftDir);
       if (k.pitch || k.dip) { cam.position.y += k.dip; cam.rotateX(k.pitch); }
     } }
-  if (onFoot && !riding && !dlg && foot.offset < 1.5 && !climb.active) { // Drive31 w02; Drive61 roof not indoors
+  // Drive126: haveli upper rooms (foot.offset ~3.51) keep the
+  // interior clamp; courtyard/gallery/stairs have no room clamp
+  // (haveliRoomAt null -> dakghar clamp blend 0 -> chase owns it).
+  const havRoom = haveliRoomAt(ix, iz, gy + foot.offset);
+  if (onFoot && !riding && !dlg && !climb.active
+      && (foot.offset < 1.5 || havRoom)) { // Drive31 w02; Drive61 roof not indoors
     // chase dist 5.5m exits the 9.3x8.3m room through wall/door gap
     // and the frame fills with liner. The clamp target is continuous
     // behind-hero framing; the actual lens GLIDES to it (portal
@@ -8274,10 +9147,8 @@ function frameBody(now: number) {
     // through the door to the chase pose instead of snapping.
     // Drive36 w09: haveli hall gets the same interior clamp/glide as
     // the Dakghar (was raw chase pull-in: ceiling clip + door framing).
-    const icH = clampInteriorCamera(cam.position, { x: ix, z: iz }, ih, HAVELI_ROOM);
-    const room = icH.blend > 0 ? HAVELI_ROOM : DAKGHAR_ROOM;
-    let ic = icH.blend > 0 ? icH
-      : clampInteriorCamera(cam.position, { x: ix, z: iz }, ih, DAKGHAR_ROOM);
+    const room = havRoom ?? DAKGHAR_ROOM;
+    let ic = clampInteriorCamera(cam.position, { x: ix, z: iz }, ih, room);
     // Drive59 w01: village houses get the same clamp/glide in their
     // rotated local frame (houseInterior canonical transform).
     let houseCam: { b: BuildingPlacement; ic: typeof ic } | null = null;
@@ -8332,7 +9203,14 @@ function frameBody(now: number) {
             interiorExitTarget(interiorLens, chasePos, interiorRoom), dt,
             interiorRoom, { x: ix, z: iz }); // Drive42 w11 hero keep-out
       cam.position.set(interiorLens.x, interiorLens.y, interiorLens.z);
-      cam.lookAt(ix, gy + 1.3, iz);
+      // Drive78 lane03: while the glide lens is still close
+      // (exit + turn east/west, lens ~1.1 m out), looking at
+      // gy+1.3 put the hero's feet below the frame bottom
+      // (NDC y -0.97). Aim at mid-body until the lens settles
+      // behind the hero, blending back to 1.3 at chase distance.
+      const glideD = Math.hypot(interiorLens.x - ix, interiorLens.z - iz);
+      cam.lookAt(ix, gy + 1.3 - .3 * Math.max(0,
+        Math.min(1, (4.7 - glideD) / 3.5)), iz);
       if (Math.hypot(interiorLens.x - chasePos.x, interiorLens.y - chasePos.y,
           interiorLens.z - chasePos.z) < .05) {
         interiorLens = null; interiorHouse = null; interiorHut = null; }
@@ -8370,6 +9248,17 @@ function frameBody(now: number) {
     // occlude/flush the subject; overrides chase + ?cam= while set.
     cam.position.set(stageCam.p[0], stageCam.p[1], stageCam.p[2]);
     cam.lookAt(stageCam.t[0], stageCam.t[1], stageCam.t[2]);
+  }
+  if (stageFollow) { // Drive81 lane02 tracking proof lens: rigid
+    // heading-relative offset from the interpolated pose, applied
+    // after chase/proof/stage so nothing can strand it. Look
+    // target rides jump lift on foot so the airborne frame keeps
+    // the hero centred instead of cropping at the apex.
+    const pose = followCamPose(ix, iz, ih, stageFollow.yawOffDeg,
+      stageFollow.dist, gy + stageFollow.camY,
+      gy + stageFollow.lookY + (onFoot ? heroLift : 0));
+    cam.position.set(pose.p[0], pose.p[1], pose.p[2]);
+    cam.lookAt(pose.t[0], pose.t[1], pose.t[2]);
   }
   updateHouseInstances(cam, sun); // w11 shadow-frustum keep
   updateRoadProps(Math.min(dt, .05));
@@ -8413,6 +9302,7 @@ function frameBody(now: number) {
     // projected to px vs the panel top, so a capture can ASSERT
     // in-frame + above-panel instead of eyeballing a screenshot.
     dlgProof: dlg ? dlgProofPx() : null,
+    heroProof: heroProofPx(), // Drive81 lane02 assert hero-in-frame
     dlgUi: dlg ? dlgUiPx() : null, // Drive33 plate/transcript assert
     dlgNpcLoaded: dlg ? dlg.npc.person.group.children.length > 0 : null,
     // loaded: player GLB swapped in (false = fallback boxes, hour8-canal);
@@ -8424,15 +9314,43 @@ function frameBody(now: number) {
     contactErr: +hero.contactErr().toFixed(4), // Drive29 w03: palm/sole gate <=.015, was unsurfaced
     seatedDetail: hero.seatedDetail(), // Drive32 w08 per-limb cm
     entry: entry?.phase ?? null,
+    // Drive86 lane-seated: onFoot/vehicle flip at the E-press
+    // (save/velocity law), pose settles entryDur later — captures
+    // that read seated as !onFoot shot ptruck mid-climb through
+    // the cab side with seatedConfirmed=true (drive85 item 3).
+    // seated/entryK are the pose truth: assert seated &&
+    // seatedErr>=0 before calling a frame seated.
+    seated: !onFoot && !entry,
+    entryK: entry ? +Math.min(1, entry.t / entry.path.dur).toFixed(3) : null,
+    // Drive86 lane-harness: entry progress for midclimb capture
+    // asserts (phase alone cannot prove a shot is mid-entry).
+    entryT: entry ? +entry.t.toFixed(3) : null,
+    entryFrac: entry ? +(entry.t / entry.path.dur).toFixed(3) : null,
     heroVisible: hero.group.visible, // Drive24 W13 gates
     simT: +simT.toFixed(2), frames: totalFrames, groundY: +heightAt(v.x, v.z).toFixed(3),
     footY: +(heightAt(v.x, v.z) + foot.offset).toFixed(3), // w05 step-up
     supportId: foot.supportId, supportY: +foot.supportY.toFixed(3),
     jumpMode: jump.mode, crouchW: +heroCrouch.amount.toFixed(2), // Drive67: live crouch (jump.crouchW was always 0)
+    punch: heroPunch.active, punchStamina: Math.round(heroPunch.stamina), // Drive79 laneP probe
+    // Drive85 punch clock + guard weight for capture asserts.
+    punchT: +heroPunch.t.toFixed(3),
+    guardW: +punchPose(heroPunch, simT).guardW.toFixed(3),
+    // Drive86 freeze/stage snapshot + live truth (onFoot/npc/react)
+    // so a capture FAILs honestly instead of shooting a seated or
+    // unstaged hero. {active:false} outside ?proof=1.
+    humanStage: PROOF ? { ...humanStage.snapshot(), onFoot,
+      npcName: stagedNpc?.npc.name ?? null,
+      npcDistActual: stagedNpc ? +Math.hypot(stagedNpc.npc.x - v.x,
+        stagedNpc.npc.z - v.z).toFixed(3) : null,
+      contactHit: stagedContactHit,
+      hitT: stagedNpc ? ((stagedNpc.npc as any).hitT ?? null) : null }
+      : { active: false },
     airY: +(jump.mode === 'ground' ? 0 : jump.y - foot.supportY).toFixed(3),
     mantleId: jump.mantle?.id ?? null,
     vramMB: +vramCache!.totalMB.toFixed(1), // w05 vs <=96MB cap
     pixelRatio: +renderPlan.pixelRatio.toFixed(3), // w03 plan proof
+    gov: { level: gov.level, emaMs: +gov.emaMs.toFixed(1),
+      pr: renderer.getPixelRatio() }, // Drive177 governor proof
     shadowMapSize, vramCapMB: VRAM_CAP_MB,
     // Drive36 w05: caps 130 draws / 300k tris / 96MB on renderer.info
     // totals (main + shadow). Capture gates assert perfBudget.ok.
@@ -8591,7 +9509,7 @@ function frameBody(now: number) {
       : riding ? `${bindingLabel(settings,'forward')} dulki · ${bindingLabel(settings,'strongBrake')}+${bindingLabel(settings,'forward')} sarpat 60 · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} lagaam · ${bindingLabel(settings,'back')} roko/peeche · ${bindingLabel(settings,'handbrake')} baad koodo · ${bindingLabel(settings,'exit')}/${bindingLabel(settings,'enter')} utro · J diary`
         : sit.seat ? `${bindingLabel(settings,'enter')}/${bindingLabel(settings,'talk')}/${bindingLabel(settings,'exit')} utho · ${bindingLabel(settings,'forward')} uth ke chalo · J diary`
         : climb.active ? `${bindingLabel(settings,'forward')} chadho · ${bindingLabel(settings,'back')} utro · ${bindingLabel(settings,'enter')} seedhi chhodo`
-        : onFoot ? `${bindingLabel(settings,'forward')}${bindingLabel(settings,'left')}${bindingLabel(settings,'back')}${bindingLabel(settings,'right')} chalo · ${bindingLabel(settings,'strongBrake')} daud · ${bindingLabel(settings,'talk')} baat · ${bindingLabel(settings,'enter')} parcel/gaadi · Q shove · ${bindingLabel(settings,'handbrake')} koodo · C jhuko · V camera · B darwaza · ${bindingLabel(settings,'horn')} hat (janwar hatao) · 1-9 gaadi · J diary`
+        : onFoot ? `${bindingLabel(settings,'forward')}${bindingLabel(settings,'left')}${bindingLabel(settings,'back')}${bindingLabel(settings,'right')} chalo · ${bindingLabel(settings,'strongBrake')} daud · ${bindingLabel(settings,'talk')} baat · ${bindingLabel(settings,'enter')} parcel/gaadi · Q shove · X mukka · ${bindingLabel(settings,'handbrake')} koodo · C jhuko · V camera · B darwaza · ${bindingLabel(settings,'horn')} hat (janwar hatao) · 1-9 gaadi · J diary`
         : v.id === 'cycle' ? `${bindingLabel(settings,'forward')} dabaa-dabaa pedal (taal ~2/sec, dabaye rakha = dheere) · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} steer · ${bindingLabel(settings,'back')} brake · ${bindingLabel(settings,'handbrake')} halka brake · ${bindingLabel(settings,'horn')} ghanti · V/C camera · 1-9 gaadi badlo · ${bindingLabel(settings,'exit')} bahar · J diary`
         : `${bindingLabel(settings,'forward')} chalao · ${bindingLabel(settings,'left')}/${bindingLabel(settings,'right')} mod · ${bindingLabel(settings,'back')} brake/reverse · ${bindingLabel(settings,'strongBrake')} zor/emergency brake (${bindingLabel(settings,'back')} se tez) · ${bindingLabel(settings,'handbrake')} drift · ${bindingLabel(settings,'forward')}+${bindingLabel(settings,'back')} burnout/donut · ${bindingLabel(settings,'horn')} horn · R rassi (tractor) · ${bindingLabel(settings,'mute')} awaaz · V/C camera · 1-9 gaadi · ${bindingLabel(settings,'exit')} bahar · J diary`; // w10 bound-key labels
     // B59 pure HUD render; build label kept (Ratin version proof),
@@ -8609,7 +9527,16 @@ function frameBody(now: number) {
       brakeFade: onFoot ? 0 : v.brakeFade,
       brakeWarn01: onFoot ? 0 : v.brakeWarn01, // X08 pre-bite warning
       esc01: onFoot ? 0 : Math.min(1, (readout.escScrub ?? 0) / 3.1), // Drive51 w04 ESC lamp
-      hint, hintOpacity: hintOp, showHint: !dlg,
+      drift: !onFoot && (v as any).driftState?.dir
+        ? { kmh: Math.abs(v.speed) * 3.6,
+            sustainKmh: (v as any).driftState.sustainKmh,
+            betaDeg: (v as any).slipAngle,
+            betaWallDeg: (v as any).driftState.betaWallDeg } : null, // Drive126 caps chip
+      hint, hintOpacity: hintOp, expanded: hudExpanded,
+      // Drive77: compact hint only while teaching (11s per context);
+      // it used to sit at .85 opacity forever (AUTO pinned .92) and
+      // was the tallest block in every screenshot. Expanded = legacy.
+      showHint: !dlg && (hudExpanded || DEBUG || hintAge < 11),
       colourblindSafe: settings.colourblindSafe, // w82 C3: HUD palette
       crouch01: onFoot && !riding ? heroCrouch.amount : 0, // Drive68 lane12 jhuke chip
       air01: onFoot && heroJump.air ? 1 : 0, // Drive68 lane12 hawa chip
@@ -8621,7 +9548,7 @@ function frameBody(now: number) {
           + (loadErrors.length > 1 ? ` (+${loadErrors.length - 1} aur)` : '') : '',
       debugLine: DEBUG ? `${fps} fps · ${renderer.info.render.calls} draws · `
         + `${(renderer.info.render.triangles / 1000).toFixed(0)}k tris · yaw ${readout.yawDeg.toFixed(0)}/s · `
-        + `${readout.latG.toFixed(2)}g · ${v.x.toFixed(0)},${v.z.toFixed(0)}` : '',
+        + `${readout.latG.toFixed(2)}g · ${v.x.toFixed(0)},${v.z.toFixed(0)} · gov${gov.level}` : '',
     });
     if (diary?.open) diary.update(diaryData());
     if (stage >= 2) minimap.draw({ px: v.x, pz: v.z, heading: v.heading,
@@ -8734,7 +9661,7 @@ if (params.has('passenger')) {
       console.warn('seeded vehicle found no clear ground', spot.id, spot.x, spot.z);
       pendingSeedGone.push(vehicleLabel(spot.id)); continue;
     }
-    const m = spawnVehicleMesh(spot.id, paintVariantSeq++ % 3);
+    const m = spawnVehicleMesh(spot.id, paintVariantSeq++ % 3, true); // Drive86 parked tier
     m.position.set(clear.x, .06, clear.z); m.rotation.y = spot.heading;
     scene.add(m);
     const uid = nextVehicleUid(spot.id);
@@ -8759,6 +9686,8 @@ addEventListener('resize', () => {
   cam.updateProjectionMatrix();
   renderPlan = planRender({ cssW: innerWidth, cssH: innerHeight, // w03
     devicePixelRatio, maxPixelRatio: maxPr, shadowMapSize });
-  renderer.setPixelRatio(renderPlan.pixelRatio);
-  renderer.setSize(innerWidth, innerHeight);
+  // Drive177: new viewport gets a fresh ladder from the honest
+  // plan ratio (ema kept, 2s grace before any step).
+  gov = { level: 0, emaMs: gov.emaMs, dwellS: 0, coolS: 2 };
+  applyGov();
 });

@@ -13,12 +13,16 @@ const ok = (n: string, c: boolean, x = '') => {
 // (main.ts), copied so this suite runs without three/node_modules.
 const SEAT: Record<VehicleId, [number, number, number]> = {
   cycle: [0, .87, -.27], scooter: [0, .87, -.08], tractor: [0, 1.37, -.48],
-  auto: [0, .766, .28], pickup: [-.38, .64, .15], truck: [-.45, 1.12, 1.54],
+  auto: [0, .680, .28], pickup: [-.414, .698, .164] /* Drive90: copy follows Drive86 scaled SEAT */, truck: [-.45, 1.12, 1.54],
   sedan: [-.43, .585, -.04], lorry: [-.33, .712, .93], bike: [0, .785, -.30],
+  bus: [-.65, 1.35, 3.45], ptruck: [-.55, 1.45, 2.40],
+  thar: [-.42, .95, .10], rpickup: [-.45, .95, .30],
+  willys: [-.38, .78, -.55], ttruck: [-.55, 1.55, 2.90], // Drive95
 };
 const NOSE: Record<VehicleId, number> = {
   cycle: .77, scooter: .90, tractor: 1.80, auto: 1.35, pickup: 2.35,
   truck: 3.20, sedan: 2.04, lorry: 1.93, bike: .96,
+  bus: 4.56, ptruck: 3.66, thar: 1.94, rpickup: 2.34, willys: 1.57, ttruck: 4.16, // Drive95 frontZ
 };
 const IDS = Object.keys(SEAT) as VehicleId[];
 

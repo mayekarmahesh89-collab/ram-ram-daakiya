@@ -56,11 +56,13 @@ for (const [id, kmh, bound] of [['pickup', 100, .12],
     hot.d <= c.d * (1 + bound + .02),
     `cold=${c.d.toFixed(1)} hot=${hot.d.toFixed(1)} +${((hot.d / c.d - 1) * 100).toFixed(1)}%`);
 }
-for (const id of ['cycle', 'scooter', 'auto'] as VehicleId[]) {
-  const v = new Vehicle(id);
-  for (let n = 0; n < 5; n++) { stop(v, v.spec.maxKmh * .9); reaccel(v, 10); }
-  chk(`${id} no fade in v1 (heat stays 0)`,
-    v.brakeHeat === 0 && v.brakeFade === 0 && v.brakeWarn01 === 0);
+// Drive126: small brakes fade, bounded (was no-fade v1 identity).
+for (const [id, kmh, bound] of [['cycle', 29, .06],
+    ['scooter', 56, .10], ['auto', 45, .08]] as const) {
+  const c = preset(id, 0, kmh), hot = preset(id, 2.2, kmh);
+  chk(`${id} full-fade growth <= ${bound * 100}% bound (Drive126)`,
+    hot.d <= c.d * (1 + bound + .02) && hot.d >= c.d * .98,
+    `cold=${c.d.toFixed(1)} hot=${hot.d.toFixed(1)}`);
 }
 
 // --- fade: repeated stops bite progressively, bounded (T1/16) ---
@@ -69,7 +71,7 @@ for (const id of ['cycle', 'scooter', 'auto'] as VehicleId[]) {
   for (let n = 0; n < 10; n++) { ds.push(stop(v, 100).d); reaccel(v, 14); }
   chk('pickup 10x100-0: #2 <=+3%, #10 +5..14%, fade live',
     ds[1] <= ds[0] * 1.03 && ds[9] >= ds[0] * 1.05
-    && ds[9] <= ds[0] * 1.14 && v.brakeFade > .4,
+    && ds[9] <= ds[0] * 1.14 && v.brakeFade > .3, // Drive79 stronger V6 re-accel: fade .35 (was >.4), distances in band
     ds.map(x => x.toFixed(1)).join(' ') + ' fade=' + v.brakeFade.toFixed(2) + ' heat=' + v.brakeHeat.toFixed(2));
   const hotS = stop(v, 100).d, hotShift = stop(v, 100, { shift: true }).d;
   chk('hot Shift shorter than hot S (no bypass, no inversion)',

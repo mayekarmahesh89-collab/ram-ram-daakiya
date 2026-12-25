@@ -18,11 +18,12 @@ color:rgba(255,255,255,.94);
 border:1px solid rgba(255,255,255,.14);border-radius:10px;line-height:1.3;
 backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
 text-shadow:0 1px 2px rgba(0,0,0,.55);
-padding:5px 10px 6px;font-size:12px;max-width:min(84vw,330px)}
+padding:4px 8px 5px;font-size:12px;max-width:min(56vw,204px)} /* Drive81: 248->204 (Drive77 was 330=41% of 800px); expanded opt-in restores 330 below */
+#hud:has(.hud-expanded){max-width:min(84vw,330px)}
 .hud-top{display:flex;align-items:baseline;justify-content:space-between;gap:14px}
 .hud-mode{font-size:10.5px;font-weight:700;letter-spacing:.09em;
 text-transform:uppercase;opacity:.82}
-.hud-speed{font-size:26px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
+.hud-speed{font-size:20px;font-weight:750;line-height:1;font-variant-numeric:tabular-nums}
 .hud-speed small{font-size:10px;font-weight:600;opacity:.7}
 .hud-gear{display:inline-flex;align-items:center;gap:7px;margin:0 10px;font-weight:750;font-size:14px;flex:1}
 .hud-gear small{font-weight:500;opacity:.75;font-size:10px}
@@ -48,6 +49,46 @@ font-variant-numeric:tabular-nums} /* w21: nowrap overflowed 330px/coarse with r
 .hud-hint{margin-top:2px;font-size:10.5px}
 .hud-msg{margin-top:3px;font-size:11.5px;color:#ffe9b0}
 .hud-debug{margin-top:3px;font-size:10px;opacity:.75;font-variant-numeric:tabular-nums}
+/* Drive77 compact HUD (hud.ts expanded absent; U expands): hint/msg
+   clamp to 2 lines so the 200-char controls hint can never stack
+   4-6 lines tall again; objective clamps likewise; micro gauges. */
+.hud-compact .hud-hint,.hud-compact .hud-msg{
+display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+line-clamp:2;overflow:hidden}
+/* Drive81: objective one line, name ellipsises, dist/timer nowrap
+   (.hud-dist) — wrap-to-2-lines made the narrower HUD taller. */
+.hud-compact .hud-obj{flex-wrap:nowrap;font-size:11.5px}
+.hud-compact .hud-objtext{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-dist{margin-left:auto;padding-left:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hud-compact .hud-speed{font-size:17px}
+.hud-compact .hud-gauges{gap:6px;margin-top:2px;flex-wrap:nowrap}
+.hud-micro{gap:3px}
+.hud-micro .hud-bar{width:24px;height:5px}
+.hud-micro small{font-size:9px}
+.hud-compact .hud-top{flex-wrap:nowrap;gap:8px}
+.hud-compact .hud-mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-compact .hud-gear{margin:0;flex:0 1 46px;min-width:30px}
+.hud-compact .hud-speed{white-space:nowrap}
+/* Drive91 lane-hud: deterministic compact row heights. Objective
+   name absorbs shrink first (flex-basis 0); dist/warn-meta and the
+   Shor countdown ellipsise instead of wrapping their flex item
+   taller or spilling past the HUD background in crisis states.
+   Mode likewise yields to gear+speed; build label clips one line
+   (never wraps the top row taller). Expanded hint/msg clamp 3
+   lines: permanent expanded hint was ~4 lines at 330px. */
+.hud-compact .hud-objtext{flex:1 1 0}
+.hud-compact .hud-dist,.hud-compact .hud-meta{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hud-compact .hud-meta{white-space:nowrap}
+.hud-compact .hud-gauges>small{flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-compact .hud-mode{flex:1 1 0}
+.hud-compact .hud-speed{flex-shrink:0}
+.hud-build{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-expanded .hud-hint,.hud-expanded .hud-msg{
+display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+line-clamp:3;overflow:hidden}
+.hud-build{display:block;font-size:8.5px;font-weight:600;letter-spacing:.04em;opacity:.65}
+.hud-expanded .hud-build{display:inline}
+.hud-expanded .hud-build::before{content:' · '}
 /* Loading overlay (drive3): shown until the player vehicle GLB is in,
    driving input is disabled meanwhile — never drive a fallback box. */
 #loading{position:fixed;inset:0;z-index:7;display:flex;align-items:center;
@@ -61,16 +102,16 @@ font-weight:700;letter-spacing:.02em;text-shadow:0 1px 2px rgba(0,0,0,.55)}
 #minimap{position:fixed;z-index:6;pointer-events:auto;cursor:pointer;user-select:none;
 right:calc(10px + env(safe-area-inset-right));
 top:calc(10px + env(safe-area-inset-top));
-width:132px;height:132px;border-radius:50%;
+width:108px;height:108px;border-radius:50%; /* Drive81: 132->108 */
 filter:drop-shadow(0 3px 8px rgba(24,18,10,.45))}
-@media (pointer:coarse){ #minimap{width:104px;height:104px} }
-@media (max-height:500px){ #minimap{width:92px;height:92px} }
+@media (pointer:coarse){ #minimap{width:92px;height:92px} } /* Drive81: 104->92, still >44px tap */
+@media (max-height:500px){ #minimap{width:68px;height:68px} } /* Drive90: 76->68 short windows (still >44px tap) */
 #credits{position:fixed;z-index:6;pointer-events:none;user-select:none;
 right:calc(8px + env(safe-area-inset-right));bottom:calc(6px + env(safe-area-inset-bottom));
 color:rgba(255,255,255,.92);font-size:9.5px;text-align:right;max-width:min(92vw,560px)}
 #credits summary{pointer-events:auto;cursor:pointer;list-style:none;display:inline-block;
 background:rgba(24,18,10,.72);border:1px solid rgba(255,255,255,.18);border-radius:8px;/* w82 alpha pass, cf C6 */
-padding:10px 12px;min-height:40px;text-shadow:0 1px 2px rgba(0,0,0,.55)}
+padding:4px 8px;min-height:26px; /* Drive81 slimmer pill; coarse lanes keep 44px */text-shadow:0 1px 2px rgba(0,0,0,.55)}
 #credits .credits-body{pointer-events:auto;user-select:text;text-align:left;margin-top:4px;
 background:rgba(24,18,10,.88);border:1px solid rgba(255,255,255,.18);border-radius:10px;
 padding:8px 10px;line-height:1.45;max-height:46vh;overflow:auto}
@@ -91,6 +132,13 @@ padding:8px 10px;line-height:1.45;max-height:46vh;overflow:auto}
    max-width later in the file, so it still wins there. */
 #dlg,#prompt{max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px)!important;
 left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right))/2)!important}
+/* Drive89 lane11: prompt stack (canal+brake+teach+actions+info,
+   main.ts nextPrompt) had NO height cap — up to ~10 pre-line rows
+   centre-bottom over hero/gaadi. Top lines are teach/action by
+   promptOrder priority, so clip below 3 lines (13px/1.35 + padding
+   + border); clipped info lines remain in DOM/aria-live and the
+   top verb stays the tap target. Dialogue (#dlg) unchanged. */
+#prompt{max-height:calc(3*1.35em + 14px);overflow:hidden}
 
 /* Touch controls (src/ui/touch.ts): coarse pointers only. Container is
    click-through so the middle of the screen still drags the camera. */
@@ -140,7 +188,12 @@ left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right))/2)!impo
 @media (pointer:coarse){
   /* Drive47 w11: divide lane by HUD scale (main.ts --hud-scale) so
      transform:scale(1.15) cannot push HUD over minimap; wraps taller. */
-  #hud{max-width:calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1))}
+  #hud{max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(204px / var(--hud-scale,1)))} /* Drive81 cap */
+  /* Drive91 lane-hud: #hud:has(.hud-expanded) specificity beat
+     every lane cap below it — expanded HUD ran 48px under the
+     minimap at 390px coarse. Expanded gets the same lane, wider
+     330px ceiling. */
+  #hud:has(.hud-expanded){max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)))}
   /* Drive51 w08: .hud-top could not wrap or shrink (flex min-width
      auto): mode min-content (~109px, the build-label word) + gear
      (~35px with margins) + speed (~31px) + gaps (28px) = ~203px,
@@ -218,9 +271,12 @@ left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right))/2)!impo
      override) so 1.15x HUD cannot cover the 92px minimap in short
      landscape (480px wide: scaled right was 387 vs minimap left 378). */
   #hud{font-size:10.5px;line-height:1.22;padding:3px 8px 4px;
-  max-width:min(calc(70vw / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)))}
+  max-width:min(calc(56vw / var(--hud-scale,1)),calc(176px / var(--hud-scale,1)))} /* Drive90: 204->176 short windows (512px panel: 40%->34% width); micro gauges shrink below so the row still fits one line */
   .hud-speed{font-size:16px}
   .hud-obj{font-size:11px;margin-top:2px}
+  .hud-compact .hud-gauges{gap:5px}
+  .hud-micro .hud-bar{width:18px}
+  #credits summary{padding:2px 6px;min-height:20px;font-size:8.5px}
 }
 
 /* Drive28 B59: Shor/Izzat brass gauges + dak diary ledger. */
@@ -299,8 +355,11 @@ body.reduced-motion *{transition:none!important;animation:none!important}
    22px clear); only the lane/wrap rules apply there. Coarse
    rules untouched — this block is pointer:fine only. */
 @media (pointer:fine) and (max-width:519px){
-  #hud{max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)));
-  padding:4px 8px 5px}
+  #hud{max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(204px / var(--hud-scale,1)));
+  padding:4px 8px 5px} /* Drive81 cap */
+  /* Drive91 lane-hud: expanded lane, cf coarse block (55px under
+     the minimap at 320px fine before this). */
+  #hud:has(.hud-expanded){max-width:min(calc((100vw - 132px - env(safe-area-inset-left) - env(safe-area-inset-right)) / var(--hud-scale,1)),calc(330px / var(--hud-scale,1)))}
   .hud-top{flex-wrap:wrap;gap:8px;row-gap:1px}
   .hud-mode{min-width:0;overflow-wrap:anywhere}
   .hud-gear{min-width:0;margin:0}
@@ -323,12 +382,27 @@ body.reduced-motion *{transition:none!important;animation:none!important}
      coarse lanes already do. Desktop >519px unchanged. */
   #prompt,#dlg{bottom:calc(64px + env(safe-area-inset-bottom))!important}
   @media (min-height:501px){
-    #minimap{width:104px;height:104px}
+    #minimap{width:88px;height:88px} /* Drive81: 104->88 */
     #hud{font-size:11px}
     .hud-speed{font-size:17px}
     .hud-obj{font-size:11.5px}
     .hud-hint{font-size:10px}
   }
+}
+/* Drive81: mid/small fine windows step the minimap down too
+   (800px panel keeps 108; <=700px 88; short windows 76 last). */
+@media (pointer:fine) and (max-width:700px){ #minimap{width:88px;height:88px} }
+@media (max-height:500px){ #minimap{width:68px;height:68px} }
+/* Drive91 lane-hud: last so it beats the coarse/fine expanded
+   lanes above in short windows — expanded was 330px = 64% of a
+   512px panel (short cap 176 bypassed by :has specificity),
+   covering frame centre. 248px keeps centre column clear.
+   Dialogue likewise: 471x121 = 39% of 512x288; cap 460x38vh
+   (panel scrolls, subtitle scale still applies). */
+@media (max-height:500px){
+  #hud:has(.hud-expanded){max-width:min(calc(56vw / var(--hud-scale,1)),calc(248px / var(--hud-scale,1)))}
+  #dlg{max-width:min(calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 16px),460px)!important;
+  max-height:38vh!important}
 }
 </style></head>
 <body><div id="hud">Loading Sarsonpur…</div>
@@ -336,15 +410,18 @@ body.reduced-motion *{transition:none!important;animation:none!important}
 <div id="diary"></div>
 <div id="loading" role="status" aria-live="polite"><div class="load-card">Loading Sarsonpur…<small>gaadi taiyaar ho rahi hai</small></div></div>
 <details id="credits">
-<summary>Credits &amp; licences — models CC BY 4.0 / CC0, modified · tap for full list</summary>
+<summary>Credits · CC BY/CC0 ▸</summary>
 <div class="credits-body">
 <!-- Credits footer carries the full three.js MIT notice: the single-file
      bundle does not ship CREDITS.md, so the footer must not claim it does.
      Plain-text URLs only (bundle zero-fetch shell assertion). -->
-<p>Hero “baloch men with turban realistic model” by ALVID GD · Pickup “Toyota Tacoma TRD” by LagzDesign · Truck “RUSTY TRUCK” by randombug · Tractor “Tractor” by le0tard · Scooter “Old Scooter” by Nadia Ribitis · Auto “Low Poly Autorickshaw aka TukTuk” by Nirmal.Justin · Houses “Rural Brick House with Barn and Chicken Coop” by Vitalii.Sandula — all licensed CC BY 4.0, creativecommons.org/licenses/by/4.0, modified in-house (rigged/rescaled/repainted/decimated/door &amp; steering splits/textures downscaled, badges &amp; plates painted out). No endorsement by the licensors is implied.</p>
-<p>Sources: https://sketchfab.com/ALVIDGD · https://sketchfab.com/3d-models/toyota-tacoma-trd-f13b2c73a13147a69a6d2a83f72b2505 · https://sketchfab.com/3d-models/rusty-truck-0e44906698d74142a58cd90addbba927 · https://sketchfab.com/3d-models/tractor-278fc1e0516c401eba358d3aa2e55635 · https://sketchfab.com/3d-models/old-scooter-5e9b5072b2224ba982366490ad5f31d9 · https://sketchfab.com/3d-models/low-poly-autorickshaw-aka-tuktuk-c7c87455ad014b3f9fc8c9fb2d164a61 · https://sketchfab.com/3d-models/rural-brick-house-with-barn-and-chicken-coop-4708a315b2ff42d08c55c6f5d5ca7c21</p>
+<p>Hero “baloch men with turban realistic model” by ALVID GD · Pickup “Toyota Tacoma TRD” by LagzDesign · Truck “RUSTY TRUCK” by randombug · Tractor “Tractor” by le0tard · Scooter “Old Scooter” by Nadia Ribitis · Auto “Autorikshaw - Indian Tuk Tuk” by bhagathartworks (https://sketchfab.com/bhagathartworks) · Willys “Willys jeep RIGGED” by flossycat (https://sketchfab.com/Ahmed.Mahmoud1) · 2515 truck “2515 truck (de-badged)” by danieljorge435 (https://sketchfab.com/danieljorge435) · Houses “Rural Brick House with Barn and Chicken Coop” by Vitalii.Sandula — all licensed CC BY 4.0, creativecommons.org/licenses/by/4.0, modified in-house (rigged/rescaled/repainted/decimated/door &amp; steering splits/textures downscaled, badges &amp; plates painted out). No endorsement by the licensors is implied.</p>
+<p>Sources: https://sketchfab.com/ALVIDGD · https://sketchfab.com/3d-models/toyota-tacoma-trd-f13b2c73a13147a69a6d2a83f72b2505 · https://sketchfab.com/3d-models/rusty-truck-0e44906698d74142a58cd90addbba927 · https://sketchfab.com/3d-models/tractor-278fc1e0516c401eba358d3aa2e55635 · https://sketchfab.com/3d-models/old-scooter-5e9b5072b2224ba982366490ad5f31d9 · https://sketchfab.com/3d-models/autorikshaw-indian-tuk-tuk-5775d012693741008acff9dad410e92d · https://sketchfab.com/3d-models/willys-jeep-rigged-8630ce940c884057a82c9cd39998fd53 · https://sketchfab.com/3d-models/tata-2515-be4e08a68a0441f8a41619c3abd73a3a · https://sketchfab.com/3d-models/rural-brick-house-with-barn-and-chicken-coop-4708a315b2ff42d08c55c6f5d5ca7c21</p>
 <p>Sedan “Calicut 3D Pack — Kerala taxi” · Lorry “Calicut 3D Pack — Kerala mini truck” · Bike “Calicut 3D Pack — Kerala motorcycle” by Digiboy — Calicut 3D Pack by Digiboy (digiboy.in), CC BY 4.0, creativecommons.org/licenses/by/4.0, source https://digiboy.in, modified in-house (mirrored to right-hand drive, merged, wheels/steering/door repivoted, repainted, plates/text painted out).</p>
 <p>Cycle “Delivery Bicycle (Canal Town and Windmill)” via 3DAssets.dev (3dassets.dev/assets/canal-town-and-windmill-delivery-bicycle-13493bc2) and villagers from Quaternius Universal Base Characters / Universal Animation Library (quaternius.itch.io/universal-base-characters) — CC0 1.0, creativecommons.org/publicdomain/zero/1.0, modified in-house. Everything else (code, world, synthesised audio, dialogue) is original to Ram Ram, Daakiya!</p>
+<p>Bus “Indian State Transport Bus” · Thar-style “Off-Road 4x4 Vehicle” · Decorated truck “Pakistani Decorated Truck” · Rusty pickup “Rusty Old Pickup Truck” by Mint — CC0 1.0, creativecommons.org/publicdomain/zero/1.0, sources https://mint.gg/free-3d-models/indian-state-transport-bus · https://mint.gg/free-3d-models/rusty-old-pickup-truck · https://mint.gg/free-3d-models/off-road-4x4-vehicle · https://mint.gg/free-3d-models/pakistani-decorated-truck, modified in-house (repaint/weathering, wheels split/repivoted, rescaled).</p>
+<p>Horse “Animated Rigged Horse With Saddle” by Ayan · Cow “Cow” by kenchoo, after Zainnaufal (https://skfb.ly/oOQCO, original deleted) · Camel “Camel (Download the original glb)” by kenchoo, after yankobe (https://skfb.ly/oOOyz, original deleted) — all licensed CC BY 4.0, creativecommons.org/licenses/by/4.0, sources https://sketchfab.com/3d-models/animated-rigged-horse-with-saddle-b08743c2c4734fb98a4e0a2f5767c318 · https://sketchfab.com/3d-models/cow-4fe2c9d43532498081a30f1794758954 · https://sketchfab.com/3d-models/camel-download-the-original-glb-05a0854fb54d4e34a100016545cc69e5, modified in-house (decimated, dusty regrade/retexture, textures downscaled to 256, EXT_meshopt_compression+KHR_mesh_quantization, rescaled to real metres).</p>
+<p>Dog “Gray Wolf (Northwestern Wolf) Rigged, Animated” by Animal Animator (https://sketchfab.com/animalanimator), AnimalAnimator.com, converted to a tan street dog — Attribution License (credit and link AnimalAnimator.com; CC BY 4.0 not asserted, licence screenshot owed), source https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b, modified in-house (decimated, tan dusty retexture, textures downscaled to 256, EXT_meshopt_compression+KHR_mesh_quantization, rescaled to real metres).</p>
 <p>Dakghar “Dakghar (Sarsonpur post office)” by Ram Ram, Daakiya! team — in-house procedural model (Drive32 w24 build, w88 re-export, Drive34 rebase). Original work, all rights reserved; sign textures rendered with Noto Sans Devanagari (SIL OFL 1.1) and DejaVu Sans (permissive), generic postal signage, no third-party model or texture assets.</p>
 <p>three.js — The MIT License. Copyright © 2010-2024 three.js authors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.</p>
 </div>

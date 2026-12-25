@@ -23,8 +23,27 @@ const LEGACY_KEYS = [
   'daakiya-save-drive10', 'daakiya-save-drive9', 'daakiya-save-drive8',
   'daakiya-save-drive7', 'daakiya-save',
 ];
-const IDS: string[] = ['pickup', 'cycle', 'tractor', 'scooter', 'auto', 'truck',
-  'sedan', 'lorry', 'bike']; // Drive59
+// Drive126 SAVE-IDS (playtest125 blocker 1): IDS froze at the Drive59
+// nine while the fleet grew to 15 (Drive79 bus/thar/ptruck/rpickup,
+// Drive95 willys/ttruck), so a save written in -- or on foot after
+// exiting -- one of those six failed loadSave validity and reload
+// silently discarded ALL progression in it (rupees/mission/izzat/
+// parked), falling back to drive23/null. No SAVE_KEY/version bump:
+// those saves already sit under daakiya-save-drive25 at version 2,
+// so widening the list alone migrates them on first fixed boot; a
+// bump would orphan exactly the saves being rescued. `satisfies`
+// plus the Exclude guard make tsc (build script) fail if VehicleId
+// ever gains a member this list lacks -- the union is the single
+// source, the list can no longer drift behind it silently. Exported
+// so main.ts parked-restore IDS2 can dedupe onto it later.
+export const SAVE_VEHICLE_IDS = ['pickup', 'cycle', 'tractor', 'scooter',
+  'auto', 'truck', 'sedan', 'lorry', 'bike', 'bus', 'thar', 'ptruck',
+  'rpickup', 'willys', 'ttruck'] as const satisfies readonly VehicleId[];
+type IdsCoverFleet = Exclude<VehicleId, typeof SAVE_VEHICLE_IDS[number]>;
+const idsCoverFleet: IdsCoverFleet extends never ? true : never = true;
+void idsCoverFleet;
+const isVehicleId = (id: any): id is VehicleId =>
+  (SAVE_VEHICLE_IDS as readonly string[]).includes(id);
 
 // Shape main.ts writes (Drive25 fields ride along; a drive23 save
 // simply defaults them on restore, where every field is clamped).
@@ -78,6 +97,42 @@ export interface SavePayload {
 let futureSaveBlocked = false;
 export const isFutureSaveBlocked = () => futureSaveBlocked;
 
+// Drive126 SAVE-IDS: one validity/sanitize pass for BOTH keys.
+// Pose gate keeps the pre-existing global-isFinite semantics on
+// purpose: JSON.stringify writes a NaN/Infinity coordinate as null,
+// isFinite(null) is true, and main.ts clampWorld coerces null to 0,
+// so a pose-corrupt save still rescues its progression at the
+// origin. A typeof-number tightening here would reintroduce a
+// progression wipe for exactly that save (contrast sanitizeBestTimes
+// above, whose values reach toFixed verbatim; x/z reach Math.min/max
+// in clampWorld, which coerces safely).
+// Unknown id (future gaadi this build predates, hand edit) no longer
+// voids the whole save either: progression is the valuable part, so
+// the save loads in the default pickup at its saved pose, and the
+// newer current save still beats an older drive23 fallback. Only a
+// missing/corrupt pose (or unparseable JSON, handled by read) falls
+// through to the fallback/null as before.
+// parked/abandoned get the same id+pose filter main.ts already
+// applied on restore (parked IDS2, abandoned match-by-id), done here
+// so junk entries cannot eat main.ts slice(0, PARKED_MAX) slots and
+// the contract holds whatever main.ts does next. parked missing or
+// not an array (drive23-era save) becomes []: main.ts gates its
+// whole parked + on-foot restore on Array.isArray(parked), so a
+// legacy on-foot save previously never detached the seated hero.
+function sanitizeLoadedSave(s: any): any {
+  if (!s || typeof s !== 'object' || !isFinite(s.x) || !isFinite(s.z))
+    return null;
+  if (!isVehicleId(s.id)) s.id = 'pickup';
+  s.parked = Array.isArray(s.parked)
+    ? s.parked.filter((p: any) => p && isVehicleId(p.id)
+        && isFinite(p.x) && isFinite(p.z))
+    : [];
+  const ab = s.abandoned;
+  if (!ab || !isVehicleId(ab.id) || !isFinite(ab.x) || !isFinite(ab.z))
+    s.abandoned = null;
+  return s;
+}
+
 // Purge legacy keys, then return the first valid save (untrusted JSON:
 // main.ts clamps every field it restores), or null. Never throws —
 // corrupt/blocked storage must not brick boot; defaults stand.
@@ -99,8 +154,7 @@ export function loadSave(): any {
   // deleted the future save on next writeSave fallback-drop.
   const cur = read(SAVE_KEY), fb = read(FALLBACK_KEY);
   if (future(cur) || future(fb)) { futureSaveBlocked = true; return null; }
-  const valid = (s: any) => s && isFinite(s.x) && isFinite(s.z) && IDS.includes(s.id) ? s : null;
-  return valid(cur) || valid(fb);
+  return sanitizeLoadedSave(cur) || sanitizeLoadedSave(fb);
 }
 
 // Write the current save and drop the drive23 fallback. The payload is

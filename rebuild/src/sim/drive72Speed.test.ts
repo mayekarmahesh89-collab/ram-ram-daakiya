@@ -42,13 +42,22 @@ function top(id: string, surf: string, thr = 1, secs = 50) {
 }
 
 // 1. Offroad tops lifted, surface ordering preserved, crop heavy.
+// Drive93 NAMED REBASE (integrator decision, lane-feel REPORT):
+// crop ceilings sedan/bike/scooter/auto +2 km/h (48->50, 50->52,
+// 38->40, 33->35), lower bounds unchanged. The old ceilings sat
+// exactly at the crop pace Ratin rejected 2026-12-23 (Drive70:
+// "off-road vehicles really slow"); lane-feel firm-soil cut
+// (.30->.36 scrub) lifts crop tops ~1.5 km/h (sedan 49.6, bike
+// 51.1, scooter 38.2, auto 33.9) and failed these 4 ceilings by
+// 0.2-1.6. Ceiling encoded the rejected pace, not a safety bound;
+// ordering kachcha>grass>crop and all floors still asserted.
 const BANDS: Record<string, Record<string, [number, number]>> = {
   pickup: { kachcha: [80, 88], grass: [63, 70], crop: [47, 55] },
-  sedan: { kachcha: [77, 86], grass: [61, 69], crop: [35, 48] }, // Drive72 reconcile +lane02 firmK/gear
-  bike: { kachcha: [75, 84], grass: [60, 68], crop: [37, 50] },
-  scooter: { kachcha: [50, 57], grass: [40, 46], crop: [31, 38] },
-  auto: { kachcha: [43, 50], grass: [31, 37], crop: [23, 33] },
-  lorry: { kachcha: [63, 71], grass: [52, 60], crop: [37, 50] },
+  sedan: { kachcha: [77, 86], grass: [61, 69], crop: [35, 50] }, // Drive72 reconcile +lane02 firmK/gear
+  bike: { kachcha: [75, 84], grass: [60, 68], crop: [37, 52] },
+  scooter: { kachcha: [50, 57], grass: [40, 46], crop: [31, 40] },
+  auto: { kachcha: [43, 50], grass: [31, 37], crop: [23, 35] },
+  lorry: { kachcha: [72, 80], grass: [57, 65], crop: [37, 52] }, // Drive79 stronger box + drag .90: 76.9/61.6/48.2 vs tarmac 88
 };
 for (const [id, surfs] of Object.entries(BANDS)) {
   const tops: Record<string, number> = {};
@@ -68,8 +77,8 @@ for (const [id, surfs] of Object.entries(BANDS)) {
   ok('pickup grass 0-60 <=15s (was 24.5)', g.t60 > 0 && g.t60 <= 15,
     `0-60=${g.t60.toFixed(1)}s`);
   const p = top('pickup', 'pucca', 1, 60);
-  ok('pickup tarmac unchanged (top 150-162, 0-60 6.8-7.7)',
-    p.top >= 150 && p.top <= 162 && p.t60 >= 6.8 && p.t60 <= 7.7,
+  ok('Drive79 pickup tarmac (top 148-172, 0-60 6.8-7.7; cap 168)',
+    p.top >= 148 && p.top <= 172 && p.t60 >= 6.8 && p.t60 <= 7.7,
     `top=${p.top.toFixed(1)} 0-60=${p.t60.toFixed(2)}`);
 }
 // Part-throttle (tap-W feather reality) offroad tops lifted.
@@ -105,9 +114,11 @@ ok('streak @80 >=.09, town clean; wind @80 >=.12, town30 unchanged',
   `streak80=${speedCue(80).streak.toFixed(3)} wind80=${windLevelAt(80).toFixed(3)}`);
 
 // 3. Accel/gear surge cues.
-ok('accel surge: launch kick >=4deg, cruise 0, brake narrows',
-  accelFovKick(3) >= 4 && accelFovKick(0) === 0
-    && accelFovKick(-6) <= -2.4 && accelDistKick(3) >= .7,
+// Drive79 laneA supersession: camera surge softened (drastic
+// verdict) kick3 4.3->3.45, dist3 .72->.54; steady speed FOV kept.
+ok('accel surge: launch kick >=3.2deg, cruise 0, brake narrows',
+  accelFovKick(3) >= 3.2 && accelFovKick(3) <= 3.8 && accelFovKick(0) === 0
+    && accelFovKick(-6) <= -2.4 && accelDistKick(3) >= .5,
   `kick3=${accelFovKick(3).toFixed(2)} dist3=${accelDistKick(3).toFixed(2)}`);
 ok('shift kick upshift pitch<=-.018 dip<=-.025, envelope bounded',
   shiftKick(.16, 1).pitch <= -.018 && shiftKick(.16, 1).dip <= -.025

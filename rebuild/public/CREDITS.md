@@ -40,11 +40,29 @@ CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
   Modified: plinth dropped, wheels/steering split, steering straightened,
   rescaled, rear plate and badge/sticker marks painted out, texture
   downscaled to 384.
-- Auto-rickshaw (`auto.glb`): "Low Poly Autorickshaw aka TukTuk" by
-  Nirmal.Justin
-  (https://sketchfab.com/3d-models/low-poly-autorickshaw-aka-tuktuk-c7c87455ad014b3f9fc8c9fb2d164a61),
+- Auto-rickshaw (`auto.glb`): "Autorikshaw - Indian Tuk Tuk" by
+  bhagathartworks (https://sketchfab.com/bhagathartworks),
   licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
-  Modified: rescaled, wheels/steering split, texture downscaled to 384.
+  Drive95: replaces the earlier Nirmal.Justin auto (Ratin kept the
+  Sketchfab tuk-tuk 2026-12-23). Modified: wheels split/repivoted
+  (wheel_F/RL/RR), dusty weathering, handlebar, steering column and grips authored in-house and added (source model had no usable handlebar), texture downscaled to 512, source https://sketchfab.com/3d-models/autorikshaw-indian-tuk-tuk-5775d012693741008acff9dad410e92d.
+  Drive95 integrator bundle-fit: simplified to 6,238 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization.
+- Willys jeep (`willys.glb`): "Willys jeep RIGGED" by flossycat
+  (https://sketchfab.com/Ahmed.Mahmoud1), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Modified: re-axed
+  to nose -Z, rescaled to 1.78x1.51x3.50m, decimated 64,350 ->
+  20,998 tris, wheels split/repivoted, dusty weathering, textures
+  downscaled to 512, source https://sketchfab.com/3d-models/willys-jeep-rigged-8630ce940c884057a82c9cd39998fd53. Rig/animation dropped (none shipped).
+  Drive95 integrator bundle-fit: simplified to 12,555 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization.
+- 2515 truck (`ttruck.glb`): "2515 truck (de-badged)" (source model "TATA 2515") by danieljorge435
+  (https://sketchfab.com/danieljorge435), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Modified:
+  de-badged/genericised (no maker name in game, nodes or materials;
+  no legible badge in the atlas), un-rotated from its diagonal
+  authoring pose, rescaled to 2.53x3.40x8.93m, decimated 29,518 ->
+  22,924 tris, six wheel nodes split/repivoted, dusty weathering,
+  textures downscaled to 512, source https://sketchfab.com/3d-models/tata-2515-be4e08a68a0441f8a41619c3abd73a3a.
+  Drive95 integrator bundle-fit: simplified to 13,723 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization.
 - Houses (`house-a.glb`, two in-engine tint variants): "Rural Brick House with Barn and
   Chicken Coop" by Vitalii.Sandula
   (https://sketchfab.com/3d-models/rural-brick-house-with-barn-and-chicken-coop-4708a315b2ff42d08c55c6f5d5ca7c21),
@@ -60,6 +78,39 @@ CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
 - Bike (`bike.glb`): "Calicut 3D Pack — Kerala motorcycle" by Digiboy
   (https://digiboy.in), licensed under CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/). Modified: mirrored to right-hand drive, re-axed to nose -Z, static parts merged, wheels/steering/door repivoted, repainted/weathered, plate/text painted out.
+
+- Horse (`horse.glb`): "Animated Rigged Horse With Saddle" by Ayan
+  (https://sketchfab.com/ayanahmadbutt), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), source
+  https://sketchfab.com/3d-models/animated-rigged-horse-with-saddle-b08743c2c4734fb98a4e0a2f5767c318.
+  Modified: decimated 32,124 -> 11,638 tris, parts merged by material,
+  coat lightened from near-black maroon to dusty bay, rescaled to
+  real metres; the single gallop clip is retimed/weight-blended for
+  walk/trot/canter in code (Drive95). Drive95 integrator bundle-fit: simplified to 6,499 tris, EXT_meshopt_compression+KHR_mesh_quantization.
+- Cow (`cow.glb`): "Cow" by kenchoo (https://sketchfab.com/kenchoo),
+  after Zainnaufal (https://skfb.ly/oOQCO, original deleted), licensed under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), source
+  https://sketchfab.com/3d-models/cow-4fe2c9d43532498081a30f1794758954. Modified: decimated 29,345 ->
+  9,999 tris, morph targets dropped, diffuse downscaled to 512 and
+  dust-regraded, rescaled to real metres; source clip is idle/graze
+  only, walk leg-swing added procedurally in code. Replaces the
+  former procedural cow (Drive95). Drive95 integrator bundle-fit: simplified to 5,998 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization.
+- Dog (`dog.glb`): "Gray Wolf (Northwestern Wolf) Rigged, Animated"
+  by Animal Animator (https://sketchfab.com/animalanimator),
+  AnimalAnimator.com, under the Attribution License (credit and link AnimalAnimator.com; CC BY 4.0 not asserted, licence screenshot owed), source
+  https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b.
+  Modified: converted to an Indian street dog — decimated
+  271,237 -> 26,400 tris, fur shells merged, diffuse downscaled to
+  512 and tan dusty retexture, rescaled to 0.70 m, 6 of 10 clips
+  kept (idle/walk/trot/gallop/sniff/sit) (Drive95). Drive95 integrator bundle-fit: simplified to 15,506 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization.
+- Camel (`camel.glb`): "Camel (Download the original glb)" by
+  kenchoo (https://sketchfab.com/kenchoo), after yankobe (https://skfb.ly/oOOyz, original deleted), licensed
+  under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  source https://sketchfab.com/3d-models/camel-download-the-original-glb-05a0854fb54d4e34a100016545cc69e5.
+  Modified: decimated 79,165 -> 11,979 tris, morph targets dropped,
+  diffuse downscaled to 512 and sandy dust-regraded, rescaled to
+  2.17 m. Animated standing idle; replaces the Drive94 static
+  Mint camel, which is no longer shipped (Drive95). Drive95 integrator bundle-fit: simplified to 6,586 tris, textures 256, EXT_meshopt_compression+KHR_mesh_quantization.
 
 ## CC0 1.0 works (no attribution required; credited voluntarily)
 
@@ -77,6 +128,26 @@ CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
   (https://creativecommons.org/publicdomain/zero/1.0/), per the licence files
   in the downloaded packs. Modified: clothing, hair, colours and proportions
   built in-house; clips retargeted/transplanted.
+
+- Bus (`bus.glb`): "Indian State Transport Bus" by Mint
+  (https://mint.gg/free-3d-models/indian-state-transport-bus), CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/). Modified:
+  Haryana Roadways repaint/weathering, wheels split/repivoted,
+  rescaled to 2.5x3.1x9.11m. Source GLB 2,603,896 B / 19,140 tris
+  fingerprint-matched to Mint page 2026-12-23 (drive81 lane11).
+- Thar-style 4x4 (`thar.glb`): "Off-Road 4x4 Vehicle" by Mint
+  (https://mint.gg/free-3d-models/off-road-4x4-vehicle), CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/). Modified: rusty
+  repaint, wheels separated/repivoted, scaled.
+- Decorated truck (`ptruck.glb`): "Pakistani Decorated Truck" by Mint
+  (https://mint.gg/free-3d-models/pakistani-decorated-truck), CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/). Modified: dust/rust
+  patina, wheels separated/repivoted, scaled.
+- Rusty pickup (`rpickup.glb`): "Rusty Old Pickup Truck" by Mint
+  (https://mint.gg/free-3d-models/rusty-old-pickup-truck), CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/). Modified:
+  rusty repaint, wheels split/repivoted, rescaled, lifted +0.35m.
+  Source GLB 1,948,544 B / 19,028 tris fingerprint-matched 2026-12-23.
 
 ## Software
 
@@ -105,18 +176,12 @@ is original to Ram Ram, Daakiya! No purchase was made for any asset above.
   generic postal signage, no third-party model or texture assets.
   It replaces the former salvage shop model, which is no longer shipped.
 
-Animals (buffalo/cow/horse/goat/dog), birds and all other
-props are original procedural work for this project; no third-party licence.
+Buffalo and goat bodies, birds and all other props are original
+procedural work for this project; no third-party licence. Horse, cow and camel bodies are the CC BY
+works credited above; the dog body is the Attribution License work
+credited above (CC BY 4.0 not asserted).
 Audio is synthesised in code (no samples); type is the player's system font
 (no font files shipped). Original code/artwork: © the Ram Ram, Daakiya!
 project, all rights reserved unless a separate licence is stated — the
 third-party licences above cover only the works they name, and no
 endorsement by any licensor is implied.
-
-- Truck (`truck.glb`, replaced 2026-12-23) and Pickup (`pickup.glb`, replaced
-  2026-12-23): "Indian Decorated Truck" and "Rusty Old Pickup Truck" from
-  Mint (https://mint.gg/free-3d-models/indian-decorated-truck ,
-  https://mint.gg/free-3d-models/rusty-old-pickup-truck), CC0 1.0
-  (https://creativecommons.org/publicdomain/zero/1.0/), no attribution
-  required. Modified: weathered/rusted/faded textures, wheels cut into
-  separate wheel_FL/FR/RL/RR nodes, rescaled to game size, re-axed nose -Z.

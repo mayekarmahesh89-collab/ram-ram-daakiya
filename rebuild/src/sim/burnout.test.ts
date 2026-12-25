@@ -137,10 +137,9 @@ for (const id of ['pickup', 'truck'] as VehicleId[]) {
       && !paintGate({ ...base, burnout: true, contact: false }));
 }
 
-// Drive59 w08 regression lock: donut was only asserted for
-// pickup/truck. Auto/scooter/tractor must also circle both ways
-// (tractor slower/heavier: >300deg/12s, others >360deg), centre
-// bounded (front pivot, not driving off), still at creep.
+// Drive126 donut identity (supersedes w08 universal donut):
+// auto slow-circles, scooter/tractor only pivot-creep. Straight
+// burnout state/wheelspin pins above unchanged for all three.
 for (const id of ['auto', 'scooter', 'tractor'] as VehicleId[]) {
   for (const steer of [1, -1]) {
     const v = new Vehicle(id); let mn = 1e9, mx = 0;
@@ -148,11 +147,12 @@ for (const id of ['auto', 'scooter', 'tractor'] as VehicleId[]) {
       if (i > 360) { const d = Math.hypot(v.x, v.z);
         mn = Math.min(mn, d); mx = Math.max(mx, d); } }
     const deg = v.heading * 180 / Math.PI;
-    chk(`${id} donut steer=${steer} continuous circles (w08)`,
+    const band = id === 'auto' ? [300, 560] : id === 'tractor' ? [50, 220] : [25, 190];
+    chk(`${id} donut identity steer=${steer} (Drive126)`,
       Math.sign(deg) === steer
-        && Math.abs(deg) > (id === 'tractor' ? 300 : 360)
-        && Math.sign(v.yawRate) === steer && Math.abs(v.yawRate) > .4
-        && Math.abs(v.speed * 3.6) < 3 && mx < 3.2 && mx - mn > 1,
+        && Math.abs(deg) > band[0] && Math.abs(deg) < band[1]
+        && Math.sign(v.yawRate) === steer
+        && Math.abs(v.speed * 3.6) < 3 && mx < 3.2,
       `heading=${deg.toFixed(0)}deg yaw=${(v.yawRate * 57.3).toFixed(0)}deg/s kmh=${(v.speed * 3.6).toFixed(1)} centre=${mn.toFixed(2)}..${mx.toFixed(2)}m`);
   }
 }
@@ -218,14 +218,17 @@ for (const id of ['pickup', 'truck'] as VehicleId[]) {
       && (w.heading - h0) * 57.3 > 5 && (w.heading - h0) * 57.3 < 45,
     `stop=${stop.toFixed(2)}s carry=${((w.heading - h0) * 57.3).toFixed(0)}deg`);
 }
-// Drive63 lane12: sedan/lorry/bike donut both ways (was only
-// asserted pickup/truck/auto/scooter/tractor).
+// Drive126: lorry/bike donut kept; FWD sedan ploughs slow-pivot
+// (supersedes lane12 sedan continuous-circles pin).
 for (const id of ['sedan', 'lorry', 'bike'] as VehicleId[]) {
   for (const steer of [1, -1]) {
     const { v } = run(id, steer, 12);
     const deg = v.heading * 57.3;
-    chk(`${id} donut steer=${steer} continuous circles (lane12)`,
-      Math.sign(deg) === steer && Math.abs(deg) > 360
+    chk(`${id} donut identity steer=${steer} (Drive126)`,
+      Math.sign(deg) === steer
+        && (id === 'sedan'
+          ? Math.abs(deg) > 80 && Math.abs(deg) < 320
+          : Math.abs(deg) > 360)
         && Math.abs(v.speed * 3.6) < 3,
       `heading=${deg.toFixed(0)}deg yaw=${(v.yawRate * 57.3).toFixed(0)}deg/s`);
   }

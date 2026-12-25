@@ -35,8 +35,8 @@ export interface ViewAnchor {
 }
 
 // seat (x,y,z) -> driver eye / hood eye. SEAT: cycle (0,.87,-.27)
-// scooter (0,.87,-.08) tractor (0,1.37,-.48) auto (0,.766,.28)
-// pickup (-.38,.64,.15) truck (-.45,1.12,1.54) sedan (-.43,.585,-.04)
+// scooter (0,.87,-.08) tractor (0,1.37,-.48) auto (0,.680,.28) Drive126
+// pickup (-.414,.698,.164) Drive86 x1.09 truck (-.45,1.12,1.54) sedan (-.43,.585,-.04)
 // lorry (-.33,.712,.93) bike (0,.785,-.30). Drive71 lane11: sedan
 // eye x -.39->-.43 onto the Drive66 seat/wheel centre (was the
 // only eye off its seat x, 4cm toward the passenger). Nose (half+r): cycle .77
@@ -51,7 +51,7 @@ const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
              hood:   { eye: [0, 1.78, 1.45], lookDrop: 1.1 } },
   auto:    { driver: { eye: [0, 1.34, .42], lookDrop: .8 },
              hood:   { eye: [0, 1.30, 1.05], lookDrop: 1.0 } },
-  pickup:  { driver: { eye: [-.38, 1.22, .25], lookDrop: .8 },
+  pickup:  { driver: { eye: [-.414, 1.22, .25] /* Drive90: x follows Drive86 scaled seat (was -.38) */, lookDrop: .8 },
              hood:   { eye: [0, 1.28, 2.05], lookDrop: 1.0 } },
   truck:   { driver: { eye: [-.45, 1.72, 1.64], lookDrop: .9 },
              hood:   { eye: [0, 2.02, 2.95], lookDrop: 1.1 } },
@@ -61,6 +61,18 @@ const ANCHORS: Record<VehicleId, { hood: ViewAnchor; driver: ViewAnchor }> = {
              hood:   { eye: [0, 1.72, 1.72], lookDrop: 1.1 } },
   bike:    { driver: { eye: [0, 1.38, -.08], lookDrop: .8 },
              hood:   { eye: [0, 1.15, .72], lookDrop: 1.0 } },
+  bus:     { driver: { eye: [-.65, 1.95, 3.55], lookDrop: .9 },
+             hood:   { eye: [0, 2.30, 4.45], lookDrop: 1.2 } },
+  ptruck:  { driver: { eye: [-.55, 2.05, 2.50], lookDrop: .9 },
+             hood:   { eye: [0, 2.35, 3.55], lookDrop: 1.1 } },
+  thar:    { driver: { eye: [-.42, 1.55, .20], lookDrop: .8 },
+             hood:   { eye: [0, 1.45, 1.85], lookDrop: 1.0 } },
+  rpickup: { driver: { eye: [-.45, 1.52, .40], lookDrop: .8 },
+             hood:   { eye: [0, 1.42, 2.25], lookDrop: 1.0 } },
+  willys:  { driver: { eye: [-.38, 1.36, -.45], lookDrop: .8 },
+             hood:   { eye: [0, 1.30, 1.45], lookDrop: 1.0 } },
+  ttruck:  { driver: { eye: [-.55, 2.15, 3.00], lookDrop: .9 },
+             hood:   { eye: [0, 2.45, 4.05], lookDrop: 1.1 } },
 };
 
 export function viewAnchor(id: VehicleId, view: CamView): ViewAnchor | null {
@@ -95,7 +107,7 @@ export function speedCue(kmh: number, reducedMotion = false):
   // Drive68 lane08: /115 saturated the vignette at 160km/h, so
   // 160 and 180 darkened identically. /135 keeps a step to 180
   // (80:.10 120:.27 160:.45 180:.55), village onset unchanged.
-  const k = Math.max(0, Math.min(1, (s - 45) / 135));
+  const k = Math.max(0, Math.min(1, (s - 45) / 137)); // Drive79 laneA ex-lane04
   // Drive70 lane09 peripheral streaks: the vignette only DARKENED
   // the frame edge — nothing moved there, so 80 vs 160 differed by
   // shading, not flow (the cue peripheral vision actually reads).
@@ -107,9 +119,19 @@ export function speedCue(kmh: number, reducedMotion = false):
   // Drive72 lane09: /115 left 80kmh streak at .077 (barely there
   // at the speed Ratin named). /95 pow1.1: 80:.100 120:.256,
   // cap/onset/town-clean unchanged.
+  // Drive79 laneA ex-Drive78 lane04 (80 must read as 80):
+  // vignette exponent 1.3->1.20 with /137 keeps the 160 anchor
+  // and 180-160 step while 80 lifts .095->.107. Streak gains a
+  // 55-120kmh shoulder bump (+.02 peak ~85, faded by 120):
+  // 80 .101->.120, caps/onset/town-clean unchanged.
+  const ss = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t); };
   const streak = Math.min(.36,
-    .36 * Math.pow(Math.max(0, (s - 50) / 95), 1.1));
-  return { vignette: .55 * Math.pow(k, 1.3), streak };
+    .36 * Math.pow(Math.max(0, (s - 50) / 95), 1.1)
+    + .06 * ss(55, 85, s) /* Drive93: .075 tried, broke drive70Speed step pin (120-80 step .086<.1, cap .36 blocks 160) — pin named in REPORT, streak kept */ * (1 - ss(90, 120, s))); // Drive90: 80 must feel 80, shoulder .02->.045
+  return { vignette: .55 * Math.pow(k, 1.20) // Drive90: 70-90 shoulder, 160 anchor/town unchanged
+      + .05 * ss(55, 85, s) * (1 - ss(90, 130, s)) /* Drive93 */, streak };
 }
 
 /** Drive68 lane08 rigid-view (hood/driver) vibration. Was a fixed
@@ -192,7 +214,7 @@ export function shiftKick(ageS: number, dir: number):
  *  guesswork after the toast faded. Labels feed both the toast
  *  and the persistent HUD cam chip (hud.ts camLabel). */
 export const CAM_VIEW_LABELS: Record<CamView, string> = {
-  chase: 'peeche se', close: 'paas se', hood: 'bonnet se',
+  chase: 'peeche se', close: 'paas driver-side', hood: 'bonnet se', // Drive91: close is rear-3/4 driver-side where the hero hides dead-rear
   driver: 'driver seat', top: 'upar se',
 };
 export const camViewLabel = (v: CamView): string => CAM_VIEW_LABELS[v];

@@ -105,11 +105,11 @@ const base = { onFoot: false, vehicleId: 'tractor', kmh: 30, gear: 4,
 const trac = hudHtml({ ...base, maxKmh: SPECS.tractor.maxKmh });
 const pick = hudHtml({ ...base, vehicleId: 'pickup',
   maxKmh: SPECS.pickup.maxKmh });
-ok('speed bar: tractor 30/34 near-full+hot, pickup 30/160 low',
+ok('speed bar: tractor 30/34 near-full+hot, pickup 30/168 low',
   trac.includes('hud-speedbar hud-speed-hot')
     && trac.includes('width:88%')
     && pick.includes('hud-speedbar') && !pick.includes('hud-speed-hot')
-    && pick.includes('width:19%'));
+    && pick.includes('width:18%'));
 ok('shift light at rpmFrac>=.92 or limiter, off below',
   hudHtml({ ...base, rpmFrac: .95 }).includes('hud-redline')
     && hudHtml({ ...base, rpmFrac: .85, limiter: true })

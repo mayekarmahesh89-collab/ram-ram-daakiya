@@ -31,15 +31,18 @@ const ALL = ['tractor', 'truck', 'pickup', 'auto', 'scooter', 'cycle',
 // --- Step caps are wheel-radius law, not a flat allowance ---
 chk('tractor rear cap = abs .36 (0.60*.827 capped)',
   near(stepCapM('tractor', 'rear'), .36));
-chk('tractor front cap = 0.55*.546',
-  near(stepCapM('tractor', 'front'), .55 * .546, 1e-9),
+chk('tractor front cap = abs .36 (0.68*.546 capped, Drive79 laneK)',
+  near(stepCapM('tractor', 'front'), .36),
   `cap=${stepCapM('tractor', 'front').toFixed(3)}`);
 chk('pickup rear cap > front cap (driven axle)',
   stepCapM('pickup', 'rear') > stepCapM('pickup', 'front'));
 chk('sedan front cap > rear cap (FWD)',
   stepCapM('sedan', 'front') > stepCapM('sedan', 'rear'));
-chk('every non-tractor cap below veranda .286',
-  ALL.filter(id => id !== 'tractor').every(id =>
+chk('pickup/truck rear cap mounts veranda, front cap does not (Drive79)',
+  stepCapM('pickup', 'rear') >= .286 && stepCapM('pickup', 'front') < .286
+  && stepCapM('truck', 'rear') >= .286 && stepCapM('truck', 'front') < .286);
+chk('light gaadi caps below veranda .286 both axles',
+  ALL.filter(id => !['tractor', 'pickup', 'truck'].includes(id)).every(id =>
     stepCapM(id, 'front') < .286 && stepCapM(id, 'rear') < .286));
 
 // --- Porch/platform climb: tractor mounts, others see a kerb ---
@@ -55,24 +58,29 @@ chk('tractor rear scrub < front scrub (bigger tyre, driven)',
 chk('tractor rear mounts chabutra .32 + haveli plinth .34',
   obstacleResponse('tractor', chabutra, undefined, 'rear').response === 'rollover'
   && obstacleResponse('tractor', haveliPlinth, undefined, 'rear').response === 'rollover');
-chk('tractor front blocks chabutra .32 (cap .300, reverse on)',
-  obstacleResponse('tractor', chabutra, undefined, 'front').response === 'block');
+chk('tractor front mounts chabutra .32 (pushed axle, Drive79 cap)',
+  obstacleResponse('tractor', chabutra, undefined, 'front').response === 'rollover');
 for (const id of ALL) {
   chk(`${id} peepal ring .39 blocks both axles`,
     obstacleResponse(id, peepal, undefined, 'rear').response === 'block'
     && obstacleResponse(id, peepal, undefined, 'front').response === 'block');
-  if (id !== 'tractor')
+  if (!['tractor', 'pickup', 'truck'].includes(id))
     chk(`${id} veranda .286 blocks (visible kerb, small tyre)`,
       obstacleResponse(id, veranda, undefined, 'rear').response === 'block'
       && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
+  if (id === 'pickup' || id === 'truck')
+    chk(`${id} veranda mounts rear-first, blocks nose-first (Drive79)`,
+      obstacleResponse(id, veranda, undefined, 'rear').response === 'rollover'
+      && obstacleResponse(id, veranda, undefined, 'front').response === 'block');
 }
-// Small step: driven-axle-first pickup/truck climb 21cm, front-first no.
+// Small step .21: pickup/truck climb it either axle (Drive79 caps
+// .248/.245 front); the veranda .286 is the rear-first-only case.
 for (const id of ['pickup', 'truck'] as const) {
   chk(`${id} rear-first climbs small step .21 + scrub`,
     obstacleResponse(id, smallStep, undefined, 'rear').response === 'rollover'
     && obstacleResponse(id, smallStep, undefined, 'rear').scrub > 0);
-  chk(`${id} front-first blocks small step .21`,
-    obstacleResponse(id, smallStep, undefined, 'front').response === 'block');
+  chk(`${id} front-first climbs small step .21`,
+    obstacleResponse(id, smallStep, undefined, 'front').response === 'rollover');
 }
 chk('sedan/scooter small step .21 blocks',
   obstacleResponse('sedan', smallStep, undefined, 'front').response === 'block'
@@ -115,9 +123,13 @@ let scrubs = 0;
 chk('registry: tractor tail on veranda = scrub, no wall push',
   registryContacts(2, -4.52, .95, undefined, 1.7,
     vehOpts('tractor', 'rear', () => scrubs++)).length === 0 && scrubs === 1);
-chk('registry: pickup tail on veranda = wall (kerb)',
+let pScrubs = 0;
+chk('registry: pickup tail on veranda = scrub, no wall push (Drive79)',
   registryContacts(2, -4.52, .95, undefined, 1.7,
-    vehOpts('pickup', 'rear')).length === 1);
+    vehOpts('pickup', 'rear', () => pScrubs++)).length === 0 && pScrubs === 1);
+chk('registry: pickup nose on veranda = wall (reverse on)',
+  registryContacts(2, -4.52, .95, undefined, 1.7,
+    vehOpts('pickup', 'front')).length === 1);
 // Tail circle pushed to the wall behind the veranda: body stops there.
 const wallHits = registryContacts(2, -3.2, .95, undefined, 1.7,
   vehOpts('tractor', 'rear'));
@@ -150,8 +162,10 @@ chk('rear lift monotonic over corner travel',
 chk('front corner travel shorter/steeper than rear', aFront < aRear
   && (liftAt('tractor', .546, .05) - liftAt('tractor', .546, .3))
    > (liftAt('tractor', .827, .05) - liftAt('tractor', .827, .3)));
-chk('blocked vehicle gets no lift (pickup on veranda)',
-  platformLiftAt('pickup', [plat], 0, 0, .364) === 0);
+chk('pickup rear tyre lifts full .286 on veranda (Drive79)',
+  near(platformLiftAt('pickup', [plat], 0, 0, .364), .286));
+chk('blocked vehicle gets no lift (sedan on veranda)',
+  platformLiftAt('sedan', [plat], 0, 0, .31) === 0);
 chk('peepal .39 gives tractor no lift',
   platformLiftAt('tractor', [{ ...plat, y1: .39, material: 'brick' }],
     0, 0, .827) === 0);

@@ -136,11 +136,14 @@ for (const id of ['pickup', 'truck', 'tractor'] as VehicleId[]) {
     rows.every(r => r.minK > -1.5),
     `min=${Math.min(...rows.map(r => r.minK))}`);
 }
-{ // Honest threshold remains: tractor crawl entry still stops,
-  // light class still drowns mid-channel.
+{ // Honest threshold remains: light class still drowns mid-channel.
+  // Drive79 pin rebase: tractor entry3 now crawls across (min
+  // 0.33kmh, laneA/M torque) — high clearance/intake/diff-lock
+  // tractor crossing a canal at walking pace is honest; johad
+  // clay still bogs every class (water-escape matrix).
   const tr3 = traverse('tractor', 3);
-  chk('canal traverse tractor entry3 still stops (honest)',
-    !tr3.crossed, `min=${tr3.minK} state=${tr3.state}`);
+  chk('canal traverse tractor entry3 crawls across slow (Drive79 rebase)',
+    tr3.crossed && tr3.minK < 1, `min=${tr3.minK} state=${tr3.state}`);
   const sc15 = traverse('scooter', 15);
   chk('canal traverse scooter entry15 still stops stalled',
     !sc15.crossed && sc15.state === 'stalled',

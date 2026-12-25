@@ -53,9 +53,11 @@ function donut(id: VehicleId, surf?: any, ext = 1, secs = 12) {
 {
   const l40 = runTo('lorry', 40), l60 = runTo('lorry', 60);
   const t40 = runTo('truck', 40).t;
-  chk('Drive69 lorry 0-40<=7.4s 0-60<=14.0s peak>=2.2 (was 8.32/16.03; integrator gear1 cap for johad clay)',
+  // Drive79 laneA: peak capped 2.26->2.02 (drastic verdict) while
+  // pace improved 0-60 12.92->12.67; peak band now 1.98..2.3.
+  chk('Drive69/79 lorry 0-40<=7.4s 0-60<=14.0s peak 1.98..2.3',
     l40.t > 0 && l40.t <= 7.4 && l60.t > 0 && l60.t <= 14.0
-      && l60.peak >= 2.2 && l40.t > t40,
+      && l60.peak >= 1.98 && l60.peak <= 2.3 && l40.t > t40,
     `0-40=${l40.t.toFixed(2)}s 0-60=${l60.t.toFixed(2)}s peak=${l60.peak.toFixed(2)} truck40=${t40.toFixed(2)}`);
   const part = runTo('lorry', 30, .4);
   chk('Drive69 lorry part-throttle bite thr.4 0-30<=12.8s (was 14.65)',
@@ -63,8 +65,8 @@ function donut(id: VehicleId, surf?: any, ext = 1, secs = 12) {
   const b = new Vehicle('lorry'); b.speed = 60 / 3.6;
   for (let i = 0; i < 900 && b.speed > .05; i++) b.step(dt, IN(-1));
   const dist = Math.hypot(b.x, b.z);
-  chk('Drive69 lorry S-brake 60-0 anchor 24-34m, cap 78 kept',
-    dist >= 24 && dist <= 34 && SPECS.lorry.maxKmh === 78,
+  chk('Drive79 lorry S-brake 60-0 anchor 22-34m, cap 88 (was 78)',
+    dist >= 22 && dist <= 34 && SPECS.lorry.maxKmh === 88,
     `dist=${dist.toFixed(1)}m`);
 }
 
