@@ -2,7 +2,7 @@
 // hero cloth material gate (no metallic foil on kurta/pagdi).
 // Run: node --experimental-strip-types src/world/vram.test.ts
 import * as THREE from 'three';
-import { planRender, shadowMapMB, drawingBufferMB, VRAM_CAP_MB, estimateSceneBytes } from './vram.ts';
+import { planRender, shadowMapMB, drawingBufferMB, VRAM_CAP_MB, estimateSceneBytes, govStep, govPixelRatio, GOV_MAX_LEVEL, type GovState } from './vram.ts';
 import { HERO_MAT, preserveHeroTextures, heroMapState, censusPerson,
   glbTexturePlan, materialCensus } from './assets.ts';
 // @ts-ignore node builtin in test
@@ -12,11 +12,11 @@ let pass = 0, fail = 0;
 const ok = (c: boolean, m: string) => { c ? pass++ : fail++; if (!c) console.log('FAIL', m); };
 const near = (a: number, b: number, e = .15) => Math.abs(a - b) < e;
 
-// Headline: 1920x1080, dpr>=1.5, shadow1024 -> pr capped ~0.92
-// (Drive34 honest base 61 + shadow 8MB colour+depth; was pr1.04 on
-// base 58 + shadow counted colour-only).
+// Headline: 1920x1080, dpr>=1.5, shadow1024 -> pr capped ~0.821
+// (Drive126 honest base 66.65 + shadow 8MB colour+depth, room
+// 21.35MB for target+MSAA; supersedes Drive34 base 61 / pr~0.92).
 const hd = planRender({ cssW: 1920, cssH: 1080, devicePixelRatio: 2, shadowMapSize: 1024 });
-ok(hd.capped && hd.pixelRatio > .9 && hd.pixelRatio < .95, `1080p shadow1024 pr capped (${hd.pixelRatio})`);
+ok(hd.capped && near(hd.pixelRatio, .821, .01), `1080p shadow1024 pr capped (${hd.pixelRatio})`);
 ok(hd.estTotalMB <= VRAM_CAP_MB, `1080p est ${hd.estTotalMB.toFixed(1)}MB <= 96`);
 ok(near(hd.shadowMB, 8) && near(shadowMapMB(2048), 32), 'shadow 1024=8MB 2048=32MB (colour+depth)');
 ok(near(drawingBufferMB(1920, 1080, 1.5), 35.6), '1080p pr1.5 target 35.6MB');
@@ -31,8 +31,12 @@ ok(qhd.capped && qhd.pixelRatio === .75 && qhd.estTotalMB > VRAM_CAP_MB,
   `1440p floors pr${qhd.pixelRatio.toFixed(2)} est ${qhd.estTotalMB.toFixed(1)} over cap (Drive34 honest base)`);
 const lap = planRender({ cssW: 1280, cssH: 720, devicePixelRatio: 1, shadowMapSize: 1024 });
 ok(lap.pixelRatio === 1 && !lap.capped, 'dpr1 laptop untouched');
-const prReq = planRender({ cssW: 1280, cssH: 720, devicePixelRatio: 2, maxPixelRatio: 1.25 });
-ok(prReq.pixelRatio === 1.25, '?pr= max honoured');
+// ?pr honoured below the VRAM cap (720p cap pr ~1.232 on base
+// 66.65); a 1.25 request is VRAM-capped, not honoured over cap.
+const prReq = planRender({ cssW: 1280, cssH: 720, devicePixelRatio: 2, maxPixelRatio: 1.1 });
+ok(prReq.pixelRatio === 1.1, '?pr= max honoured');
+const pr125 = planRender({ cssW: 1280, cssH: 720, devicePixelRatio: 2, maxPixelRatio: 1.25 });
+ok(pr125.capped && near(pr125.pixelRatio, 1.232, .01), '?pr=1.25 VRAM-capped');
 // Absurd base: floor pr .75 and est honestly over cap (no silent mush).
 const bust = planRender({ cssW: 1920, cssH: 1080, devicePixelRatio: 2, baseMB: 120 });
 ok(bust.pixelRatio === .75 && bust.estTotalMB > VRAM_CAP_MB, 'base bust floors + reports over');
@@ -180,6 +184,54 @@ ok(bm.isMeshStandardMaterial && !bm.isMeshPhysicalMaterial && bm.metalness > .5,
     'normal/leather/envelope planned, authored-flat brass skipped');
   ok(glbTexturePlan(new Uint8Array([1, 2, 3])).length === 0,
     'garbage bytes plan empty, never throws');
+}
+// Drive177 S1 governor (pure, no renderer; max level 3, pr only).
+{
+  const run = (s: GovState, ms: number, secs: number) => {
+    let st = s;
+    for (let t = 0; t < secs; t += ms / 1000)
+      st = govStep(st, ms, ms / 1000).state;
+    return st;
+  };
+  const init: GovState = { level: 0, emaMs: 16.7, dwellS: 0, coolS: 0 };
+  // (1) 25ms frames: no step before 2s slow dwell, step 0->1 after.
+  const early = run(init, 25, 1.9);
+  ok(early.level === 0, `gov 25ms no step at 1.9s (level ${early.level})`);
+  const stepped = run(early, 25, 1);
+  ok(stepped.level === 1, `gov 25ms steps 0->1 (level ${stepped.level})`);
+  // (2) 16ms frames never step.
+  ok(run(init, 16, 10).level === 0, 'gov 16ms never steps');
+  // (3) Recovery: 6s under 13.5ms, one level only.
+  const rec0: GovState = { level: 2, emaMs: 12, dwellS: 0, coolS: 0 };
+  const recEarly = run(rec0, 12, 5.9);
+  ok(recEarly.level === 2, `gov no recovery before 6s (level ${recEarly.level})`);
+  const rec = run(recEarly, 12, .5);
+  ok(rec.level === 1, `gov recovers one level (level ${rec.level})`);
+  // (4a) Alternating 19/21ms does not oscillate/step.
+  let alt = init;
+  for (let i = 0; i < 1200; i++)
+    alt = govStep(alt, i % 2 ? 21 : 19, 1 / 60).state;
+  ok(alt.level === 0, `gov 19/21ms alternating no step (level ${alt.level})`);
+  // (4b) Direction flip resets dwell: slow credit must not carry
+  // into fast dwell (and vice versa).
+  const flip = govStep({ level: 1, emaMs: 25, dwellS: 1.95, coolS: 0 },
+    5, .5).state;
+  ok(near(flip.dwellS, -.5, .001) && flip.level === 1,
+    `gov slow->fast flip resets dwell (${flip.dwellS.toFixed(2)})`);
+  const flip2 = govStep({ level: 1, emaMs: 12, dwellS: -5.9, coolS: 0 },
+    25, .5).state;
+  ok(near(flip2.dwellS, .5, .001) && flip2.level === 1,
+    `gov fast->slow flip resets dwell (${flip2.dwellS.toFixed(2)})`);
+  // (5) Caps at level 3; pr floor .60.
+  ok(GOV_MAX_LEVEL === 3, `gov max level 3 (${GOV_MAX_LEVEL})`);
+  ok(run({ level: 3, emaMs: 25, dwellS: 0, coolS: 0 }, 25, 5).level === 3,
+    'gov level caps at 3 under sustained 25ms');
+  ok(govPixelRatio(.75, 3) === .60,
+    `gov pr floor .60 (${govPixelRatio(.75, 3)})`);
+  // (6) govPixelRatio never exceeds plan, level 0 = plan.
+  ok([0, 1, 2, 3].every(l => govPixelRatio(.821, l) <= .821)
+    && near(govPixelRatio(.821, 0), .821, 1e-9),
+    'gov pr never exceeds plan ratio');
 }
 console.log(`vram/hero-mat tests: ${pass} PASS / ${fail} FAIL`);
 if (fail) process.exit(1);

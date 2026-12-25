@@ -103,7 +103,10 @@ ok(nextTrim(true, 89) && !nextTrim(true, 90) && !nextTrim(false, 85)
   ok(hardPen(0, 4.2, 0) === 0 && hardPen(0, 3.895, 0) === 0,
     'w10 hero reaches front wall face (centre .353m out, r.35)');
   ok(hardPen(0, 3.80, 0) > 0, 'w10 front wall still hard');
-  ok(hardPen(-2.17, 4.14, 0) > 0, 'w10 porch mass hard');
+  // Drive126: porch bay is steppable platform + front door gap;
+  // cheeks stay hard, door centre is clear.
+  ok(hardPen(-2.95, 4.14, 0) > 0, 'Drive126 porch cheek hard');
+  ok(hardPen(-2.17, 3.456, .29) === 0, 'Drive126 front door gap clear');
   ok(hardPen(2.87, 4.48, 0) > 0, 'w10 front rail hard');
   ok(hardPen(0.85, -4.375, .286) > 0, 'w10 veranda post hard');
   ok(hardPen(2.19, -4.375, .286) === 0, 'w10 between posts clear');
@@ -120,9 +123,10 @@ ok(nextTrim(true, 89) && !nextTrim(true, 90) && !nextTrim(false, 85)
     (a, s) => a + (s.r !== undefined ? Math.PI * s.r * s.r : 4 * s.hw! * s.hd!), 0);
   ok(hardArea < 80 && hardArea < 0.67 * 13 * 9.484,
     `w10 hard footprint ${hardArea.toFixed(1)}m2 vs union ${(13 * 9.484).toFixed(1)}m2`);
+  // Drive126 step tiers sit proud of the visual OBB (authored steps).
   ok(HOUSE_COLLIDERS.every(s => Math.abs(s.cx) + (s.hw ?? s.r!) <= 6.501
-    && Math.abs(s.cz) + (s.hd ?? s.r!) <= 4.743),
-    'w10 composite inside visual OBB');
+    && Math.abs(s.cz) + (s.hd ?? s.r!) <= 5.55),
+    'w10 composite inside visual OBB + step tiers');
   console.log(`w10 house hard footprint ${hardArea.toFixed(1)}m2 (union 123.3m2)`);
 }
 ok(DAKGHAR.doorW === 1.8, 'door 1.8m');

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LOOP, FIELD_RECTS, heightAt, roadDist, trackDist, johadE } from './height.ts';
 import { FOOTPRINTS, SACRED_PEEPAL, SACRED_PEEPAL_COLLIDER, SACRED_TRUNK_K, visualOBB } from './buildings.ts';
 import { canPlace, loopRoadSegs, type Placed } from './density.ts'; // Drive62 lane05
+import { SHADOW_PROXY_LAYER, LEAF_SHADOW_EVERY } from './perfCull.ts'; // Drive87 shadow subsample
 
 /**
  * Haryana village trees: neem, peepal, kikar (acacia).
@@ -1068,13 +1069,38 @@ export function makeTrees(parent: THREE.Object3D, options: MakeTreesOptions = {}
   build('trunks', trunkGeometry(), barkMat, trunks);
   build('branches', branchGeometry(), barkMat, branches, false, 0, true); // h14: dappled crown shadow, not solid disc
   build('clusters', clusterGeometry(), canopyMat, clusters, false, 0.06); // h14: leaf cards cast the crown shadow; margin = sway amp
-  const leaves = build('leafCards', new THREE.PlaneGeometry(1, 1), leafMat, leafCards, true, 0.085); // margin = sway amp
+  // Drive87 lane-perf: main leaf cards no longer cast. Crown
+  // shadow comes from a 1-in-LEAF_SHADOW_EVERY instanced proxy on
+  // SHADOW_PROXY_LAYER (spawn leaf shadow 10,012 -> ~3,338 tris;
+  // dapple sparser, A/B owed). testLoop compaction registers the
+  // proxy like any tree pool (shadowKeep from castShadow), and
+  // the main pool stops submitting shadow-keep instances too.
+  const leafGeo = new THREE.PlaneGeometry(1, 1);
+  const leaves = build('leafCards', leafGeo, leafMat, leafCards, false, 0.085); // margin = sway amp
+  // Subset of the PRUNED main pool (build() dropped in-building
+  // cards), read back from its instance matrices.
+  const mainLeaves = leaves[0];
+  const shadowCount = Math.ceil(mainLeaves.count / LEAF_SHADOW_EVERY);
+  const leafShadow = new THREE.InstancedMesh(leafGeo, leafMat,
+    shadowCount);
+  { const m4 = new THREE.Matrix4();
+    for (let i = 0; i < shadowCount; i++) {
+      mainLeaves.getMatrixAt(i * LEAF_SHADOW_EVERY, m4);
+      leafShadow.setMatrixAt(i, m4);
+    } }
+  leafShadow.instanceMatrix.needsUpdate = true;
+  leafShadow.castShadow = true; leafShadow.receiveShadow = false;
+  leafShadow.name = 'trees-leafCards-shadow';
+  leafShadow.frustumCulled = false; // compaction culls per instance
+  leafShadow.layers.set(SHADOW_PROXY_LAYER);
+  group.add(leafShadow);
+  chunkMeshes += 1;
   if (tex) {
     // alpha-tested shadows, so leaf cards don't cast solid rectangles
     const depthMat = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.26,
     });
-    for (const leafChunk of leaves) leafChunk.customDepthMaterial = depthMat;
+    leafShadow.customDepthMaterial = depthMat;
   }
 
   // Contact discs (+1 draw, 12 tris/tree): dark shade/litter pool at

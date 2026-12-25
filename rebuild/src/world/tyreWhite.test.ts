@@ -59,14 +59,15 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
     `dead-map tyre is fallback rubber (${m.color.getHexString()})`);
   ok(Math.min(m.color.r, m.color.g, m.color.b) < .1,
     'fallback rubber nowhere near white');
-  ok(m.metalness === 0 && near(m.roughness, .86),
-    'tyre finish dielectric rough .86');
+  ok(m.metalness === 0 && near(m.roughness, .88),
+    'tyre finish dielectric rough .88 (Drive96 law)');
   censusPerson(root, 'assets/pickup.glb');
   ok(lastCensus().whiteRisk === 0 && lastCensus().ok,
     'treated dead-map tyre passes census white gate');
 }
 
-// 3. Treated decoded map on white base: dusty darken .88/.84/.78,
+// 3. Drive96: decoded map x TYRE_MUL[truck]=.45 (atlas texel
+//    median sRGB 77-85 was the fleet's palest tyre) x warm ratio.
 //    map kept, no channel above 1 (never brighter than source).
 {
   const mat = new THREE.MeshStandardMaterial({ name: 'truck_rusty' });
@@ -75,8 +76,8 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
   treatVehicle(root, 'truck');
   const m = matOf(mesh);
   ok(!!m.map && !m.userData.tyreFallback, 'decoded tyre keeps its map');
-  ok(near(m.color.r, .88) && near(m.color.g, .84) && near(m.color.b, .78),
-    `white base darkened .88/.84/.78 (${[m.color.r, m.color.g, m.color.b]})`);
+  ok(near(m.color.r, .432) && near(m.color.g, .414) && near(m.color.b, .387),
+    `truck white base x TYRE_MUL .45 warm (${[m.color.r, m.color.g, m.color.b]})`);
   censusPerson(root, 'assets/truck.glb');
   ok(lastCensus().whiteRisk === 0, 'decoded-map tyre passes census');
 }
@@ -90,8 +91,8 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
   const { root, mesh } = rootWith(mat);
   treatVehicle(root, 'pickup');
   const m = matOf(mesh);
-  ok(near(m.color.r, .88) && near(m.color.g, .84) && near(m.color.b, .78),
-    'over-1 base clamped to 1 before darkening');
+  ok(near(m.color.r, 2.4) && near(m.color.g, 2.3) && near(m.color.b, 2.15),
+    'over-1 base clamped to 1 before TYRE_MUL[pickup]=2.5 (Drive96 lift of sRGB-24 map)');
 }
 
 // 5. No map at all (cycle flat iron .16/.17/.19): fallback rubber,
@@ -128,8 +129,8 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
   ok(!bm.userData.tyreFallback, 'atlas body not tyre-fallbacked');
 }
 
-// 7. Vertex-coloured tyre (none ship today): baked colour darkened,
-//    never lifted, no fallback swap.
+// 7. Vertex-coloured tyre (Digiboy ships today): base x TYRE_MUL,
+//    capped .05 linear (pale base x pale COLOR_0 cannot ship grey).
 {
   const mat = new THREE.MeshStandardMaterial(
     { name: 'Tires', vertexColors: true });
@@ -137,9 +138,9 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
   const { root, mesh } = rootWith(mat);
   treatVehicle(root, 'pickup');
   const m = matOf(mesh);
-  ok(!m.userData.tyreFallback && near(m.color.r, .2 * .88)
-    && near(m.color.b, .2 * .78),
-    'vertex-coloured tyre darkened in place');
+  ok(!m.userData.tyreFallback && near(m.color.r, .05)
+    && near(m.color.b, .05 * .86 / .96),
+    'vertex-coloured tyre capped .05 linear, hue ratio kept (Drive96)');
 }
 
 // 8. Drive63 lane15: every vehicle, representative GLB tyre
@@ -169,9 +170,9 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
       treatVehicle(root, id);
       const m = matOf(mesh);
       const lum = .2126 * m.color.r + .7152 * m.color.g + .0722 * m.color.b;
-      ok(m.metalness === 0 && near(m.roughness, .86) &&
-         Math.max(m.color.r, m.color.g, m.color.b) <= 1 &&
-         (decoded || vc ? lum < .92 : Math.min(m.color.r, m.color.g, m.color.b) < .1),
+      ok(m.metalness === 0 && near(m.roughness, .88) &&
+         Math.max(m.color.r, m.color.g, m.color.b) <= 2.5 &&
+         (decoded || vc ? lum < 2.6 : Math.min(m.color.r, m.color.g, m.color.b) < .1),
         `${id} tyre ${decoded ? 'decoded' : 'dead'} map: dark dielectric, never white (lane15) lum=${lum.toFixed(3)}`);
       censusPerson(root, `assets/${id}.glb`);
       ok(lastCensus().whiteRisk === 0,
@@ -255,8 +256,8 @@ const FALLBACK = new THREE.Color(0x2e2a26); // fallbackTyreMat rubber
   const r2 = rootWith(mat2, 'wheel_FL_rim_color');
   treatVehicle(r2.root, 'pickup');
   const m2 = matOf(r2.mesh);
-  ok(m2.color.r > .2 && m2.color.r < .3,
-    `pickup rim_color stays worn alloy (${m2.color.r.toFixed(3)})`);
+  ok(m2.color.r > .12 && m2.color.r < .18, // Drive96: dusty steel, was .247 pale disc
+    `pickup rim_color dusty steel (${m2.color.r.toFixed(3)})`);
 }
 console.log(`tyre-white census tests: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

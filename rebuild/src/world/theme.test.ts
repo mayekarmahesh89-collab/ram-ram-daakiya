@@ -3,8 +3,14 @@
 declare const process: { exit(code: number): never };
 import * as THREE from 'three';
 import { themeGradeRGB, themeGradeHex, themeMaterial,
-  attachThemeDetail, npcFallbackColour, unifyPersonMaterials,
+  attachThemeDetail, attachNpcDetail, NPC_DETAIL_LAW,
+  npcFallbackColour, unifyPersonMaterials,
+  themeGradePropsRGB,
   THEME_RECIPE, THEME_GRADE_GLSL } from './theme.ts';
+import { HOUSE_INTERIOR_BOXES } from './houseInterior.ts';
+import { BUILDINGS } from './buildings.ts';
+// @ts-ignore node builtin in test
+import { readFileSync } from 'node:fs';
 import { Animals, COATS } from './animals.ts';
 import { Birds, BIRD_SPEC } from './birds.ts';
 let fails = 0;
@@ -60,11 +66,12 @@ ok('GLSL grade twin constants', THEME_GRADE_GLSL.includes('0.48')
   && THEME_GRADE_GLSL.includes('0.40') && THEME_GRADE_GLSL.includes('0.86'));
 
 // Recipe family anchored on hero cloth (env .10/rough .96).
-for (const kind of ['cloth', 'hide', 'feather', 'fodder'] as const) {
+for (const kind of ['cloth', 'hide', 'feather', 'fodder', 'plaster'] as const) {
   const m = themeMaterial(kind), r = THEME_RECIPE[kind];
   ok(`recipe ${kind} hero-family PBR`,
     m.isMeshPhysicalMaterial && m.vertexColors
-    && m.envMapIntensity === r.envMapIntensity && r.envMapIntensity <= .14
+    && m.envMapIntensity === r.envMapIntensity
+    && r.envMapIntensity <= (kind === 'plaster' ? .18 : .14) // lane15 plaster .18, living <=.14
     && m.roughness >= .92 && m.metalness === 0 && m.sheen > 0
     && m.specularIntensity <= .34,
     `env=${m.envMapIntensity} rough=${m.roughness} sheen=${m.sheen}`);
@@ -163,6 +170,94 @@ for (const key of ['farmer', 'dadi', 'woman', 'postman', 'shopkeeper']) {
   ok('birds feather PBR x7, zero Lambert', feather === 7 && lambert === 0,
     `feather=${feather} lambert=${lambert}`);
   ok('bird shader: flap + feather grain composed', shaderOk);
+}
+// Drive78 lane15: unmapped built world (props/haveli/interiors/
+// silhouettes) joins the rusty family. Measured outliers before:
+// haveli lime [.78,.68,.50] lum .688, interior lime [.82,.74,.58]
+// lum .746, interior cream [.86,.79,.64] lum .794, all x1.08 bake
+// noise, env 1.0 capped .55 (5.5x hero cloth).
+{
+  const m = themeMaterial('plaster');
+  ok('plaster recipe between cloth and GLB houses',
+    m.isMeshPhysicalMaterial && m.vertexColors
+    && m.envMapIntensity === .18 && m.roughness === .94
+    && m.envMapIntensity > THEME_RECIPE.cloth.envMapIntensity
+    && m.envMapIntensity < .35,
+    `env=${m.envMapIntensity} rough=${m.roughness}`);
+  for (const [name, c] of [
+    ['haveli lime', [.78, .68, .50]],
+    ['interior lime', [.82, .74, .58]],
+    ['interior cream', [.86, .79, .64]],
+    ['cream2 chaupal', [.80, .72, .55]],
+    ['marigoldY', [.88, .68, .12]],
+  ] as [string, [number, number, number]][]) {
+    const g = themeGradePropsRGB(c[0] * 1.08, c[1] * 1.08, c[2] * 1.08);
+    ok(`props grade ${name} capped warm, identity kept`,
+      lum(g) < .65 && g[0] > g[2] && lum(g) > .35, // <.65: below graded-white .684 even at x1.08 noise
+      `lum ${lum(c).toFixed(3)}->${lum(g).toFixed(3)}`);
+  }
+  // Mid/dark props barely move (terra/dust/wood identity).
+  const terra = themeGradePropsRGB(.55, .24, .13);
+  ok('props grade terra stays terra',
+    terra[0] > terra[1] && terra[1] > terra[2]
+    && Math.abs(lum(terra) - .298) < .03,
+    terra.map(v => v.toFixed(3)).join('/'));
+  // Authored glow passes through untouched.
+  const glow = themeGradePropsRGB(1.2, 1.0, .62);
+  ok('props grade lamp glow exempt', glow[0] === 1.2 && glow[1] === 1.0);
+  // Every shipped interior box grades below white-clip (bulb exempt).
+  let worst = 0, worstName = '';
+  for (const bx of HOUSE_INTERIOR_BOXES) {
+    if (bx.name === 'lamp-bulb') continue;
+    const l = lum(themeGradePropsRGB(...bx.c));
+    if (l > worst) { worst = l; worstName = bx.name; }
+  }
+  ok('all house-interior boxes graded lum <.62', worst < .62,
+    `worst=${worstName} ${worst.toFixed(3)}`);
+  // Wiring pin: the four bake/material choke points use the grade
+  // + plaster recipe; no raw .92 vertex-colour standard material
+  // remains for props/interior/knockable/silhouette in testLoop.
+  const tl = readFileSync(new URL('./testLoop.ts', import.meta.url), 'utf8');
+  ok('testLoop plaster wiring x4 grade x4',
+    (tl.match(/themeMaterial\('plaster'/g) ?? []).length === 4
+    && (tl.match(/themeGradePropsRGB/g) ?? []).length >= 4
+    && !/vertexColors: true, roughness: \.92/.test(tl));
+}
+// Drive81 lane14: six GLB houses, six distinct rusty tints (was
+// 3+3 exact clones of two tints on one geometry). Bounded: wall
+// luminance never above the A-family cap, warm r>g>b order kept.
+{
+  const houses = BUILDINGS.filter(b => b.id.startsWith('house-'));
+  let minDist = 1e9, worstLum = 0, warm = true;
+  for (const h of houses) {
+    const w = h.tint!.wall;
+    worstLum = Math.max(worstLum, lum(w));
+    if (!(w[0] > w[1] && w[1] > w[2])) warm = false;
+  }
+  for (let i = 0; i < houses.length; i++)
+    for (let j = i + 1; j < houses.length; j++) {
+      const a = houses[i].tint!.wall, b = houses[j].tint!.wall;
+      minDist = Math.min(minDist, Math.hypot(
+        a[0] - b[0], a[1] - b[1], a[2] - b[2]));
+    }
+  ok('6 houses 6 distinct wall tints, rusty-bounded',
+    houses.length === 6 && minDist > .04 && worstLum <= .66 && warm,
+    `minDist=${minDist.toFixed(3)} worstLum=${worstLum.toFixed(3)}`);
+}
+// Drive126 lane-npc detail law: amps capped, env never above
+// hero cloth, shader is zone-aware (aZone) not zone-blind grain.
+{
+  const L = NPC_DETAIL_LAW;
+  ok('npc detail amps within law',
+    L.clothWeaveAmp <= .05 && L.patternDarken <= .14
+    && L.skinGrainAmp <= .02 && L.hairStreakAmp <= .06
+    && L.lightWeaveAmp <= .03 && L.wearDesat <= .12
+    && L.fadeDist === 6);
+  const m = themeMaterial('cloth');
+  attachNpcDetail(m, { seed: 7, pattern: 1, wear: .9 });
+  ok('npc detail env pinned to hero cloth .10',
+    m.envMapIntensity === .10
+    && m.customProgramCacheKey().includes('npc-detail-1'));
 }
 console.log(fails ? `THEME FAIL ${fails}` : 'THEME OK');
 process.exit(fails ? 1 : 0);

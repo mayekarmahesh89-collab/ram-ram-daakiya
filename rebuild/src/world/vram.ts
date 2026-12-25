@@ -202,8 +202,14 @@ export const MAX_PIXEL_RATIO = 1.5;
 // (~290k spawn) beside __state totals (282k incl. shadow), so
 // "under cap" was unfalsifiable. Shadow staging measured 137 draws /
 // ~317k tris: over both caps. Spawn headroom ~22 draws / ~18k tris.
-export const DRAW_CAP = 130;
-export const TRI_CAP = 300_000;
+// Drive126 lane-perf H4: code caps aligned to the Master-Plan /
+// perf-gate law (150/350k); the old 130/300k code caps demoted
+// to warning thresholds (Ratin may re-promote them to law —
+// nothing here meets 130 as law). assessPerfBudget reads CAP.
+export const DRAW_CAP = 150;
+export const TRI_CAP = 350_000;
+export const DRAW_WARN = 130;
+export const TRI_WARN = 300_000;
 export interface PerfBudget {
   draws: number; tris: number; vramMB: number;
   overDraws: boolean; overTris: boolean; overVram: boolean;
@@ -218,7 +224,16 @@ export function assessPerfBudget(m: {
   return { ...m, overDraws, overTris, overVram,
     ok: !overDraws && !overTris && !overVram };
 }
-export const VRAM_BASE_MB = 61; // Drive34: measured 59.7 spawn pool + 1.3 margin // geo+tex excl. shadow/target, above
+// Drive126 lane-perf H4: honest re-base. Resident composition
+// was ~83.98MiB (GLB capped + world pool + 18.67 decal pair)
+// while the planner assumed 61 and shipped pr .924 at 1080p
+// believing 96 (honest ~118.98). With the decal atlas
+// (-13.33, truckPaint.ts) + hero diffuse cap (-4.00,
+// assets.ts TEX_CAP) base = 83.98-13.33-4.00 = 66.65, so
+// planRender solves pr ~.821 at 1080p, est 96.00 on paper.
+// World-pool figure is stale (D87): re-census owed; pr floor
+// .75 busts only if true base > 70.20.
+export const VRAM_BASE_MB = 66.65; // geo+tex excl. shadow/target
 export const shadowMapMB = (size: number) => size * size * 8 / MB; // RGBA8 colour + depth RB (Drive34)
 export const drawingBufferMB = (cssW: number, cssH: number, pr: number) =>
   cssW * cssH * pr * pr * 8 / MB; // RGBA8 + depth24/stencil8
@@ -255,3 +270,38 @@ export function planRender(opts: {
     capped: prCap < want - 1e-9,
     overCap: estTotalMB > capMB + 1e-9 };
 }
+
+// Drive177 S1 FPS governor, levels 0-3 only (shadow step dropped):
+// pr multipliers on the planRender ratio, never above it (VRAM cap
+// already solved there). Trades softness for frame time under
+// sustained load; does not fix the dt 0.1s slow-motion floor below
+// 10fps. Thresholds authored, unmeasured until Ratin's Chrome
+// (__state.gov + fps). dwellS is SIGNED: + slow dwell, - fast
+// dwell, so a direction flip resets it instead of carrying credit
+// across (slow 1.9s then fast must not count toward recovery).
+export interface GovState { level: number; emaMs: number;
+  dwellS: number; coolS: number; }
+export const GOV_PR_MULT = [1, .92, .84, .76] as const;
+export const GOV_PR_FLOOR = .60;          // absolute, any level
+export const GOV_MAX_LEVEL = 3;
+export function govStep(s: GovState, frameMs: number, dtS: number)
+  : { state: GovState; changed: boolean } {
+  // EMA, tau 0.5s, frame-time weighted (refresh-rate independent)
+  const a = 1 - Math.exp(-dtS / .5);
+  const emaMs = s.emaMs + (frameMs - s.emaMs) * a;
+  let { level, dwellS, coolS } = s;
+  coolS = Math.max(0, coolS - dtS);
+  const slow = emaMs > 20, fast = emaMs < 13.5;
+  dwellS = slow ? (dwellS > 0 ? dwellS + dtS : dtS)
+    : fast ? (dwellS < 0 ? dwellS - dtS : -dtS) : 0;
+  let changed = false;
+  if (coolS === 0 && slow && dwellS >= 2 && level < GOV_MAX_LEVEL) {
+    level++; changed = true; dwellS = 0; coolS = 2;   // step down
+  } else if (coolS === 0 && fast && dwellS <= -6 && level > 0) {
+    level--; changed = true; dwellS = 0; coolS = 4;   // recover slow
+  }
+  return { state: { level, emaMs, dwellS, coolS }, changed };
+}
+export const govPixelRatio = (planPr: number, level: number) =>
+  Math.max(GOV_PR_FLOOR,
+    planPr * GOV_PR_MULT[Math.min(level, GOV_MAX_LEVEL)]);

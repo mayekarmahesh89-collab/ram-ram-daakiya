@@ -16,6 +16,8 @@ chk('zero-reader: main reads userData.lamps', readers >= 1, `readers=${readers}`
 chk('driveLamps drives modelled brake/tail/reverse/head/turn',
   ['lamps.brake', 'lamps.tail', 'lamps.reverse', 'lamps.head', 'lamps.turn']
     .every(k => main.includes(k)));
+chk('Drive79 overlay lamps suppressed when modelled lenses exist',
+  /Object\.keys\(modelledLamps\)\.length > 0/.test(main));
 chk('driveLamps called for player+parked+traffic',
   (main.match(/driveLamps\(/g) || []).length >= 4, // def + 3 fleets
   `calls=${(main.match(/driveLamps\(/g) || []).length}`);

@@ -37,13 +37,19 @@ export const LIP = 0.02;
 export interface FootState {
   /** Eased height above terrainY (0 = standing on terrain). */
   offset: number;
+  /** Drive91: offset velocity (m/s). The linear clamp stepped
+   *  body Y velocity 0 -> 1.78 m/s (walk climb) / 2.6 (sprint)
+   *  in one substep when the toe crossed a riser/deck edge, and
+   *  back to 0 at arrival — the bridge/step lurch. Velocity is
+   *  state now (accel-limited trapezoid, stepFootState). */
+  vel: number;
   /** Support top the offset is easing toward (absolute Y). */
   supportY: number;
   supportId: string | null;
 }
 
 export const createFootState = (): FootState =>
-  ({ offset: 0, supportY: 0, supportId: null });
+  ({ offset: 0, vel: 0, supportY: 0, supportId: null });
 
 /** Absolute feet height for height-gated contact queries. */
 export const footYOf = (s: FootState, terrainY: number): number =>
@@ -119,9 +125,14 @@ export function supportAt(
     // is stood-in ground — accept the top regardless of rise, or
     // the feet stay sunk under the slab isClimbContact now refuses
     // to push out of (haveli floor .40 from ground footY, above).
+    // Drive126 cap: exemption only for low slabs (rise <= .45).
+    // Without the cap a ground hero under the haveli gallery slab
+    // (top 3.51, centre deep inside its footprint) was lifted
+    // through the gallery; stair treads overhead likewise.
     // Riser approaches (centre outside) keep the stepUp gate.
     if (c.y1 > footY + STEP_EPS && c.y1 - footY > c.stepUp + STEP_EPS
-      && signedDist2D(c, x, z) >= -0.10) continue;
+      && (signedDist2D(c, x, z) >= -0.10
+        || c.y1 - footY > .45)) continue;
     if (signedDist2D(c, x, z) > LIP && signedDist2D(c, tx, tz) > LIP
       && signedDist2D(c, mx, mz) > LIP) continue;
     best = { y: c.y1, id: c.id };
@@ -143,10 +154,38 @@ export function stepFootState(
   const want = Math.max(0, support.y - terrainY);
   const spd = Math.min(4.6, Math.abs(groundSpeed));
   const rate = want > s.offset
-    ? Math.min(2.6, 0.9 + spd * 0.55)   // climb
+    ? Math.min(2.75, 0.9 + spd * 0.55)  // climb (Drive91 sprint cap 2.6->2.75: trapezoid ramp/brake time repaid at sprint only, walk rate unchanged)
     : Math.min(3.2, 1.6 + spd * 0.35);  // step down
-  const d = want - s.offset, maxD = rate * Math.max(0, dt);
-  s.offset += Math.max(-maxD, Math.min(maxD, d));
+  // Drive91 trapezoid: peak 1.25x the old linear rate, accel
+  // sized so ramp+brake each take ~1/4 of the climb (A =
+  // 4.69*rate^2/|d|, capped 25..80): same ~duration and
+  // toe-anticipation clearance as linear (backpedal/sprint
+  // pins hold), but offset velocity is continuous at riser
+  // entry, arrival and direction reversal instead of
+  // stepping 0 -> rate -> 0. Braking curve sqrt(2A|d|) lands
+  // vel -> 0 on the support; overshoot clamps exact.
+  // 4 internal substeps: at 60Hz semi-implicit Euler applied
+  // the end-of-frame velocity to the whole frame (frame-avg
+  // velocity still stepped at entry/arrival); substepping
+  // makes the rendered increment the true trapezoid integral.
+  const h = Math.max(0, dt) / 4;
+  for (let i = 0; i < 4 && h > 0; i++) {
+    const d = want - s.offset, ad = Math.abs(d);
+    if (ad < 1e-4) { s.offset = want; s.vel = 0; break; }
+    const cap = rate * 1.25;
+    // Accel also capped at 28x rate: a .105m deck edge braked
+    // at the flat 80 cap (body Y decel 80 m/s2 for ~20ms);
+    // sprint climb keeps ~77 so completion distance holds.
+    const acc = Math.min(80, 28 * rate, Math.max(25,
+      4.69 * rate * rate / Math.max(ad, .05)));
+    const vWant = Math.sign(d)
+      * Math.min(cap, Math.sqrt(2 * acc * ad));
+    s.vel += Math.max(-acc * h, Math.min(acc * h, vWant - s.vel));
+    const step = s.vel * h;
+    if (Math.abs(step) >= ad && Math.sign(step) === Math.sign(d)) {
+      s.offset = want; s.vel = 0; break;
+    } else s.offset += step;
+  }
   if (Math.abs(s.offset) < 1e-4) s.offset = 0;
   return footYOf(s, terrainY);
 }
@@ -159,5 +198,6 @@ export function snapFootState(
   s.supportY = support.y;
   s.supportId = support.id;
   s.offset = Math.max(0, support.y - terrainY);
+  s.vel = 0; // Drive91: snap carries no climb velocity
   return footYOf(s, terrainY);
 }

@@ -49,8 +49,10 @@ function census(cam, shadowCam) {
     const vis = parentVisible && o.visible !== false;
     if (vis && (o.isMesh || o.isLine || o.isPoints || o.isSprite)) {
       const tris = triCount(o), draws = drawCount(o);
-      let inMain = true;
-      if (o.frustumCulled !== false && o.geometry) {
+      // Drive87: shadow proxies live on layer 1; main camera is
+      // layer 0 and never draws them, shadow camera has 0+1.
+      let inMain = o.layers.test(cam.layers);
+      if (inMain && o.frustumCulled !== false && o.geometry) {
         const sph = (o.boundingSphere ?? (o.geometry.boundingSphere ?? (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere))).clone().applyMatrix4(o.matrixWorld);
         inMain = frustum.intersectsSphere(sph);
       }
@@ -60,7 +62,7 @@ function census(cam, shadowCam) {
       if (inMain) { main.draws += draws; main.tris += tris;
         rows.push({ name: o.name || o.geometry?.type || o.type, draws, tris: Math.round(tris), noCull: o.frustumCulled===false, aabbMain, cast: !!o.castShadow, aabbShadow,
           inst: o.isInstancedMesh ? o.count : undefined }); }
-      if (o.castShadow) {
+      if (o.castShadow && o.layers.test(shadowCam.layers)) {
         let inShadow = true;
         if (o.frustumCulled !== false && o.geometry) {
           const sph = (o.boundingSphere ?? (o.geometry.boundingSphere ?? (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere))).clone().applyMatrix4(o.matrixWorld);

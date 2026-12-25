@@ -22,7 +22,8 @@ export const STATES = ['walk', 'seated', 'enter', 'exit', 'hijack'];
 // Drive71 lane01 (#5): all 9 drivable vehicles, incl. the three
 // Digiboy (sedan/lorry/bike) the old 6-row table silently missed.
 export const VEHICLES = ['cycle', 'scooter', 'tractor', 'auto', 'pickup',
-  'truck', 'sedan', 'lorry', 'bike'];
+  'truck', 'sedan', 'lorry', 'bike', 'bus', 'thar', 'ptruck', 'rpickup',
+  'willys', 'ttruck']; // Drive79 kept-assets + Drive95 Sketchfab
 export const HERO_STATES = ['idle', 'walk', 'run', 'enter', 'exit', 'hijack',
   ...VEHICLES.map(v => 'seated-' + v)];
 export const NPC_STATES = ['idle', 'walk', 'run', 'talk', 'sitting'];
@@ -61,6 +62,8 @@ export const ASSETS = [
     ['postman', 'npc-postman.glb'], ['shopkeeper', 'npc-shopkeeper.glb']]
     .map(([name, file]) => ({ name, file, cls: 'person' })),
   ...VEHICLES.map(v => ({ name: v, file: v + '.glb', cls: 'vehicle' })),
+  ...['horse', 'cow', 'dog', 'camel']
+    .map(name => ({ name, file: name + '.glb', cls: 'animal' })), // Drive95 Sketchfab skins
   { name: 'dakghar', file: 'dakghar.glb', cls: 'building' },
   { name: 'house-a', file: 'house-a.glb', cls: 'building' },
 ];

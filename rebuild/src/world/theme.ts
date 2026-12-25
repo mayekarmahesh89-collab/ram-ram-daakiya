@@ -47,7 +47,7 @@
 //    never white (mirror of heroFallbackColour for the hero).
 import * as THREE from 'three';
 
-export type ThemeKind = 'cloth' | 'hide' | 'feather' | 'fodder';
+export type ThemeKind = 'cloth' | 'hide' | 'feather' | 'fodder' | 'plaster';
 
 /** Hero cloth recipe (assets HERO_MAT BalochHero) is the anchor;
  *  every other living surface stays within a whisper of it. */
@@ -64,6 +64,19 @@ export const THEME_RECIPE: Record<ThemeKind, {
   feather: { roughness: .94, envMapIntensity: .10, sheen: .16,
              sheenRoughness: .90, specularIntensity: .22 },
   fodder:  { roughness: .98, envMapIntensity: .08, sheen: .10,
+             sheenRoughness: .95, specularIntensity: .16 },
+  // Drive78 lane15: unmapped vertex-colour built world (merged
+  // props incl. haveli, knockables, house interiors, silhouettes)
+  // was the last unthemed family: MeshStandardMaterial roughness
+  // .92, envMapIntensity default 1.0 capped to .55 in main.ts
+  // (5.5x hero cloth .10), albedo never graded — haveli lime
+  // [.78,.68,.50] lum .688, house-interior cream [.86,.79,.64]
+  // lum .794, x1.08 bake noise on top, beside graded people
+  // capped at lum ~.68 with env .10. That is Ratin's "houses
+  // same/white, theme not matching" cell. Plaster sits between
+  // cloth and the GLB houses' env .35 (mapped, next cell):
+  // matte limewash/wood/cane, whisper of sheen, env .18.
+  plaster: { roughness: .94, envMapIntensity: .18, sheen: .06,
              sheenRoughness: .95, specularIntensity: .16 },
 };
 export const THEME_SHEEN_COLOUR = 0xffe0b8; // hero sheenColor
@@ -98,6 +111,16 @@ export function themeGradeHex(hex: number): THREE.Color {
   const c = new THREE.Color(hex);
   const [r, g, b] = themeGradeRGB(c.r, c.g, c.b);
   return new THREE.Color(r, g, b);
+}
+/** Grade for unmapped vertex-colour albedo (props/haveli/interior
+ *  bake). Same rusty grade as living surfaces; authored glow
+ *  (any channel >1.05, e.g. lamp globes [1.2,1,.62]) passes
+ *  through — >1 is emissive-look, not albedo, and capping it
+ *  would kill the only bright point in a dark interior. */
+export function themeGradePropsRGB(r: number, g: number, b: number):
+    [number, number, number] {
+  if (Math.max(r, g, b) > 1.05) return [r, g, b];
+  return themeGradeRGB(r, g, b);
 }
 /** GLSL twin of themeGradeRGB for shader-side palettes (animal
  *  coat chunk). Keep constants in sync — theme.test.ts pins both. */
@@ -161,6 +184,82 @@ export function attachThemeDetail(mat: THREE.Material, scale = 90) {
   const prevKey = mat.customProgramCacheKey?.bind(mat);
   mat.customProgramCacheKey = () =>
     `theme-detail-${scale}` + (prevKey ? `+${prevKey()}` : '');
+  return mat;
+}
+
+// Drive126 lane-npc: zone-aware NPC detail. attachThemeDetail's
+// isotropic hash grain treated face and kurta identically; the
+// hero atlas separates skin/cloth/hair per-pixel. Merged NPCs
+// carry aZone per vertex (assets mergeSkinned bake: 0 cloth,
+// 1 skin, 2 hair, 3 light cloth) so one material/one draw can
+// still read weave on cloth, fine grain on skin, streaks in
+// hair. Amps are LAW (test-pinned): detail must never out-shout
+// the baked dye or lift albedo toward white-clip; env response
+// stays themeMaterial cloth (.10 = hero, never above).
+export const NPC_DETAIL_LAW = {
+  clothWeaveAmp: .05,   // +-5% crosshatch
+  patternDarken: .14,   // check/stripe/border max darken
+  skinGrainAmp: .02,    // +-2% fine grain
+  hairStreakAmp: .06,   // +-6% strand streaks
+  lightWeaveAmp: .03,   // +-3% pagdi/pajama weave
+  wearDesat: .12,       // cloth-only dust desat at wear=1
+  fadeDist: 6,          // m, same fade as attachThemeDetail
+} as const;
+export function attachNpcDetail(mat: THREE.Material,
+    o: { seed: number; pattern: number; wear: number }) {
+  const prev = mat.onBeforeCompile;
+  const L = NPC_DETAIL_LAW;
+  mat.onBeforeCompile = (sh, renderer) => {
+    if (prev) prev(sh, renderer);
+    sh.uniforms.uNpcSeed = { value: o.seed };
+    sh.uniforms.uNpcPattern = { value: o.pattern };
+    sh.uniforms.uNpcWear = { value: o.wear };
+    sh.vertexShader = 'attribute float aZone;\n'
+      + 'varying vec3 vNpcPos; varying float vNpcZone;\n'
+      + sh.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n vNpcPos = position;'
+        + '\n vNpcZone = aZone;');
+    sh.fragmentShader = 'varying vec3 vNpcPos;\n'
+      + 'varying float vNpcZone;\n'
+      + 'uniform float uNpcSeed; uniform float uNpcPattern;\n'
+      + 'uniform float uNpcWear;\n'
+      + 'float npcHash(vec3 p) { return fract(sin(dot(p, '
+      + 'vec3(127.1, 311.7, 74.7)) + uNpcSeed) * 43758.5453); }\n'
+      + sh.fragmentShader.replace('#include <color_fragment>',
+        `#include <color_fragment>
+        { float fade = clamp(${L.fadeDist.toFixed(1)} / max(length(vViewPosition), 0.1), 0.0, 1.0);
+          vec3 p = vNpcPos;
+          if (vNpcZone < 0.5) { // cloth: weave + pattern + wear
+            float weave = sin(p.x * 420.0) * sin(p.y * 420.0);
+            float pat = 0.0;
+            if (uNpcPattern > 0.5 && uNpcPattern < 1.5)
+              pat = step(0.5, fract(p.x * 14.0)) * step(0.5, fract(p.y * 14.0));
+            else if (uNpcPattern > 1.5 && uNpcPattern < 2.5)
+              pat = step(0.72, fract(p.y * 18.0));
+            else if (uNpcPattern > 2.5)
+              pat = step(0.12, p.y) * step(p.y, 0.20)
+                  + step(1.35, p.y) * step(p.y, 1.45);
+            float grain = npcHash(floor(p * 110.0)) - 0.5;
+            diffuseColor.rgb *= 1.0 + (weave * ${L.clothWeaveAmp} + grain * 0.05) * fade;
+            diffuseColor.rgb *= 1.0 - min(pat, 1.0) * ${L.patternDarken} * fade;
+            float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+            diffuseColor.rgb = mix(diffuseColor.rgb,
+              vec3(lum) * vec3(1.05, 0.98, 0.88),
+              uNpcWear * ${L.wearDesat} * fade);
+          } else if (vNpcZone < 1.5) { // skin: fine grain only
+            float grain = npcHash(floor(p * 260.0)) - 0.5;
+            diffuseColor.rgb *= 1.0 + grain * ${L.skinGrainAmp * 2} * fade;
+          } else if (vNpcZone < 2.5) { // hair: strand streaks
+            float streak = sin(atan(p.x, p.z) * 36.0 + p.y * 90.0);
+            diffuseColor.rgb *= 1.0 + streak * ${L.hairStreakAmp} * fade;
+          } else { // light cloth: quiet weave, never brighter
+            float weave = sin(p.x * 420.0) * sin(p.y * 420.0);
+            diffuseColor.rgb *= 1.0 - abs(weave) * ${L.lightWeaveAmp} * fade;
+          } }`);
+  };
+  const prevKey = mat.customProgramCacheKey?.bind(mat);
+  mat.customProgramCacheKey = () =>
+    `npc-detail-${o.pattern}` + (prevKey ? `+${prevKey()}` : '');
   return mat;
 }
 

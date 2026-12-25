@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'; // Drive29 W12 poles+arms merge
-import { loadGLTF, reportLoadError } from './assets';
+import { loadGLTF, reportLoadError, decimateShadowGeometry } from './assets';
 import { makeTrees } from './trees';
 import { LOOP, BREAKERS, BREAKER_H, FIELD_RECTS, TRACKS, trackDist, CANAL_PROFILE, canalHeight, fordWeight, JOHAD, johadE, johadHeight, WATER_Y, CANAL_WATER_HALF_W, JOHAD_SHORE_E, FORD_X, CULVERT_X, CANAL_X, fieldRepeat, fieldRowSpacing, fieldRidgeOffsets, heightAt, surfaceAt, roadDist, groundHeight, roadSurfaceHeight, CROP_STATES, BUND_PROFILE, FIELD_TROUGH_Y, furrowHalfStrip, fieldEndFade, bundGapK, fieldVertexY, canalOff, terrainHeight } from './height';
 import { BUILDINGS, HAVELI, FOOTPRINTS, PROP_SPOTS, CHAUPAL_MOODHAS, MOODHA_H, SACRED_PEEPAL, TUBEWELL, HOUSE_COLLIDERS, placeholderSpec, censusBuilding, type BuildingPlacement, type CensusEntry } from './buildings';
@@ -9,16 +9,20 @@ import { register, unregister, update, registry, registryContacts, refreshLegacy
   type Collider, type ColliderInput, type Shape } from './colliders';
 import { dakgharWallSegments, interiorColliders, POSTBOX, DAKGHAR_STEPS, DAKGHAR_SIGNS, isPlinthTopTri, plinthTopRing, isDakgharDoorLeafTri, HAVELI_FLOOR } from './dakghar'; // w08 colliders + Drive34 GLB forecourt/signs + Drive35 plinth-top cut
 import { nextLod, nextTrim, silhouetteSpec, type LodState } from './houseLod'; // w08 + Drive43 trim cull
-import { HOUSE_INTERIOR_BOXES, HOUSE_DOOR, houseDoorWorld } from './houseInterior'; // Drive59 w01 enterable houses
+import { HOUSE_DOOR, houseDoorWorld, houseFrontDoorWorld,
+  houseInteriorBoxesFor, houseVariantColliders } from './houseInterior'; // Drive59 w01 + Drive126 variants/front door
+import { specBoxes, ALL_WALLS, SUPPORTS, ALL_DOORS, UPPER_DOORS,
+  FLOOR_Y, UPPER_Y, CEIL_Y } from './haveli2'; // Drive126 compound
 import { FAR_HUTS, HUT_BOXES, HUT_COLLIDERS, HUT_DOOR, hutDoorWorld } from './farHuts'; // Drive67 lane01 enterable far huts
 import { curveSigns } from './curveSigns'; // Drive43 w06 brake-for-curve boards
 import { CROP_CULL_M, CANOPY_DETAIL_CULL_M, gridCullKey,
-  GRID_CULL_NEAR_M, GRID_CULL_FAR_M } from './perfCull'; // Drive44 w02 + Drive64 lane14 grid cull
+  GRID_CULL_NEAR_M, GRID_CULL_FAR_M, SHADOW_PROXY_LAYER,
+  PROPS_SHADOW_CELL_M } from './perfCull'; // Drive44 w02 + Drive64 lane14 grid cull + Drive87 props shadow
 import { CropWake, WAKE_MAX, CROP_AMP_SARSON, CROP_AMP_STUBBLE,
   CROP_AMP_TUFT, CROP_PALETTE, cropInstanceTint, TUFT_TONES,
   TUFT_ROOT, TUFT_TIP, grassTuftTint,
   cropSwayGlsl } from './cropSway'; // Drive63 lane11 wind + wake
-import { THEME_RECIPE } from './theme'; // Drive68 rusty crop mats
+import { THEME_RECIPE, themeMaterial, themeGradePropsRGB } from './theme'; // Drive68 crop mats; Drive78 lane15 plaster unify
 import { propsChunkKey, PROPS_CHUNKS } from './propsChunk'; // Drive44 w15 props core+outer split
 import { makeProp, knockProp, stepProp, coneSpots, CONE_R, type PropState, type PropKind } from '../sim/roadProps'; // Drive62 lane04+lane05
 import { GOLDEN, SKY_DAY, SKY_DAWN, ENV_STOPS, envSunUv, glslVec3 } from './goldenLight'; // Drive57 w05 golden grade
@@ -1068,10 +1072,11 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
     // wall/porch/rail/posts hard, veranda+plinth steppable, roof
     // nonSolid overhead. Was one union OBB: invisible wall 2.14m
     // behind the back wall / 1.20m in front of the front wall.
-    for (const sp of HOUSE_COLLIDERS) {
+    // Drive126: + per-house variant partition/furniture colliders.
+    for (const sp of [...HOUSE_COLLIDERS, ...houseVariantColliders(b)]) {
       const wx = b.x + sp.cx * cos0 + sp.cz * sin0;
       const wz = b.z - sp.cx * sin0 + sp.cz * cos0;
-      const o = { stepUp: sp.stepUp, nonSolidReason: sp.nonSolidReason };
+      const o = { stepUp: sp.stepUp, nonSolidReason: sp.nonSolidReason, role: sp.role };
       if (sp.r !== undefined)
         regCircle(`${b.id}:${sp.name}`, wx, wz, sp.r, sp.y0, sp.y1,
           sp.cls, sp.material, b.url, o);
@@ -1087,21 +1092,25 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
     const door = houseDoorWorld(b);
     registerOpening({ id: `${b.id}-door`, x: door.x, z: door.z,
       dirX: door.dirX, dirZ: door.dirZ, width: HOUSE_DOOR.width });
+    const frontDoor = houseFrontDoorWorld(b);
+    registerOpening({ id: `${b.id}-front-door`, x: frontDoor.x,
+      z: frontDoor.z, dirX: frontDoor.dirX, dirZ: frontDoor.dirZ,
+      width: HOUSE_DOOR.width });
     {
       const geos: THREE.BufferGeometry[] = [];
-      for (const bx of HOUSE_INTERIOR_BOXES) {
+      for (const bx of houseInteriorBoxesFor(b)) {
         const g = new THREE.BoxGeometry(bx.w, bx.h, bx.d).toNonIndexed();
         g.translate(bx.x, bx.y, bx.z);
         const col: number[] = [];
         for (let i = 0; i < g.getAttribute('position').count; i++)
-          col.push(bx.c[0], bx.c[1], bx.c[2]);
+          col.push(...themeGradePropsRGB(bx.c[0], bx.c[1], bx.c[2])); // lane15: interior lime/cream lum .75/.79 ungraded -> rusty cap (lamp glow >1.05 passes)
         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         geos.push(g);
       }
       const merged = mergeGeometries(geos)!;
       merged.computeBoundingSphere();
       const interior = new THREE.Mesh(merged,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }));
+        themeMaterial('plaster', { name: 'theme-plaster-interior' })); // lane15 env .18, was default 1.0->.55 cap
       interior.name = `house-interior:${b.id}`;
       interior.position.set(b.x, 0, b.z); interior.rotation.y = b.rotY;
       interior.receiveShadow = true;
@@ -1218,6 +1227,48 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
         mm.geometry.computeBoundingSphere();
       });
     }
+    // Drive87 lane-perf: non-instanced building (dakghar) shadow
+    // exact-merge proxy. 12 cast prims paid 12 shadow draws for
+    // ~4.6k tris; one position-only merged mesh on
+    // SHADOW_PROXY_LAYER casts the identical depth (same tris,
+    // FrontSide like the treated prims, no alphaTest prims cast).
+    // Main prims castShadow=false; main camera never draws layer
+    // 1. Runs after the treat traverse below sets castShadow —
+    // see installBuildingShadowProxy call there.
+    const installBuildingShadowProxy = () => {
+      if (instanced) return;
+      m.updateWorldMatrix(true, true);
+      const casters: THREE.Mesh[] = [];
+      m.traverse(o => { const mm = o as THREE.Mesh;
+        if (mm.isMesh && mm.castShadow) casters.push(mm); });
+      if (casters.length < 3) return;
+      const parts: THREE.BufferGeometry[] = [];
+      for (const mm of casters) {
+        const src = mm.geometry.index
+          ? mm.geometry.toNonIndexed() : mm.geometry;
+        const pos = src.getAttribute('position');
+        const g = new THREE.BufferGeometry();
+        const arr = new Float32Array(pos.count * 3);
+        for (let i = 0; i < pos.count; i++) {
+          arr[i * 3] = pos.getX(i); arr[i * 3 + 1] = pos.getY(i);
+          arr[i * 3 + 2] = pos.getZ(i);
+        }
+        g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+        g.applyMatrix4(mm.matrixWorld); // m still at origin here
+        parts.push(g);
+      }
+      const merged = mergeGeometries(parts, false);
+      if (!merged) return; // prims keep casting, no visual change
+      merged.computeBoundingSphere();
+      const proxy = new THREE.Mesh(merged,
+        new THREE.MeshBasicMaterial({ side: THREE.FrontSide }));
+      proxy.name = `building-shadow-proxy:${b.id}`;
+      proxy.castShadow = true; proxy.receiveShadow = false;
+      proxy.frustumCulled = false; // landmark never culls (B9)
+      proxy.layers.set(SHADOW_PROXY_LAYER);
+      for (const mm of casters) mm.castShadow = false;
+      m.add(proxy);
+    };
     { // Clone per placement: GLTF cache shares materials across houses,
       // per-house tint on a shared material would recolour every house.
       const seen = new Map<THREE.Material, THREE.Material>();
@@ -1281,6 +1332,7 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
         }
       } });
     }
+    installBuildingShadowProxy(); // Drive87: after castShadow treat
     { // Drive31 w02 census root cause: shop.glb is the only
       // KHR_mesh_quantization asset; GLTFLoader denormalizes the
       // accessor min/max ([-1,1] in file) a second time, leaving
@@ -1345,18 +1397,31 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
           // z[-2.65,-2.5]) would seal the now-enterable doorway
           // visually; drop those tris from a cloned geometry (cache
           // shared) — houseInterior adds an open leaf inside instead.
-          if (/trim/.test(mat.name) && mm.geometry.index) {
+          // Drive126: same cut for the FRONT door bay x[-2.79,-1.55]
+          // y[.2,2.3] z[3.3,3.65] on every prim (wall + trim), so the
+          // porch door is a real aperture, not a leaf over solid wall.
+          // PROOF GATE: integrator must census dropped tris per prim;
+          // if the front wall is one quad spanning the bay (centroid
+          // outside it) this drops 0 and the bay must be tri-clipped
+          // before shipping — never ship a walk-through visual wall.
+          if (mm.geometry.index) {
             const src = mm.geometry, pos = src.getAttribute('position');
             const idx = src.index!.array, keep: number[] = [];
+            let droppedFront = 0;
             for (let k = 0; k + 2 < idx.length; k += 3) {
               let cx = 0, cy = 0, cz = 0;
               for (let j = 0; j < 3; j++) { const vi = idx[k + j];
                 cx += pos.getX(vi); cy += pos.getY(vi); cz += pos.getZ(vi); }
               cx /= 3; cy /= 3; cz /= 3;
-              if (cx > -3.05 && cx < -2.0 && cy > .3 && cy < 1.4 &&
-                  cz > -2.65 && cz < -2.5) continue;
+              if (/trim/.test(mat.name) && cx > -3.05 && cx < -2.0
+                  && cy > .3 && cy < 1.4 && cz > -2.65 && cz < -2.5)
+                continue;
+              if (cx > -2.79 && cx < -1.55 && cy > .2 && cy < 2.3
+                  && cz > 3.3 && cz < 3.65) { droppedFront++; continue; }
               keep.push(idx[k], idx[k + 1], idx[k + 2]);
             }
+            if (droppedFront > 0) console.warn(
+              `house front-door tri cut: ${mat.name} dropped ${droppedFront}`);
             if (keep.length < idx.length) {
               mm.geometry = src.clone(); mm.geometry.setIndex(keep);
             }
@@ -1440,7 +1505,7 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
         for (const v of g.getAttribute('position').array) spos.push(v);
         for (const v of g.getAttribute('normal').array) snor.push(v);
         for (let i = 0; i < g.getAttribute('position').count; i++)
-          scol.push(.72 * t[0], .62 * t[1], .50 * t[2]);
+          scol.push(...themeGradePropsRGB(.72 * t[0], .62 * t[1], .50 * t[2])); // lane15
       });
       const sgeo = new THREE.BufferGeometry();
       sgeo.setAttribute('position', new THREE.Float32BufferAttribute(spos, 3));
@@ -1448,8 +1513,8 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
       sgeo.setAttribute('color', new THREE.Float32BufferAttribute(scol, 3));
       sgeo.computeBoundingSphere();
       if (sgeo.boundingSphere) sgeo.boundingSphere.radius *= 1.1;
-      const sil = new THREE.Mesh(sgeo, new THREE.MeshStandardMaterial({
-        vertexColors: true, roughness: .95 }));
+      const sil = new THREE.Mesh(sgeo,
+        themeMaterial('plaster', { name: 'theme-plaster-silhouette' })); // lane15
       sil.name = `silhouette:${b.id}`;
       // OBB centre offset rotated into world, same formula as
       // placeholderSpec/regObb (houses cz=0 since Drive42 w12).
@@ -1466,8 +1531,11 @@ function placeGLB(scene: THREE.Scene, b: BuildingPlacement) {
     // veranda) would be a walk-into-clay mismatch — swap back to the
     // single union OBB that matches the placeholder visual.
     if (b.lods.includes('silhouette')) {
-      for (const sp of HOUSE_COLLIDERS) unregister(`${b.id}:${sp.name}`);
+      for (const sp of [...HOUSE_COLLIDERS,
+          ...houseVariantColliders(b)])
+        unregister(`${b.id}:${sp.name}`);
       unregisterOpening(`${b.id}-door`); // Drive59 w01: placeholder seals it
+      unregisterOpening(`${b.id}-front-door`);
       regObb(b.id, b.x + b.cx * cos0 + b.cz * sin0,
         b.z - b.cx * sin0 + b.cz * cos0, b.hw, b.hd, b.rotY, 0, b.h,
         'hard', 'brick', b.url);
@@ -1628,24 +1696,30 @@ export function buildWorld(scene: THREE.Scene,
       // = the old id/shape, census-stable where nothing crosses.
       const len = Math.hypot(bx - ax, bz - az);
       const steps = Math.max(1, Math.round(len));
-      let runStart = -1, run = 0;
-      const flush = (endStep: number) => {
+      let runStart = -1, run = 0, startedAtGap = false;
+      const flush = (endStep: number, atGap: boolean) => {
         if (runStart < 0) return;
-        const t0 = runStart / steps, t1 = endStep / steps;
-        regCapsule(`field-${fi}:bund-${e}${run ? `-${run + 1}` : ''}`,
-          ax + (bx - ax) * t0, az + (bz - az) * t0,
-          ax + (bx - ax) * t1, az + (bz - az) * t1,
-          .85, 0, .34, 'steppable', 'earth',
-          'bund ridge BUND_PROFILE crest .34', { stepUp: .35 });
-        run++; runStart = -1;
+        const trim = .85 / len;
+        const t0 = runStart / steps + (startedAtGap ? trim : 0);
+        const t1 = endStep / steps - (atGap ? trim : 0);
+        if (t1 > t0) {
+          regCapsule(`field-${fi}:bund-${e}${run ? `-${run + 1}` : ''}`,
+            ax + (bx - ax) * t0, az + (bz - az) * t0,
+            ax + (bx - ax) * t1, az + (bz - az) * t1,
+            .85, 0, .34, 'steppable', 'earth',
+            'bund ridge BUND_PROFILE crest .34', { stepUp: .35 });
+          run++;
+        }
+        runStart = -1; startedAtGap = false;
       };
       for (let s = 0; s < steps; s++) {
         const mx = ax + (bx - ax) * (s + .5) / steps;
         const mz = az + (bz - az) * (s + .5) / steps;
-        if (bundGapK(mx, mz) > .35) { if (runStart < 0) runStart = s; }
-        else flush(s);
+        if (bundGapK(mx, mz) > .35) {
+          if (runStart < 0) { runStart = s; startedAtGap = s > 0; }
+        } else flush(s, true);
       }
-      flush(steps);
+      flush(steps, false);
     }
   });
   regNonSolid('crop-plants', 0, 0, 215, 215, 0, 1.2, 'crop', // v08 ring450 belt
@@ -1670,7 +1744,11 @@ export function buildWorld(scene: THREE.Scene,
     const cx = Math.sin(bt) * LOOP.a, cz = Math.cos(bt) * LOOP.b;
     const heading = Math.atan2(LOOP.a * Math.cos(bt), -LOOP.b * Math.sin(bt));
     const lx = Math.cos(heading), lz = -Math.sin(heading);
-    const half = LOOP.roadHalf - .3;
+    // Drive126 lane WORLD: segment half 3.15 + r .55 = visual hump
+    // end 3.7 (cylinder length roadHalf*2-.6); was half 3.7, round
+    // cap reached 4.25 — .55m of invisible steppable tar on each
+    // shoulder past the drawn hump end.
+    const half = LOOP.roadHalf - .3 - .55;
     regCapsule(`speed-breaker-${bi}`, cx - lx * half, cz - lz * half,
       cx + lx * half, cz + lz * half, .55, 0, BREAKER_H,
       'steppable', 'tar', 'speed breaker hump', { stepUp: .35 });
@@ -1687,6 +1765,9 @@ export function buildWorld(scene: THREE.Scene,
   const sunDir = SUN_OFFSET.clone();
   const sun = new THREE.DirectionalLight(GOLDEN.sunColor, GOLDEN.sunIntensity);
   sun.position.copy(sunDir); sun.castShadow = true;
+  // Drive86: vehicle shadow proxies live on SHADOW_PROXY_LAYER
+  // (main camera never enables it, so they cast but never draw).
+  sun.shadow.camera.layers.enable(SHADOW_PROXY_LAYER);
   // Drive32 w03: shadow1024 option — 8MB vs 32MB at 2048 (RGBA8
   // colour + depth, Drive34), the lever that keeps VRAM <=96MB at
   // pr~0.924/1080p (vram.ts planRender; cap/pr call is Ratin's).
@@ -3078,7 +3159,7 @@ export function buildWorld(scene: THREE.Scene,
       // 115m) the cluster mass carries the silhouette. Clusters/
       // trunks stay uncapped: far canopy mass + trunk shadows.
       // Census budget: perfCull.ts.
-      const maxDist = im.name === 'trees-leafCards'
+      const maxDist = im.name.startsWith('trees-leafCards')
         || im.name === 'trees-branches' ? CANOPY_DETAIL_CULL_M : Infinity;
       registerCompactable(im, centres, radii, maxDist, im.castShadow);
     });
@@ -3248,7 +3329,11 @@ export function buildWorld(scene: THREE.Scene,
           new THREE.BoxGeometry(len, .07, .05), [.20, .13, .07])
           .applyMatrix4(dummy.matrix));
       }
-      regCapsule(r.id, r.ax, r.az, r.bx, r.bz, .12, 0, r.topY,
+      // Drive126 lane WORLD: r .06 = post half-width .055 + .005;
+      // was .12, protruding .065-.095m past the .11 posts / .05
+      // rails on both faces and .12m past each end post into the
+      // gate gap. thinM .06 stays inside the baad law cap (.15).
+      regCapsule(r.id, r.ax, r.az, r.bx, r.bz, .06, 0, r.topY,
         'hard', 'fence',
         `baad posts+rails top ${r.topY}m field-${r.field}`,
         { role: 'baad' });
@@ -3302,7 +3387,8 @@ export function buildWorld(scene: THREE.Scene,
         for (let i = 0; i < p.count; i++) {
           const n = .9 + .18 * fbm(p.getX(i) * 1.7 + p.getY(i) * 2.3, p.getZ(i) * 1.7);
           const b: RGB = old ? [old.getX(i), old.getY(i), old.getZ(i)] : [1, 1, 1];
-          col.push(c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n);
+          col.push(...themeGradePropsRGB(
+            c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n)); // lane15 rusty grade at the one props-soup choke point (haveli lime .688 -> ~.56)
         }
         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         geos.push(g);
@@ -3337,7 +3423,7 @@ export function buildWorld(scene: THREE.Scene,
     // crate .86 sq top .64 (stacked crate was r=0); cone/pole in stage 2.
     const PROP_SPECS: Record<string, LocalSpec[]> = {
       haystack: [{ name: 'stack', shape: { kind: 'circle', r: 1.69 },
-        y0: 0, y1: 3.2, cls: 'hard', material: 'straw' }],
+        y0: 0, y1: 3.2, cls: 'hard', material: 'straw', role: 'softstack' }],
       // Drive62 lane04: knockable = dynamic visual + onPushable
       // routing (colliders.ts); cls stays climbable/hard so hero
       // climb/support and NPC laws are unchanged.
@@ -3353,7 +3439,7 @@ export function buildWorld(scene: THREE.Scene,
       // stack. Hard like haystack; vehiclePushable flags the future
       // destructible hook (runtime still blocks vehicles today).
       dungStack: [{ name: 'stack', dx: .15, shape: { kind: 'obb', hw: 1.1, hd: .45 },
-        y0: 0, y1: 1.2, cls: 'hard', material: 'dung', vehiclePushable: true }],
+        y0: 0, y1: 1.2, cls: 'hard', material: 'dung', vehiclePushable: true, role: 'softstack' }],
       crate: [{ name: 'crate', shape: { kind: 'obb', hw: .43, hd: .43 },
         y0: 0, y1: .64, cls: 'climbable', material: 'wood', stepUp: .64,
         vehiclePushable: true, knockable: true }],
@@ -3361,7 +3447,7 @@ export function buildWorld(scene: THREE.Scene,
         y0: 0, y1: .85, cls: 'hard', material: 'burlap', vehiclePushable: true,
         knockable: true }],
       farHaystack: [{ name: 'stack', shape: { kind: 'circle', r: 1.74 },
-        y0: 0, y1: 3.1, cls: 'hard', material: 'straw' }],
+        y0: 0, y1: 3.1, cls: 'hard', material: 'straw', role: 'softstack' }],
       // Drive67 lane01: far huts are enterable — wall segments with
       // a real door gap + floor/furniture (farHuts.ts HUT_COLLIDERS),
       // was one solid 'walls' OBB sealing a painted door.
@@ -3369,7 +3455,8 @@ export function buildWorld(scene: THREE.Scene,
         name: sp.name, dx: sp.dx, dz: sp.dz,
         shape: { kind: 'obb' as const, hw: sp.hw, hd: sp.hd },
         y0: sp.y0, y1: sp.y1, cls: sp.cls, material: sp.material,
-        stepUp: sp.stepUp, nonSolidReason: sp.nonSolidReason })),
+        stepUp: sp.stepUp, nonSolidReason: sp.nonSolidReason,
+        role: sp.role })),
     };
     const wood: RGB = [.20, .12, .06], woodPale: RGB = [.32, .21, .11],
       rope: RGB = [.38, .29, .16], dungC: RGB = [.16, .11, .06];
@@ -3466,6 +3553,12 @@ export function buildWorld(scene: THREE.Scene,
     // Drive24 haveli (merged props draw, +0 draws, ~3.4k tris): two-storey
     // limewash landmark, veranda+arches, jharokha, chhatris, chaupal
     // chabutra in front. Local frame: front = +z, ground y=0.
+    // Drive126 compound: haveli2 specBoxes() draws every wall (outer
+    // shell with darwaza gap, ground+upper partitions, lintels,
+    // frames), gallery/upper floors, stairs, railing and tulsi in
+    // this same merged draw (+0 draws). The shipped hall shell boxes
+    // below are deleted where specBoxes replaces them — no coplanar
+    // double walls. Roof is four slabs around the open courtyard.
     const haveli = (add: Add) => {
       const lime: RGB = [.78, .68, .50], terra: RGB = [.55, .24, .13],
         must: RGB = [.72, .50, .14], neem: RGB = [.16, .28, .14],
@@ -3475,42 +3568,46 @@ export function buildWorld(scene: THREE.Scene,
       const B = (w: number, h: number, d: number, c: RGB,
         x: number, y: number, z: number, ry = 0, rx = 0) =>
         add(new THREE.BoxGeometry(w, h, d), c, M(x, y, z, rx, ry, 0));
-      B(16.6, .34, 7.6, dust, 0, .17, 0);               // plinth (w06: .34 = step-up contract)
-      // Drive29 w06 OPENING: main block is perimeter walls, not a solid
-      // box — centre door gap 1.76m wide, lintel above 3.5, interior
-      // hall with floor. Wall colliders mirror these boxes exactly.
-      B(7.12, 6.56, .35, lime, -4.44, 3.62, 3.325);     // front wall L
-      B(7.12, 6.56, .35, lime, 4.44, 3.62, 3.325);      // front wall R
-      B(16, 6.56, .35, lime, 0, 3.62, -3.325);          // back wall
-      B(.35, 6.56, 6.3, lime, -7.825, 3.62, 0);         // side wall L
-      B(.35, 6.56, 6.3, lime, 7.825, 3.62, 0);          // side wall R
-      B(1.76, 3.4, .35, lime, 0, 5.2, 3.325);           // door lintel 3.5..6.9
-      B(16, .25, 7, lime, 0, 6.9, 0);                   // roof slab
+      for (const bx of specBoxes())
+        B(bx.w, bx.h, bx.d, bx.c as RGB, bx.x, bx.y, bx.z);
+      B(16.6, .34, 13.6, dust, 0, .17, -3);             // compound plinth (.34 step-up contract)
+      B(1.76, 3.4, .35, lime, 0, 5.2, 3.325);           // darwaza lintel 3.5..6.9
+      // Roof slabs around the open courtyard x[-3.5,3.5] z[-5.5,.5].
+      B(16, .25, 3, lime, 0, 6.9, 2);                   // front range roof
+      B(16, .25, 4, lime, 0, 6.9, -7.5);                // back range roof
+      B(4.5, .25, 6, lime, -5.75, 6.9, -2.5);           // west range roof
+      B(4.5, .25, 6, lime, 5.75, 6.9, -2.5);            // east range roof
       B(15.3, .06, 6.3, dust, 0, .37, 0);               // interior floor
       B(2.2, .17, .7, dust, 0, .085, 3.95);             // door step
       // Terracotta dado as proud panels (was solid box across the door).
       B(7.28, 1.15, .1, terra, -4.44, 1.07, 3.53);
       B(7.28, 1.15, .1, terra, 4.44, 1.07, 3.53);
-      B(16.16, 1.15, .1, terra, 0, 1.07, -3.53);
-      B(.1, 1.15, 7.16, terra, -8.03, 1.07, 0);
-      B(.1, 1.15, 7.16, terra, 8.03, 1.07, 0);
-      B(16.3, .22, 7.3, terra, 0, 3.62, 0);             // string course
-      B(16.5, .3, 7.5, terra, 0, 6.95, 0);              // cornice
+      B(16.16, 1.15, .1, terra, 0, 1.07, -9.53);        // back dado
+      B(.1, 1.15, 13.16, terra, -8.03, 1.07, -3);       // west dado
+      B(.1, 1.15, 13.16, terra, 8.03, 1.07, -3);        // east dado
+      // String course + cornice as perimeter bands (never solid
+      // slabs over the courtyard).
+      for (const [w, d, x, z] of [[16.3, .3, 0, 3.5], [16.3, .3, 0, -9.5],
+          [.3, 13.3, -8, -3], [.3, 13.3, 8, -3]] as const)
+        B(w, .22, d, terra, x, 3.62, z);
+      for (const [w, d, x, z] of [[16.5, .5, 0, 3.5], [16.5, .5, 0, -9.5],
+          [.5, 13.5, -8, -3], [.5, 13.5, 8, -3]] as const)
+        B(w, .3, d, terra, x, 6.95, z);
       B(15.2, .16, 1.9, terra, 0, 3.78, 4.05);          // veranda chhajja
       // Kangura parapet merlons, front/back/sides.
-      for (let x = -7.5; x <= 7.51; x += 1) for (const sz of [-1, 1])
-        B(.45, .55, .18, lime, x, 7.37, sz * 3.55);
-      for (let z = -2.5; z <= 2.51; z += 1) for (const sx of [-1, 1])
+      for (let x = -7.5; x <= 7.51; x += 1) for (const mz of [3.55, -9.55])
+        B(.45, .55, .18, lime, x, 7.37, mz);
+      for (let z = -8.5; z <= 2.51; z += 1) for (const sx of [-1, 1])
         B(.18, .55, .45, lime, sx * 7.9, 7.37, z);
-      // Corner chhatris (front pair): 4 columns + dome + brass finial.
-      for (const sx of [-1, 1]) {
+      // Corner chhatris (front + back pairs): columns + dome + finial.
+      for (const sx of [-1, 1]) for (const cz2 of [2.9, -8.9]) {
         for (const ox of [-.55, .55]) for (const oz of [-.55, .55])
           add(new THREE.CylinderGeometry(.09, .11, 1.1, 7), lime,
-            M(sx * 7.2 + ox, 7.65, 2.9 + oz));
-        B(1.7, .14, 1.7, terra, sx * 7.2, 8.27, 2.9);
+            M(sx * 7.2 + ox, 7.65, cz2 + oz));
+        B(1.7, .14, 1.7, terra, sx * 7.2, 8.27, cz2);
         add(new THREE.SphereGeometry(.88, 12, 7, 0, Math.PI * 2, 0, Math.PI / 2),
-          terra, M(sx * 7.2, 8.34, 2.9, 0, 0, 0, 1, .82, 1));
-        add(new THREE.SphereGeometry(.13, 8, 6), brass, M(sx * 7.2, 9.18, 2.9));
+          terra, M(sx * 7.2, 8.34, cz2, 0, 0, 0, 1, .82, 1));
+        add(new THREE.SphereGeometry(.13, 8, 6), brass, M(sx * 7.2, 9.18, cz2));
       }
       // Veranda: 6 columns, capitals, arches between (torus upper half).
       for (let i = 0; i < 6; i++) {
@@ -3538,7 +3635,7 @@ export function buildWorld(scene: THREE.Scene,
       };
       for (const x of [-5, -2.5, 2.5, 5]) win(x, 2.15, 1.1, 1.6);   // ground
       for (const x of [-6.25, -3.75, 3.75, 6.25]) win(x, 5.25, 1.0, 1.5); // upper
-      for (const sx of [-1, 1]) for (const z of [-1.8, 1.8]) {      // sides
+      for (const sx of [-1, 1]) for (const z of [-7.5, -4, -1.8, 1.8]) { // sides
         B(.12, 1.5, 1.0, dark, sx * 8.03, 2.6, z);
         B(.12, 1.3, .9, dark, sx * 8.03, 5.3, z);
       }
@@ -3554,11 +3651,11 @@ export function buildWorld(scene: THREE.Scene,
       add(new THREE.SphereGeometry(.11, 8, 6), brass, M(0, 7.12, 4.05));
       // Roof life: sintex tank + dish. East clothesline (yard detail).
       add(new THREE.CylinderGeometry(.78, .78, 1.15, 12), [.04, .07, .05],
-        M(-5.5, 7.68, -1.6));
-      add(new THREE.ConeGeometry(.85, .3, 12), [.06, .09, .06], M(-5.5, 8.4, -1.6));
-      add(new THREE.CylinderGeometry(.04, .04, 1.0, 6), khaki, M(5.8, 7.6, -2));
+        M(-5.5, 7.68, -7.6));
+      add(new THREE.ConeGeometry(.85, .3, 12), [.06, .09, .06], M(-5.5, 8.4, -7.6));
+      add(new THREE.CylinderGeometry(.04, .04, 1.0, 6), khaki, M(5.8, 7.6, -8));
       add(new THREE.ConeGeometry(.58, .26, 12), [.5, .5, .47],
-        M(5.8, 8.2, -1.85, 1.05));
+        M(5.8, 8.2, -7.85, 1.05));
       for (const sz of [-1, 1])
         add(new THREE.CylinderGeometry(.035, .045, 2.6, 6), dust, M(9.4, 1.3, sz * 2));
       B(.03, .03, 4.0, dark, 9.4, 2.52, 0);
@@ -3568,7 +3665,9 @@ export function buildWorld(scene: THREE.Scene,
       // Chaupal chabutra in front + centre steps (collider in P0d).
       B(10.4, .32, 3.4, dust, 0, .16, 6.7);
       B(10.55, .14, 3.55, terra, 0, .07, 6.7);
-      B(2.2, .16, .7, dust, 0, .08, 8.75);
+      // Drive126 porch-ramp step tiers at the darwaza bay.
+      B(3.4, .213, .4, dust, 0, .1065, 8.6);
+      B(3.8, .107, .4, dust, 0, .0535, 9.0);
       // Drive34 interior dressing: the hall was bare lime planes
       // (inner faces x=+-7.65, z=+-3.15, floor top .40, ceiling
       // underside 3.51 = string-course slab). Same merged props
@@ -3583,10 +3682,12 @@ export function buildWorld(scene: THREE.Scene,
       // Terracotta dado + wood skirting cap + mustard/post frieze
       // on all four inner faces (front dado split around the door
       // gap and the open leaves at x=+-1.35).
-      B(15.3, .92, .08, terra, 0, .86, -3.11);
-      B(15.3, .07, .11, woodI, 0, 1.355, -3.095);
-      B(15.3, .30, .06, must, 0, 3.18, -3.12);
-      B(15.3, .09, .06, post, 0, 2.96, -3.12);
+      // Drive126: back dressing moves to the back-range courtyard
+      // face (z=-5.5 wall); the old hall back wall at z=-3.325 is gone.
+      B(11.15, .92, .08, terra, 2.075, .86, -5.41);
+      B(11.15, .07, .11, woodI, 2.075, 1.355, -5.395);
+      B(11.15, .30, .06, must, 2.075, 3.18, -5.42);
+      B(11.15, .09, .06, post, 2.075, 2.96, -5.42);
       B(15.3, .30, .06, must, 0, 3.18, 3.12);
       B(15.3, .09, .06, post, 0, 2.96, 3.12);
       for (const sx of [-1, 1]) {
@@ -3599,13 +3700,13 @@ export function buildWorld(scene: THREE.Scene,
       }
       // Pilasters break the remaining beige spans (back + sides).
       for (const px of [-3, 0, 3])
-        B(.30, 3.11, .07, limeDark, px, 1.955, -3.115);
+        B(.30, 3.11, .07, limeDark, px, 1.955, -5.415);
       for (const sx of [-1, 1]) for (const pz of [-3, 0, 3])
         B(.07, 3.11, .30, limeDark, sx * 7.615, 1.955, pz);
-      // Ceiling: wood beams under the slab + cream panels between.
-      for (const bx of [-6, -3, 0, 3, 6]) B(.24, .26, 6.3, woodI, bx, 3.38, 0);
+      // Ceiling beams/panels: front range only (courtyard is open sky).
+      for (const bx of [-6, -3, 0, 3, 6]) B(.24, .26, 2.65, woodI, bx, 3.38, 1.825);
       for (const bx of [-4.5, -1.5, 1.5, 4.5])
-        B(2.66, .05, 6.24, creamI, bx, 3.485, 0);
+        B(2.66, .05, 2.6, creamI, bx, 3.485, 1.825);
       // Interior window frames + closed neem shutters, aligned with
       // the exterior windows (front x=+-2.5/+-5 y2.15, sides z=+-1.8
       // y2.6): from inside these walls were blank lime.
@@ -3668,13 +3769,13 @@ export function buildWorld(scene: THREE.Scene,
       B(.42, .07, .30, post, 2.45, 1.055, -.75);
       B(.36, .06, .26, creamI, 2.45, 1.12, -.75);
       add(new THREE.CylinderGeometry(.09, .12, .24, 10), brass, M(3.05, 1.14, -.62));
-      // Framed paintings (back wall) + calendar posters (front wall,
+      // Framed paintings (back-range courtyard wall) + calendar posters (front wall,
       // between windows): frame/canvas/motif layers, each proud.
       for (const [px, c1] of [[-1.8, indigo], [1.8, must]] as const) {
-        B(1.08, 1.38, .06, woodI, px, 2.25, -3.12);
-        B(.92, 1.22, .04, creamI, px, 2.25, -3.085);
-        B(.92, .34, .03, c1, px, 2.62, -3.06);
-        B(.5, .5, .03, post, px, 2.02, -3.06);
+        B(1.08, 1.38, .06, woodI, px, 2.25, -5.42);
+        B(.92, 1.22, .04, creamI, px, 2.25, -5.385);
+        B(.92, .34, .03, c1, px, 2.62, -5.36);
+        B(.5, .5, .03, post, px, 2.02, -5.36);
       }
       for (const sx of [-1, 1]) {
         B(.72, 1.0, .05, creamI, sx * 3.75, 2.2, 3.125);
@@ -3781,38 +3882,63 @@ export function buildWorld(scene: THREE.Scene,
         && Math.hypot(k.homeX - c.homeX, k.homeZ - c.homeZ) < 1);
       if (sup) c.supportId = sup.id;
     }
-    // Haveli wall-segment colliders mirror the w06 wall boxes; the
-    // 1.76m centre gap is a registered opening (probe door row).
+    // Drive126 haveli compound colliders: generated from haveli2
+    // ALL_WALLS (outer + ground/upper partitions, door gaps cut) and
+    // SUPPORTS (gallery/upper floors, stair treads, railing, tulsi)
+    // so visual = collider by construction. The 1.76m darwaza gap
+    // is a registered opening (probe door row); internal door leaves
+    // are dynamic in main.ts (HAVELI_LEAVES).
     place('haveli', HAVELI.x, HAVELI.z, 0, 1, [
-      { name: 'plinth', shape: { kind: 'obb', hw: 8.3, hd: 3.8 },
+      { name: 'plinth', dz: -3.15, shape: { kind: 'obb', hw: 8.3, hd: 6.65 },
         y0: 0, y1: .34, cls: 'steppable', material: 'mud', stepUp: .35 },
+      { name: 'plinth-front-w', dx: -5, dz: 3.65, shape: { kind: 'obb', hw: 3.3, hd: .15 },
+        y0: 0, y1: .34, cls: 'steppable', material: 'mud', stepUp: .35 },
+      { name: 'plinth-front-e', dx: 5, dz: 3.65, shape: { kind: 'obb', hw: 3.3, hd: .15 },
+        y0: 0, y1: .34, cls: 'steppable', material: 'mud', stepUp: .35 },
+      { name: 'plinth-bay', dz: 3.65, shape: { kind: 'obb', hw: 1.7, hd: .15 },
+        y0: 0, y1: .34, cls: 'steppable', material: 'mud', stepUp: .35,
+        role: 'porch-ramp' },
       // Drive66 lane04: interior floor slab support (visual top
       // .40); without it feet sank 6cm to the plinth top .34.
-      { name: 'floor', shape: { kind: 'obb', hw: HAVELI_FLOOR.hw,
+      { name: 'floor', dz: -3, shape: { kind: 'obb', hw: HAVELI_FLOOR.hw,
           hd: HAVELI_FLOOR.hd },
         y0: .34, y1: HAVELI_FLOOR.top, cls: 'steppable',
         material: 'mud', stepUp: .35 },
-      { name: 'wall-front-l', dx: -4.44, dz: 3.325, shape: { kind: 'obb', hw: 3.56, hd: .175 },
-        y0: .34, y1: 6.9, cls: 'hard', material: 'brick' },
-      { name: 'wall-front-r', dx: 4.44, dz: 3.325, shape: { kind: 'obb', hw: 3.56, hd: .175 },
-        y0: .34, y1: 6.9, cls: 'hard', material: 'brick' },
-      { name: 'wall-back', dz: -3.325, shape: { kind: 'obb', hw: 8, hd: .175 },
-        y0: .34, y1: 6.9, cls: 'hard', material: 'brick' },
-      { name: 'wall-side-l', dx: -7.825, shape: { kind: 'obb', hw: .175, hd: 3.15 },
-        y0: .34, y1: 6.9, cls: 'hard', material: 'brick' },
-      { name: 'wall-side-r', dx: 7.825, shape: { kind: 'obb', hw: .175, hd: 3.15 },
-        y0: .34, y1: 6.9, cls: 'hard', material: 'brick' },
+      ...ALL_WALLS.map((w): LocalSpec => ({
+        name: `wall-${w.id}`, dx: (w.x0 + w.x1) / 2,
+        dz: (w.z0 + w.z1) / 2,
+        shape: { kind: 'obb', hw: (w.x1 - w.x0) / 2,
+          hd: (w.z1 - w.z0) / 2 },
+        y0: w.y0, y1: w.y1, cls: 'hard', material: 'brick' })),
+      ...SUPPORTS.map((s): LocalSpec => ({
+        name: `sup-${s.id}`, dx: (s.x0 + s.x1) / 2,
+        dz: (s.z0 + s.z1) / 2,
+        shape: { kind: 'obb', hw: (s.x1 - s.x0) / 2,
+          hd: (s.z1 - s.z0) / 2 },
+        y0: s.y0, y1: s.y1, cls: s.cls, material: 'concrete',
+        stepUp: s.stepUp })),
+      ...ALL_DOORS.filter(d => d.id !== 'darwaza').map((d): LocalSpec => {
+        const upper = UPPER_DOORS.includes(d);
+        const y0 = (upper ? UPPER_Y : FLOOR_Y) + d.height;
+        return { name: `lintel-${d.id}`, dx: d.x, dz: d.z,
+          shape: { kind: 'obb',
+            hw: d.wall === 'x' ? d.width / 2 : .09,
+            hd: d.wall === 'z' ? d.width / 2 : .09 },
+          y0, y1: upper ? CEIL_Y : UPPER_Y, cls: 'nonSolid',
+          material: 'brick',
+          nonSolidReason: 'haveli door lintel above head clearance' };
+      }),
       { name: 'lintel', dz: 3.325, shape: { kind: 'obb', hw: .88, hd: .175 },
         y0: 3.5, y1: 6.9, cls: 'nonSolid', material: 'brick',
         nonSolidReason: 'door lintel above 3.5m head clearance' },
-      { name: 'roof', shape: { kind: 'obb', hw: 8.25, hd: 3.75 },
+      { name: 'roof', dz: -3, shape: { kind: 'obb', hw: 8.25, hd: 6.75 },
         y0: 6.9, y1: 9.3, cls: 'nonSolid', material: 'brick',
         nonSolidReason: 'cornice/parapet/chhatri roof furniture overhead' },
       // door leaves: dynamic colliders in main.ts (Drive63 lane10
       // removed static duplicates; shut leaf blocks, open clears).
       { name: 'door-step', dz: 3.95, shape: { kind: 'obb', hw: 1.1, hd: .35 },
         y0: 0, y1: .17, cls: 'steppable', material: 'mud', stepUp: .35 },
-      { name: 'interior', shape: { kind: 'obb', hw: 7.65, hd: 3.15 },
+      { name: 'interior', dz: -3, shape: { kind: 'obb', hw: 7.65, hd: 6.15 },
         y0: .34, y1: 3, cls: 'trigger', material: 'brick',
         entity: 'haveli-interior' },
       ...[-6.25, -3.75, -1.25, 1.25, 3.75, 6.25].map((cx, i): LocalSpec => ({
@@ -3825,11 +3951,21 @@ export function buildWorld(scene: THREE.Scene,
       { name: 'jharokha', dz: 4.02, shape: { kind: 'obb', hw: 1.35, hd: .55 },
         y0: 4.3, y1: 6.9, cls: 'nonSolid', material: 'brick',
         nonSolidReason: 'jharokha balcony overhead' },
-      { name: 'chabutra', dz: 6.7, shape: { kind: 'obb', hw: 5.2, hd: 1.7 },
+      { name: 'chabutra-w', dx: -3.45, dz: 6.7, shape: { kind: 'obb', hw: 1.75, hd: 1.7 },
         y0: 0, y1: .32, cls: 'steppable', material: 'mud', stepUp: .35,
         entity: 'chaupal' },
-      { name: 'chabutra-steps', dz: 8.75, shape: { kind: 'obb', hw: 1.1, hd: .35 },
-        y0: 0, y1: .16, cls: 'steppable', material: 'mud', stepUp: .35 },
+      { name: 'chabutra-e', dx: 3.45, dz: 6.7, shape: { kind: 'obb', hw: 1.75, hd: 1.7 },
+        y0: 0, y1: .32, cls: 'steppable', material: 'mud', stepUp: .35,
+        entity: 'chaupal' },
+      { name: 'chabutra-bay', dz: 6.7, shape: { kind: 'obb', hw: 1.7, hd: 1.7 },
+        y0: 0, y1: .32, cls: 'steppable', material: 'mud', stepUp: .35,
+        entity: 'chaupal', role: 'porch-ramp' },
+      { name: 'chabutra-step-2', dz: 8.6, shape: { kind: 'obb', hw: 1.7, hd: .2 },
+        y0: 0, y1: .213, cls: 'steppable', material: 'mud', stepUp: .35,
+        role: 'porch-ramp' },
+      { name: 'chabutra-step-1', dz: 9.0, shape: { kind: 'obb', hw: 1.9, hd: .2 },
+        y0: 0, y1: .107, cls: 'steppable', material: 'mud', stepUp: .35,
+        role: 'porch-ramp' },
       // Drive67 lane10: thin poles snap for a gaadi (breakaway),
       // hero/NPC still blocked. Same law as curve signs.
       { name: 'clothesline-pole-l', dx: 9.4, dz: -2, shape: { kind: 'circle', r: .045 },
@@ -3842,24 +3978,24 @@ export function buildWorld(scene: THREE.Scene,
       // (local frame; floor top .40). Wall panels/frieze/pilasters/
       // shutters are flush dressing on the existing wall colliders.
       { name: 'charpai-w', dx: -7.02, dz: -1.15, shape: { kind: 'obb', hw: .52, hd: 1.02 },
-        y0: .4, y1: .95, cls: 'climbable', material: 'wood', stepUp: .55 },
+        y0: .4, y1: .95, cls: 'climbable', material: 'wood', stepUp: .55, role: 'smallprop' },
       { name: 'charpai-e', dx: 7.02, dz: 1.05, shape: { kind: 'obb', hw: .52, hd: 1.02 },
-        y0: .4, y1: .95, cls: 'climbable', material: 'wood', stepUp: .55 },
+        y0: .4, y1: .95, cls: 'climbable', material: 'wood', stepUp: .55, role: 'smallprop' },
       { name: 'almari', dx: 5.6, dz: -2.87, shape: { kind: 'obb', hw: 1.18, hd: .32 },
         y0: .4, y1: 2.83, cls: 'hard', material: 'wood' },
       { name: 'shelf', dx: -5.4, dz: -2.9, shape: { kind: 'obb', hw: 1.06, hd: .28 },
         y0: .4, y1: 2.69, cls: 'hard', material: 'wood' },
       { name: 'trunk', dx: -2.9, dz: -2.78, shape: { kind: 'obb', hw: .79, hd: .36 },
-        y0: .4, y1: 1.11, cls: 'hard', material: 'wood' },
+        y0: .4, y1: 1.11, cls: 'hard', material: 'wood', role: 'smallprop' },
       { name: 'chauki', dx: 2.7, dz: -.7, shape: { kind: 'obb', hw: .6, hd: .4 },
-        y0: .4, y1: 1.02, cls: 'hard', material: 'wood' },
+        y0: .4, y1: 1.02, cls: 'hard', material: 'wood', role: 'smallprop' },
       { name: 'rug', dz: -.25, shape: { kind: 'obb', hw: 2.35, hd: 1.65 },
         y0: .4, y1: .44, cls: 'nonSolid', material: 'rope',
         nonSolidReason: 'rug over interior floor; floor/plinth carry support' },
       { name: 'lamp', dz: -.25, shape: { kind: 'circle', r: .34 },
         y0: 2.63, y1: 3.51, cls: 'nonSolid', material: 'iron',
         nonSolidReason: 'hanging lamp overhead, shade bottom 2.77m' },
-      { name: 'beams', shape: { kind: 'obb', hw: 7.65, hd: 3.15 },
+      { name: 'beams', dz: 1.825, shape: { kind: 'obb', hw: 7.65, hd: 1.325 },
         y0: 3.25, y1: 3.51, cls: 'nonSolid', material: 'wood',
         nonSolidReason: 'ceiling beams/panels overhead, walls block below' },
     ], haveli);
@@ -3918,7 +4054,8 @@ export function buildWorld(scene: THREE.Scene,
             pp.getZ(i) * 1.7);
           const b: RGB = old ? [old.getX(i), old.getY(i), old.getZ(i)]
             : [1, 1, 1];
-          col.push(c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n);
+          col.push(...themeGradePropsRGB(
+            c[0] * b[0] * n, c[1] * b[1] * n, c[2] * b[2] * n)); // lane15: knockables match the static soup they left
         }
         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         parts.push(g);
@@ -3935,7 +4072,7 @@ export function buildWorld(scene: THREE.Scene,
       geo.setAttribute('normal', new THREE.Float32BufferAttribute(tNor, 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(tCol, 3));
       const mesh = new THREE.InstancedMesh(geo,
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .92 }),
+        themeMaterial('plaster', { name: 'theme-plaster-knockable' }), // lane15
         dynCount[kind] ?? 0);
       mesh.name = `knockable-${kind}`;
       mesh.castShadow = true; mesh.receiveShadow = true;
@@ -4065,6 +4202,19 @@ export function buildWorld(scene: THREE.Scene,
         { name: 'pole', shape: { kind: 'circle', r: .15 },
           y0: 0, y1: 2.45, cls: 'hard', material: 'wood',
           role: 'breakaway' }, // Drive67 lane10: scarecrow in the field snaps, not a wall
+        // Drive126 lane WORLD: dhoti cone (r .34, y .40-1.25) and
+        // shirt torso (.52x.30, y 1.22-1.94) had NO collider — hero/
+        // NPC/horse clipped .11-.19m into the body either side of
+        // the r .15 pole (ghost prop). smallprop keeps gaadi on the
+        // push law (spans .90/.72 <= 1.05, thin .30/.15, fp .30);
+        // pole breakaway unchanged. Sleeves/hands y>=1.55 stay
+        // nonSolid arms below (above hero head clearance).
+        { name: 'dhoti', shape: { kind: 'circle', r: .30 },
+          y0: .35, y1: 1.25, cls: 'hard', material: 'cloth',
+          role: 'smallprop' },
+        { name: 'torso', shape: { kind: 'obb', hw: .26, hd: .15 },
+          y0: 1.22, y1: 1.94, cls: 'hard', material: 'cloth',
+          role: 'smallprop' },
         { name: 'arms', shape: { kind: 'capsule', ax: -.85, az: 0, bx: .85, bz: 0, r: .2 },
           y0: 1.55, y1: 2.1, cls: 'nonSolid', material: 'cloth',
           nonSolidReason: 'scarecrow sleeves/straw hands above head clearance' },
@@ -4380,15 +4530,15 @@ export function buildWorld(scene: THREE.Scene,
       ...CHAUPAL_MOODHAS.map((m, i): LocalSpec => ({
         name: `moodha-${i}`, dx: m.x + 2, dz: m.z - 44.7,
         shape: { kind: 'circle', r: .30 }, y0: .32, y1: .32 + MOODHA_H,
-        cls: 'climbable', material: 'cane', stepUp: .45,
+        cls: 'climbable', material: 'cane', stepUp: .45, role: 'smallprop',
         entity: `seat:chaupal-moodha-${i}` })),
       { name: 'hookah', dx: .15, dz: .7, shape: { kind: 'circle', r: .42 },
-        y0: .32, y1: 1.29, cls: 'hard', material: 'brass',
+        y0: .32, y1: 1.29, cls: 'hard', material: 'brass', role: 'smallprop',
         entity: 'interact:hookah' },
       { name: 'chai-tray', dx: .95, dz: 1.25, shape: { kind: 'circle', r: .30 },
-        y0: .32, y1: .68, cls: 'hard', material: 'brass' },
+        y0: .32, y1: .68, cls: 'hard', material: 'brass', role: 'smallprop' },
       { name: 'lota', dx: 2.45, dz: 1.30, shape: { kind: 'circle', r: .14 },
-        y0: .32, y1: .59, cls: 'hard', material: 'iron' },
+        y0: .32, y1: .59, cls: 'hard', material: 'iron', role: 'smallprop' },
     ], chaupalDetail);
 
     // Sacred peepal ring: brick chabutra around the trunk (tree itself
@@ -4501,7 +4651,7 @@ export function buildWorld(scene: THREE.Scene,
       }
       // Washing slabs tilted into the ghat water + ghada pots on rim.
       for (const [lx, lz, ry] of [[-8.55, -1.5, .2], [-8.8, 1.6, -.15]] as const)
-        add(new THREE.BoxGeometry(1.15, .13, .85), [.52, .50, .45],
+        add(new THREE.BoxGeometry(1.15, .13, .85), [.18, .16, .13], // laneN rusty grey wash slab
           M(lx, johadHeight(JOHAD.x + lx, JOHAD.z + lz) + .10, lz, .16, ry, 0));
       for (const [lx, lz, tip] of [[-9.7, 2.9, 0], [-9.25, 3.35, 0],
         [-9.85, 2.35, 1.35]] as const) {
@@ -4654,7 +4804,11 @@ export function buildWorld(scene: THREE.Scene,
       g.computeVertexNormals();
       return g;
     };
-    const stoneTones: RGB[] = [[.52, .48, .42], [.6, .54, .44], [.44, .42, .4], [.66, .58, .46]];
+    // Drive79 laneN: rusty grey-brown, NOT white. Old tones
+    // (.44-.66 linear = .70-.84 sRGB) read as white rocks in sun
+    // (Ratin). These are linear values like every other prop
+    // (wood .20): sRGB ~.38-.52, warm grey with rust/dust cast.
+    const stoneTones: RGB[] = [[.15, .12, .09], [.19, .14, .10], [.11, .10, .09], [.23, .16, .11]];
     let stones = 0;
     for (let i = 0; i < 520 && stones < 240; i++) {
       let x: number, z: number;
@@ -4676,7 +4830,16 @@ export function buildWorld(scene: THREE.Scene,
       if (trackDist(x, z).d < 2.6) continue;
       if (Math.abs(x) <= CANAL_X
         && Math.abs(z - 3 * Math.sin(Math.PI * x / LOOP.a)) < 6.2) continue;
-      const sc = .09 + Math.pow(hash2(i, 136.3), 2) * .24;
+      // Drive79 laneN size census/fix: was sc .09-.33 (h .08-.29,
+      // r=sc) for ALL ~240 — a third of them axle-height walls
+      // for a scooter, and no rock was honestly large. Now ~13/14
+      // are SMALL (sc .07-.24, h .06-.21: roll/bump per-tyre for
+      // every gaadi, obstacle.ts stoneBumpM) and ~1/14 (~17) are
+      // LARGE boulders (sc .30-.38, h .26-.33, r .30-.38: block
+      // light gaadi, tractor/truck/pickup/lorry climb with lift).
+      const large = stones % 14 === 13;
+      const sc = large ? .30 + hash2(i, 136.3) * .08
+        : .07 + Math.pow(hash2(i, 136.3), 2) * .17;
       place(`stone-${stones}`, x, z, hash2(i, 137.9) * Math.PI * 2, sc,
         [{ name: 'stone', shape: { kind: 'circle', r: 1 }, y0: 0, y1: .87,
            cls: 'steppable', material: 'stone', stepUp: .35 }], (add) => {
@@ -4701,10 +4864,45 @@ export function buildWorld(scene: THREE.Scene,
       propStates.push(makeProp('cone', `${cs.id}:cone`, cs.x, cs.z,
         { idx: i }));
     });
-    coneMesh = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(.32, .75, 12),
-      new THREE.MeshStandardMaterial({ color: 0xb84a12, roughness: .7 }), 8);
+    // Drive80 laneG: a traffic cone, not a party hat. Was one
+    // ConeGeometry(.32,.75) in solid glossy orange — no base
+    // flange, no reflective band, 8 identical instances, glossier
+    // (rough .7) than every rusty prop around it. Same total
+    // .75m height / centred origin / collider / syncProp law;
+    // truncated body + square base + faded cream band (rusty
+    // palette, not fresh white), vertex colours, dusty rough
+    // .82, env .25 (props family), per-instance warm tint like
+    // the other knockable kinds. Still 1 draw + 1 shadow.
+    const conePart = (geo: THREE.BufferGeometry,
+        c: [number, number, number], y: number) => {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      g.translate(0, y, 0);
+      const n = g.getAttribute('position').count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set(c, i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      return g;
+    };
+    const coneGeo = mergeGeometries([
+      conePart(new THREE.BoxGeometry(.40, .045, .40),
+        [.42, .15, .05], -.3525),               // base flange
+      conePart(new THREE.CylinderGeometry(.065, .235, .73, 14),
+        [.55, .20, .06], .01),                  // truncated body
+      conePart(new THREE.CylinderGeometry(.132, .171, .16, 14, 1, true),
+        [.72, .66, .52], .02),                  // faded band, ~7mm proud
+    ])!;
+    coneMesh = new THREE.InstancedMesh(coneGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true,
+        roughness: .82, envMapIntensity: .25 }), 8);
     coneMesh.castShadow = true; coneMesh.name = 'knockable-cones';
+    { const tint = new THREE.Color();
+      coneSpots(LOOP.b).forEach((cs, i) => {
+        const h = hash2(cs.x * 3.1, cs.z * 2.7);
+        tint.setRGB(.88 + .2 * h, .86 + .18 * h, .84 + .16 * h);
+        coneMesh!.setColorAt(i, tint);
+      });
+      if (coneMesh.instanceColor) coneMesh.instanceColor.needsUpdate = true;
+    }
     scene.add(coneMesh); updateRoadProps(0);
     // Integrator: w12 merged B11 backing plane DELETED — w08 enterable
     // Dakghar removed it because it blocked the doorway.
@@ -4734,8 +4932,8 @@ export function buildWorld(scene: THREE.Scene,
       const cz = (pos[t * 9 + 2] + pos[t * 9 + 5] + pos[t * 9 + 8]) / 3;
       buckets.get(propsChunkKey(cx, cz))!.push(t);
     }
-    const propsMat = new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: .92 });
+    const propsMat = themeMaterial('plaster',
+      { name: 'theme-plaster-props' }); // lane15: env .18/rough .94, was env 1.0->.55 cap
     for (const [name, triIdx] of buckets) {
       if (triIdx.length === 0) continue;
       const weld = new Map<string, number>();
@@ -4762,9 +4960,22 @@ export function buildWorld(scene: THREE.Scene,
       geo.setIndex(wIdx);
       geo.computeBoundingSphere();
       const props = new THREE.Mesh(geo, propsMat);
-      props.name = name; props.castShadow = true; props.receiveShadow = true;
+      props.name = name; props.castShadow = false; props.receiveShadow = true;
       props.frustumCulled = true;
       scene.add(props);
+      // Drive87 lane-perf: sole props caster is a .12m-decimated
+      // position-only proxy on SHADOW_PROXY_LAYER (spawn props
+      // shadow 39,652 -> 19,339 tris). Name keeps the props-
+      // prefix so AABB cull toggles visible/castShadow by the
+      // shadow frustum exactly as it did for the main mesh;
+      // main camera (layer 0) never draws it.
+      const shadowProxy = new THREE.Mesh(
+        decimateShadowGeometry(geo, PROPS_SHADOW_CELL_M), propsMat);
+      shadowProxy.name = name + '-shadow';
+      shadowProxy.castShadow = true; shadowProxy.receiveShadow = false;
+      shadowProxy.frustumCulled = true;
+      shadowProxy.layers.set(SHADOW_PROXY_LAYER);
+      scene.add(shadowProxy);
     }
     // Drive34: fascia/blade/notice signs are textured planes in
     // dakghar.glb; the canvas sign planes are deleted. Non-solid
@@ -4890,7 +5101,7 @@ export function buildWorld(scene: THREE.Scene,
       'canal reed clumps', 'soft reed vegetation on banks');
     for (const e of [-1, 1]) for (let off = -4.2; off <= 4.21; off += 1.05) {
       const kx = FORD_X + e * 2.15, kz = bendZ(kx) + off;
-      pushBox(kx, canalHeight(kx, off) + .07, kz, .34, .24, .52, [.62, .58, .50]);
+      pushBox(kx, canalHeight(kx, off) + .07, kz, .34, .24, .52, [.20, .17, .13]); // laneN rusty grey (was near-white)
       // Drive63 lane06: y0 = terrain seat, span = visual exposed
       // .19 (box bottom buried .05); was span .24.
       regObb(`ford-kerb:${e},${off.toFixed(2)}`, kx, kz, .17, .26, 0,
@@ -4982,29 +5193,46 @@ export function buildWorld(scene: THREE.Scene,
       }
     }
     // Bridge colliders (geometry below, after the banks mesh): parapet
-    // lines plug the road-corridor sides, abutment circles plug the rest
-    // of the channel gap.
+    // lines plug the road-corridor sides, abutment side stubs + wing
+    // walls plug the bank corners. The corridor itself stays OPEN.
     // Bridge colliders measured from the addBox geometry below:
     // parapet = ONE capsule per side (was r.4 chain, .4m gaps),
-    // deck steppable, abutments + wing walls hard. Group id prefix
+    // deck steppable, abutment stubs + wing walls hard. Group id prefix
     // 'bridge-e/w:' whitelists butt joints in the probe manifest.
     for (const s of [-1, 1]) {
       const bx = s * LOOP.a, g = s < 0 ? 'bridge-w' : 'bridge-e';
       regObb(`${g}:deck`, bx, 0, 4.45, 5.3, 0, 0, .1, 'steppable',
         'concrete', 'bridge deck slab', { stepUp: .35 });
       for (const e of [-1, 1]) {
-        regCapsule(`${g}:parapet-${e}`, bx + e * 4.35, -5.3, bx + e * 4.35, 5.3,
+        regCapsule(`${g}:parapet-${e}`, bx + e * 4.35, -5.15, bx + e * 4.35, 5.15,
           .25, .1, .88, 'hard', 'concrete', 'bridge parapet cap .5 wide',
           { role: 'parapet' });
       }
       for (const zs of [-1, 1]) {
-        regObb(`${g}:abutment-${zs}`, bx, zs * 4.95, 4.8, .425, 0, -.52, -.02,
-          'hard', 'concrete', 'bridge abutment');
         for (const e of [-1, 1]) {
+          // Drive79 lane F (Ratin: bridge wall, vehicles stuck): the
+          // abutment was ONE hard OBB hw 4.8 spanning the whole road
+          // corridor under each deck end (top y=-.02). Walk crossed
+          // (footY .06-.105 gates it out) but vehicle resolve passes
+          // no footY, so every gaadi wall-stopped on buried concrete
+          // at both ends of both bridges. Side stubs only now: inner
+          // edge |dx|=4.10 flush with the parapet inner face, outer
+          // 4.80 = visual abutment edge; the centre visual is under
+          // deck/approach ramp, never a surface an actor meets.
+          regObb(`${g}:abutment-${e},${zs}`, bx + e * 4.45, zs * 4.95,
+            .35, .425, 0, -.52, -.02, 'nonSolid', 'concrete',
+            'bridge abutment side stub',
+            // Drive126 lane WORLD: top -.02 is buried — gaadi already
+            // roll over free (obstacle buried-top law) and hero footY
+            // gates it out, but NPC/animal resolve passes no footY,
+            // so the stub was an invisible wall on the bank patri.
+            // Parapet + wing wall carry the visible solid; census
+            // entry stays, class tells the truth.
+            { nonSolidReason: 'buried abutment top -.02 under deck/bank; parapet+wingwall block above' });
           const dirX = e * .52, dirZ = zs * .855;
           const wx = bx + e * 4.65 + dirX * 1.45, wz = zs * 5.05 + dirZ * 1.45;
           regCapsule(`${g}:wingwall-${e},${zs}`,
-            wx - dirX * 1.55, wz - dirZ * 1.55, wx + dirX * 1.55, wz + dirZ * 1.55,
+            wx - dirX * 1.355, wz - dirZ * 1.355, wx + dirX * 1.355, wz + dirZ * 1.355,
             .22, -.34, .3, 'hard', 'concrete', 'bridge wing wall');
         }
       }
@@ -5300,8 +5528,8 @@ export function buildWorld(scene: THREE.Scene,
     regObb('culvert:deck', CULVERT_X, .2, 2.2, 6.5, 0, 0, .1, 'steppable',
       'concrete', 'culvert deck slab', { stepUp: .35 });
     for (const e of [-1, 1])
-      regCapsule(`culvert:parapet-${e}`, CULVERT_X + e * 2.2, .2 - 5.4,
-        CULVERT_X + e * 2.2, .2 + 5.4, .21, .1, .605, 'hard', 'concrete',
+      regCapsule(`culvert:parapet-${e}`, CULVERT_X + e * 2.2, .2 - 5.19,
+        CULVERT_X + e * 2.2, .2 + 5.19, .21, .1, .605, 'hard', 'concrete',
         'culvert parapet cap .42 wide', { role: 'parapet' });
   }
   collectAabbCullables(scene); // Drive68 lane14 AABB cull registry
