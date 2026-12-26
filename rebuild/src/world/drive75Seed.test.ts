@@ -50,7 +50,7 @@ for (const s of PARKED_SEED)
 ok(vehicleLabel('pickup') === 'double-cab pickup', 'pickup label de-badged');
 ok(mainSrc.includes('vehicleId: vehicleLabel(v.id)'),
   'main HUD passes vehicleLabel, not raw id');
-ok(BUILD_LABEL === 'Drive127+walkfix', 'build label Drive127+walkfix');
+ok(BUILD_LABEL === 'Drive128+walkfix', 'build label Drive128+walkfix');
 ok(mainSrc.includes('shouldSeed(spot.id, parked, heroSeed)'),
   'seed loop uses shouldSeed');
 ok(mainSrc.includes('seedDryBlock(cx, cz, spot.heading'),

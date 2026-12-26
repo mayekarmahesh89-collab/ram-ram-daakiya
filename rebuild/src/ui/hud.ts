@@ -22,7 +22,7 @@
 // a literal buried in main.ts is how a stale drive ships).
 import { noteDeliveries, presentHint } from './verbGate.ts';
 import { payContractHtml } from './paySlip.ts';
-export const BUILD_LABEL = 'Drive127+walkfix';
+export const BUILD_LABEL = 'Drive128+walkfix';
 
 export interface HudState {
   onFoot: boolean; vehicleId: string; kmh: number;

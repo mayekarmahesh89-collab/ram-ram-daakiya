@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
 import { loadGLTF, reportLoadError } from './assets.ts';
 import type { ColliderRegistry } from './colliders.ts';
-import { camelPose, skinNearStep } from './animalSkinLaw.ts';
+import { camelPose, farTickStep, skinNearStep } from './animalSkinLaw.ts';
 
 export interface CamelSpot { x: number; z: number; yaw: number;
   scale: number; phase: number }
@@ -57,7 +57,7 @@ export function initCamels(scene: THREE.Scene, opts: {
     legs: CamelLeg[]; casters: THREE.Mesh[]; near: boolean;
     spot: CamelSpot; x: number; z: number; yaw: number;
     phase: number; boutT: number; nextBout: number;
-    targetYaw: number; seed: number }
+    targetYaw: number; seed: number; farAcc: number; env: number }
   const camels: CamelInst[] = [];
   const qTmp = new THREE.Quaternion(), qTgt = new THREE.Quaternion();
   const xAxis = new THREE.Vector3(1, 0, 0);
@@ -115,8 +115,9 @@ export function initCamels(scene: THREE.Scene, opts: {
       }
       camels.push({ obj, idx, mixer, act, legs, casters,
         near: true, spot, x: spot.x, z: spot.z, yaw: spot.yaw,
-        phase: spot.phase, boutT: 0, nextBout: 6 + idx * 7,
-        targetYaw: spot.yaw, seed: .37 + idx * .41 });
+        phase: spot.phase, boutT: 0, nextBout: 0,
+        targetYaw: spot.yaw, seed: .37 + idx * .41,
+        farAcc: 0, env: 0 });
     });
     isLoaded = true;
   }).catch(err => { console.warn('camel GLB failed', err);
@@ -133,11 +134,20 @@ export function initCamels(scene: THREE.Scene, opts: {
         if (c.near !== was)
           for (const m of c.casters) m.castShadow = c.near;
         c.obj.visible = true; // drawn at every range, as skins
-        if (!c.near) { c.nextBout += dt; continue; } // frozen idle
+        if (!c.near) { // Drive239 camel §1: 2 Hz idle tick, bout
+          // clock keeps honest time (was frozen idle statue).
+          const f = farTickStep(c.farAcc, dt, 0);
+          c.farAcc = f.acc;
+          if (f.tick) { c.mixer.update(f.stepDt);
+            if (c.boutT > 0) c.boutT -= f.stepDt; }
+          continue; }
         // Bout: hero within 18 m => alert face-hero (clamped);
-        // else periodic step-turn. No honk edge is wired in main;
-        // proximity is the honest trigger available today.
-        if (c.boutT <= 0 && c.legs.length === 4) {
+        // else periodic step-turn. Both gated by nextBout
+        // cooldown (Drive239 §2: alert previously retriggered
+        // back-to-back while hero stood near). No honk edge is
+        // wired in main; proximity is the honest trigger today.
+        if (!c.nextBout) c.nextBout = t + 6 + c.idx * 7;
+        if (c.boutT <= 0 && c.legs.length === 4 && t >= c.nextBout) {
           if (dist < 18) {
             const heroYaw = Math.atan2(camX - c.x, camZ - c.z);
             const dy = wrapPi(heroYaw - c.spot.yaw);
@@ -145,20 +155,27 @@ export function initCamels(scene: THREE.Scene, opts: {
               c.targetYaw = c.spot.yaw
                 + Math.max(-.6, Math.min(.6, dy));
               c.boutT = 2.5; c.nextBout = t + 14 + c.seed * 8; }
-          } else if (t >= c.nextBout) {
+            else c.nextBout = t + 4; // already facing: recheck soon
+          } else {
             c.targetYaw = c.spot.yaw
               + (((c.seed * 7.31 + t * .013) % 1) - .5) * .7;
             c.boutT = 2 + (c.seed * 5 % 1);
             c.nextBout = t + 14 + c.seed * 8; } }
-        let moveB = 0;
-        if (c.boutT > 0 && c.legs.length === 4) {
-          c.boutT -= dt;
+        // Envelope: ramp in/out over .45 s. Overlay applied every
+        // frame env>0, decays to bind/mixer pose at env=0 — knee/
+        // foot are NOT in the idle clip, so without this they
+        // stayed frozen bent after every bout.
+        c.env = Math.max(0, Math.min(1,
+          c.env + (c.boutT > 0 ? dt : -dt) / .45));
+        if (c.boutT > 0) c.boutT -= dt;
+        c.mixer.update(dt);
+        if (c.env > 0 && c.legs.length === 4) {
           const v = CAMEL_WANDER ? .65 : .5; // pseudo-speed tethered
           const pose = camelPose(v, c.phase);
-          c.phase += Math.PI * 2 * pose.freq * dt;
+          c.phase += Math.PI * 2 * pose.freq * dt * c.env;
           const dy = wrapPi(c.targetYaw - c.yaw);
-          c.yaw += Math.max(-.25 * dt, Math.min(.25 * dt, dy));
-          moveB = pose.moveB;
+          c.yaw += Math.max(-.25 * dt, Math.min(.25 * dt, dy))
+            * c.env;
           if (CAMEL_WANDER) { // root at identity speed, r<=3.5 m
             c.x += Math.sin(c.yaw) * v * dt;
             c.z += Math.cos(c.yaw) * v * dt;
@@ -175,25 +192,26 @@ export function initCamels(scene: THREE.Scene, opts: {
                   ax: -fx * half, az: -fz * half,
                   bx: fx * half, bz: fz * half,
                   r: .38 * c.spot.scale } }); } }
-          c.mixer.update(dt);
           // Tethered amp .45 = weight-shift step, not identity
           // gait (full amp in place would skate .29 m/stance).
-          const ampScale = CAMEL_WANDER ? 1 : .45;
+          const ampScale = (CAMEL_WANDER ? 1 : .45) * c.env;
           for (let leg = 0; leg < 4; leg++) {
             const b = c.legs[leg], lp = pose.legs[leg];
+            // Hip is mixer-animated: blend by env, back to clip.
             qTgt.copy(b.hipQ).multiply(qTmp.setFromAxisAngle(
               yAxis, lp.hip * ampScale));
-            b.hip.quaternion.slerp(qTgt, moveB);
+            b.hip.quaternion.slerp(qTgt, c.env);
+            // Knee/foot not in clip: exact env-scaled target,
+            // env=0 is bind — no frozen bent knee/foot.
             qTgt.copy(b.kneeQ).multiply(qTmp.setFromAxisAngle(
               xAxis, lp.knee * ampScale));
-            b.knee.quaternion.slerp(qTgt, moveB);
+            b.knee.quaternion.copy(qTgt);
             // Foot joint is root-level: world-Y pre-multiply by
             // the same signed hip angle or the ankle tears.
             qTgt.copy(qTmp.setFromAxisAngle(yAxis,
               lp.hip * ampScale)).multiply(b.footQ);
-            b.foot.quaternion.slerp(qTgt, moveB); }
-        } else c.mixer.update(dt);
-        if (c.act) c.act.setEffectiveWeight(1 - .55 * moveB);
+            b.foot.quaternion.copy(qTgt); } }
+        if (c.act) c.act.setEffectiveWeight(1 - .55 * c.env);
         c.obj.position.set(c.x, heightAt(c.x, c.z), c.z);
         c.obj.rotation.y = c.yaw;
       }

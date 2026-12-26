@@ -24,7 +24,7 @@
 // keep their slots, exactly as the E fallthrough reaches them
 // before tryEnter.
 export type PromptAction = 'parcel' | 'horse' | 'house' | 'talk'
-  | 'sit' | 'ladder' | 'door' | 'enter' | 'exit';
+  | 'sit' | 'ladder' | 'door' | 'enter' | 'exit' | 'drop';
 
 export interface PromptCandidates {
   parcel: boolean;
@@ -36,6 +36,7 @@ export interface PromptCandidates {
   door: boolean;
   enter: boolean;
   exit: boolean;
+  drop: boolean;
   /** Legal gaadi closer than the horse: tryHorse yields E. */
   enterBeatsHorse?: boolean;
   /** Legal gaadi closer than the seat: trySeat yields E. */
@@ -43,7 +44,7 @@ export interface PromptCandidates {
 }
 
 const BASE: PromptAction[] = ['parcel', 'horse', 'house', 'talk',
-  'sit', 'ladder', 'door', 'enter', 'exit'];
+  'sit', 'ladder', 'door', 'enter', 'exit', 'drop']; // Drive239 I2 drop last, info/tap
 
 /** Present actions in display/tap/E priority order, top first. */
 export function promptOrder(c: PromptCandidates): PromptAction[] {

@@ -354,6 +354,7 @@ export class ChaseCamera {
   yawBias = 0; // Drive91: close-view rear-3/4 lens bias (main.ts, CLOSE_YAW_BIAS; 0 = dead-rear, bit-identical)
   /** Final view yaw incl. drag offset (HUD bearing arrow, Drive25 W25). */
   get viewYaw(): number { return this.yaw + this.dragYaw + this.yawBiasS + this.deflect; } // Drive91: incl. close bias, arrow = real lens yaw // Drive69 lane08: incl. slide-around offset, arrow stays camera-relative
+  get isDragging(): boolean { return this.dragging; } // Drive239 movement P0-1
   baseDist = 8.5; pullMinDist = 3.4; // h14: per-vehicle framing/pull floor, set by main.ts
   pullbackScale = 1; // Drive66 lane08: close view scales speed pullback too (main.ts .55), else close/chase framing converged at speed (ratio .55->.64 by 180)
   accelIn = 0; // Drive68 lane08: longitudinal accel m/s2 (main.ts readout.accel; 0 on foot/riding)

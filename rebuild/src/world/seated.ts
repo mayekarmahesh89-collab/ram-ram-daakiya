@@ -630,6 +630,12 @@ function part(geo: THREE.BufferGeometry, x: number, y: number, z: number,
     new THREE.Quaternion().setFromEuler(_e.set(rx, ry, rz)),
     new THREE.Vector3(1, 1, 1))];
 }
+/** part + vertex colour, for mergedGeoColoured (Drive239 fleet F5). */
+function partC(c: THREE.Color, geo: THREE.BufferGeometry, x: number,
+    y: number, z: number, rx = 0):
+    [THREE.BufferGeometry, THREE.Matrix4, THREE.Color] {
+  const p = part(geo, x, y, z, rx); return [p[0], p[1], c];
+}
 
 /** Code-built steering wheel for tractor/pickup/truck (merged in GLB,
  *  cannot rotate). Rim + 3 spokes (9/3 o'clock under the palms, one
@@ -690,19 +696,18 @@ export function ensureSteerWheel(mesh: THREE.Group, id: SeatedVehicleId) {
 // Mid-tan vinyl + a whisper of warm emissive (shadow-floor lift,
 // no extra light/draw; dressVehicle runs on every instance so a
 // per-vehicle PointLight would multiply across the fleet).
-const vinylMat = new THREE.MeshStandardMaterial({
-  color: 0x6b5a48, roughness: .78, metalness: 0, envMapIntensity: .3,
-  emissive: 0x140e08 });
-const dashMat = new THREE.MeshStandardMaterial({
-  color: 0x4a423a, roughness: .85, metalness: 0, envMapIntensity: .3,
-  emissive: 0x0d0a07 });
+// Drive239 fleet F5: tub parts vertex-coloured (vinyl/dash colours
+// unchanged), one mesh on busInteriorMat pattern = 1 draw, was 2.
+const TUB_COL = {
+  vinyl: new THREE.Color(0x6b5a48), dash: new THREE.Color(0x4a423a),
+};
 
 /** B2 interior tub for hollow cabs (pickup/truck GLBs have no seat,
  *  floor or dash geometry — measured 221/374mm from seat socket to
  *  nearest shell surface). Butt/sole contact must be against
  *  VISIBLE geometry, so cushion top == SEAT.seat.y and floor top ==
  *  SEAT.foot.y by construction; pedals sit under the toe. Merged
- *  per material = 2 draws, player+parked mesh only (traffic keeps
+ *  vertex-coloured = 1 draw (Drive239 F5), player+parked mesh only (traffic keeps
  *  the hollow shell it has today). Boxes are deliberately plain:
  *  they read through glass at chase distance, not as a modelled
  *  interior — Blender interior remains the upgrade path. */
@@ -734,7 +739,7 @@ function interiorTub(id: SeatedVehicleId): THREE.Mesh[] {
       || id === 'ttruck' ? .22
     : id === 'willys' ? .12
     : id === 'sedan' || id === 'thar' || id === 'rpickup' ? .28 : .30);
-  const vinyl = new THREE.Mesh(mergedGeo([
+  const tub = new THREE.Mesh(mergedGeoColoured([
     // cushion (top == seatY), backrest, seat base to floor.
     // Drive49 w15: LOW-back bench (top seatY+.44, was +.55/1.19m
     // pickup). HISTORICAL probe at the OLD .24 chase lens
@@ -746,24 +751,24 @@ function interiorTub(id: SeatedVehicleId): THREE.Mesh[] {
     // being the second occluder behind the rear glass. Top +.44
     // (old-pickup low bench, still 44cm of back support) lifts
     // chase torso visibility 6%->25% and rear-3/4 40%->48%.
-    part(new THREE.BoxGeometry(W, .12, .52), cx, seatY - .06, seatZ + .02),
-    part(new THREE.BoxGeometry(W, .46, .12), cx, seatY + .21, seatZ - .28, -.16),
-    part(new THREE.BoxGeometry(W * .92, seatY - floorY, .44),
+    partC(TUB_COL.vinyl, new THREE.BoxGeometry(W, .12, .52),
+      cx, seatY - .06, seatZ + .02),
+    partC(TUB_COL.vinyl, new THREE.BoxGeometry(W, .46, .12),
+      cx, seatY + .21, seatZ - .28, -.16),
+    partC(TUB_COL.vinyl, new THREE.BoxGeometry(W * .92, seatY - floorY, .44),
       cx, (seatY + floorY) / 2 - .05, seatZ),
-  ]), vinylMat);
-  const dash = new THREE.Mesh(mergedGeo([
     // floor pan (top == floorY), dash slab, pedal pair under toes
-    part(new THREE.BoxGeometry(W + .25, .05, dashZ - seatZ + .75),
+    partC(TUB_COL.dash, new THREE.BoxGeometry(W + .25, .05, dashZ - seatZ + .75),
       cx, floorY - .025, (dashZ + seatZ - .35) / 2),
-    part(new THREE.BoxGeometry(W + .25, .30, .34),
+    partC(TUB_COL.dash, new THREE.BoxGeometry(W + .25, .30, .34),
       cx, seatY + (id === 'willys' ? .20 : .34), dashZ + .10),
-    part(new THREE.BoxGeometry(.11, .20, .03),
+    partC(TUB_COL.dash, new THREE.BoxGeometry(.11, .20, .03),
       s.footL[0], floorY + .09, footZ + .10, -.55),
-    part(new THREE.BoxGeometry(.11, .20, .03),
+    partC(TUB_COL.dash, new THREE.BoxGeometry(.11, .20, .03),
       s.footR[0], floorY + .09, footZ + .10, -.55),
-  ]), dashMat);
-  vinyl.castShadow = dash.castShadow = false;
-  return [vinyl, dash];
+  ]), busInteriorMat);
+  tub.castShadow = false;
+  return [tub];
 }
 
 /** Cylinder between two game-local points (rack/step supports). */
@@ -890,14 +895,14 @@ function ensureContactProps(mesh: THREE.Group, id: SeatedVehicleId) {
   // geometry, and ensureContactProps built them nothing, so the
   // driver sat on air in an empty cab (thar: open tub, seatless).
   // Same interiorTub as truck: cushion top == seat socket, floor
-  // top == foot socket, dash+pedals ahead. +2 draws/instance,
+  // top == foot socket, dash+pedals ahead. +1 draw/instance (F5),
   // perf-gate FLEET_NEAR_DRAWS updated honestly.
   // Drive126 lane-seats: willys/ttruck were the last hollow cabs
   // with NO tub (playtest125 vehicles-B #1/#2) — willys air-sit
   // fully visible in the open jeep, ttruck driver on air behind
   // veiled glass. Same tub law: cushion top == seat socket
   // (willys .78 / ttruck 1.55), floor top == foot socket
-  // (.42 / .95). +2 draws/instance each, perf named in header.
+  // (.42 / .95). +1 draw/instance each (F5).
   if (id === 'pickup' || id === 'truck' || id === 'sedan'
       || id === 'lorry' || id === 'ptruck' || id === 'thar'
       || id === 'rpickup' || id === 'willys' || id === 'ttruck') {
@@ -1419,7 +1424,7 @@ export const BUS_INTERIOR = {
 const busInteriorMat = new THREE.MeshStandardMaterial({
   vertexColors: true, roughness: .82, metalness: .04,
   envMapIntensity: .3, emissive: 0x0d0a07,
-  side: THREE.DoubleSide }); // shadow-floor lift, vinylMat law
+  side: THREE.DoubleSide }); // shadow-floor lift
 const BUS_INT_COL = {
   floor: new THREE.Color(0x4a4038), aisle: new THREE.Color(0x6e3a2c),
   cream: new THREE.Color(0xb0a28c), blue: new THREE.Color(0x2e4ca1),

@@ -19,7 +19,7 @@ export type { AudioSettings };
 
 export type Action =
   | 'forward' | 'back' | 'left' | 'right' | 'strongBrake' | 'handbrake'
-  | 'talk' | 'enter' | 'exit' | 'horn' | 'mute';
+  | 'talk' | 'enter' | 'exit' | 'horn' | 'mute' | 'drop';
 export const ACTIONS: { id: Action; label: string; def: string }[] = [
   { id: 'forward', label: 'Chalao / pedal (forward)', def: 'KeyW' },
   { id: 'back', label: 'Brake / reverse', def: 'KeyS' },
@@ -32,6 +32,7 @@ export const ACTIONS: { id: Action; label: string; def: string }[] = [
   { id: 'exit', label: 'Bahar niklo (exit)', def: 'KeyF' },
   { id: 'horn', label: 'Horn', def: 'KeyH' },
   { id: 'mute', label: 'Awaaz band/chalu (mute)', def: 'KeyM' },
+  { id: 'drop', label: 'Parcel rakho (drop)', def: 'KeyY' },
 ];
 const DEF: Record<Action, string> =
   Object.fromEntries(ACTIONS.map(a => [a.id, a.def])) as Record<Action, string>;

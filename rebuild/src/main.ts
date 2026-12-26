@@ -8,7 +8,7 @@ import { exhaustSmoke, TRACTOR_STACK } from './sim/exhaust'; // v04b
 import { MASS, vehicleImpact, scrapeFriction, sustainedPush, wallDeflectRate, wallRestitution, parkedLateralDecel, footprintOffsets, circleBoxPush, circleCirclePush, buildingSpeedKeep, wallTangentialKeep, grindPinKeep, ContactGate, footprintFollowGap, personFollowGap, trafficLookahead, trafficBrakeTarget, trafficBrakeDecel, ellipseArcAhead, TRAFFIC_BRAKE_SERVICE, separationShare, freshImpact, crashStrength, trafficSwerveVel, circleFootprintPush, driverExitCandidates, npcCullIndices } from './sim/collision'; // crashStrength: Drive93 lane-sound
 import { crushImpact, startCrush, stepCrush, crushPose, lowSpeedAvoid, downBodyShove,
   type CrushImpact, type CrushBody } from './sim/crush'; // Drive61 wB
-import { LOOP, heightAt, surfaceAt, waterDepthAt, mudDepthAt, canalOff, clampWorld, type SurfaceKind } from './world/height'; // B35 canonical surface + B39 depth truth
+import { LOOP, heightAt, surfaceAt, waterDepthAt, mudDepthAt, canalOff, clampWorld, buildingObbDist, type SurfaceKind } from './world/height'; // B35 canonical surface + B39 depth truth; Drive239 W1 obb
 import { MARK_STYLES, markBaseAlpha, markFadeAlpha, nextMarking,
   paintGate, scrubHalfW, segmentCount, MARK_GAP_BREAK_M,
   burnoutStampDue, dustRoost } from './world/skidMarks'; // Drive72 lane09 dust roost law // Drive37 X07 skid/drift marks
@@ -77,7 +77,9 @@ import { authoredWalk, npcWalking, npcWalkRate, capVelocity, seekVelocity,
   NPC_DODGE_SPEED, NPC_LEANHOP_SPEED, NPC_STAGGER_CAP, NPC_HOME_SPEED,
   strollWait, strollProfile, homeReturnThreshold, vehicleThreat, shouldDodge, dodgeVelocity,
   hornReaction, waveDelay, useCarryClip, npcVariant, npcCrownHeight, npcEyeHeight,
-  approachCorridor } from './world/npcGait'; // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
+  approachCorridor } from './world/npcGait';
+import { npcGroundFactor, npcDodgeCap, npcSlopePose, npcTargetOk,
+  npcStuckInit, npcStuckStep, npcSidestepOk } from './world/npcGround'; // Drive239 W1 NPC ground law // Drive28 B6 + Drive42 w10 + Drive44 w12 threat law + Drive61 wA variation + Drive63 lane16 horse step-aside
 import { stationBeat, stationBeatYaw, attentiveLatch } from './world/stationIdle'; // Drive44 w14 station beats + Drive56 w09 turn blend
 import { dadiPose, SeatRegistry, PlayerSit, SeatedNpc, PassengerRegistry,
   playerSitPose, syncSeatSupport, PLAYER_ID,
@@ -716,16 +718,21 @@ function spawnDust(x: number, y: number, z: number, vx: number, vz: number,
 // Drive32 v04 tractor stack smoke: same pool, 0 new draws.
 // rate/dark from sim/exhaust (load/lug truth, not throttle alone).
 let exhaustAcc = 0, exhaustDarkNow = 0, inputThrottleNow = 0;
+let prevExhaustDark = 0; // Drive239 sound Slice B tip-in burst edge
+let thrSm = 0, steerSm = 0; // Drive239 movement P0-2 analog ramp state
+const slewTo = (cur: number, tgt: number, rate: number, dt: number) =>
+  cur + Math.max(-rate * dt, Math.min(rate * dt, tgt - cur));
 function spawnExhaust(x: number, y: number, z: number,
-                      vx: number, vz: number, dark: number) {
+                      vx: number, vz: number, dark: number,
+                      vy = 1.7 + Math.random() * 1.1 + dark * .8) {
   const i = dustHead; dustHead = (dustHead + 1) % DUST_MAX;
   dustKind[i] = 3;
   dustPos.set([x + (Math.random() - .5) * .08, y, z + (Math.random() - .5) * .08], i * 3);
-  // Stack jet: mostly vertical, slight vehicle-velocity lag so a
-  // moving tractor trails its smoke instead of carrying it.
-  dustVel.set([vx * .18 + (Math.random() - .5) * .35,
-    1.7 + Math.random() * 1.1 + dark * .8,
-    vz * .18 + (Math.random() - .5) * .35], i * 3);
+  // Drive239 sound Slice B: caller passes final vx/vz (tractor stack
+  // passes vel*.18 = same numbers as before; tailpipe passes rearward
+  // jet + low vy). Stack jet mostly vertical via default vy.
+  dustVel.set([vx + (Math.random() - .5) * .35, vy,
+    vz + (Math.random() - .5) * .35], i * 3);
   const g = .46 - .34 * dark; // pale haze -> near-black soot
   dustCol.set([g, g * .98, g * .94], i * 3);
   dustSpan[i] = dustLife[i] = .8 + Math.random() * .7;
@@ -761,23 +768,41 @@ function updateSkidDust(dt: number, ix: number, iz: number, ih: number,
   // Drive16: no marks/dust mid-flight (screech was gated drive15,
   // paint was not — a handbrake jump streaked the ground below).
   const airborne = !!(suspPose as any).airborne;
-  // Drive32 v04: tractor exhaust — idling in the seat puffs faint
-  // haze, lugging uphill goes black; on foot / other vehicles none.
-  if (!onFoot && v.id === 'tractor') {
-    const ex = exhaustSmoke('tractor', { throttle: inputThrottleNow,
+  // Drive32 v04 tractor exhaust, Drive239 sound Slice B ungated:
+  // every vehicle emits from its tailpipe (tractor stack unchanged);
+  // sim/exhaust law already complete, cycle rate 0 spawns nothing.
+  if (!onFoot) {
+    const ex = exhaustSmoke(v.id, { throttle: inputThrottleNow,
       rpmFrac: readout.rpmFrac, grade: v.grade, gear: readout.gear,
       shifting: readout.shifting, loadKg: v.loadKg });
     exhaustDarkNow = ex.dark;
-    // Drive32 v04b: cap accumulator (tab-switch dt spike must not
-    // burst-spawn a soot cloud) and spawn at mesh height
-    // (suspPose.heave, as mesh.position.y) not centre ground —
-    // on a bank heightAt put the jet inside the bonnet.
-    exhaustAcc = Math.min(4, exhaustAcc + (5 + 40 * ex.rate) * dt);
-    const [sx, sy, sz] = TRACTOR_STACK;
+    // Rate cap is the pool guard: ≤45/s × ≤1.5s life ≈ 68 live
+    // kind-3 < 15% of DUST_MAX 700; drift smoke never starves.
+    // Accumulator cap also stops tab-switch dt burst-spawn (v04b).
+    exhaustAcc = Math.min(4, exhaustAcc
+      + (ex.rate > 0 ? 5 + 40 * ex.rate : 0) * dt);
+    const stack = v.id === 'tractor';
+    const [sx, sy, sz] = stack ? TRACTOR_STACK
+      : [spec.track * .32, .32, spec.axleR - .6]; // tailpipe: rear, low, offside
     const wx = ix + fx * sz + lx * sx, wz = iz + fz * sz + lz * sx;
+    const jet = 1.5 + 3 * ex.rate; // rearward exhaust velocity m/s
     while (exhaustAcc >= 1) { exhaustAcc -= 1;
-      spawnExhaust(wx, suspPose.heave + sy, wz, vel.vx, vel.vz, ex.dark); }
-  } else { exhaustDarkNow = 0; exhaustAcc = 0; } // v04b no stale burst
+      if (stack) spawnExhaust(wx, suspPose.heave + sy, wz,
+        vel.vx * .18, vel.vz * .18, ex.dark);
+      else spawnExhaust(wx, heightAt(wx, wz) + sy, wz,
+        vel.vx * .18 - fx * jet, vel.vz * .18 - fz * jet, ex.dark,
+        .6 + Math.random() * .5);
+    }
+    // Diesel tip-in soot burst: dark crossing .55 upward (load
+    // event, sim/exhaust law) puffs once, the classic read.
+    if (prevExhaustDark < .55 && ex.dark >= .55)
+      for (let i = 0; i < 8; i++)
+        spawnExhaust(wx, (stack ? suspPose.heave : heightAt(wx, wz)) + sy,
+          wz, vel.vx * .18 - (stack ? 0 : fx * jet),
+          vel.vz * .18 - (stack ? 0 : fz * jet), 1,
+          stack ? undefined : .8 + Math.random() * .6);
+    prevExhaustDark = ex.dark;
+  } else { exhaustDarkNow = 0; exhaustAcc = 0; prevExhaustDark = 0; }
   const waterActive = waterFx.sub.some(d => d > .02) || waterFx.mud.some(m => m > .03);
   const burnNow = (readout.burnout ?? 0) > .05; // Drive58 w04
   if (!onFoot && !airborne && (spd > .8 || waterActive || burnNow)) { // X07: launch marks + slow ruts enter below old 2.2 gate; paintGate keeps crawl negatives
@@ -1286,6 +1311,7 @@ const heightBlocked = () => climb.active || falling || foot.offset > 1.2;
  *  is a later pose), and a gaadi at the door sector keeps E priority
  *  when it is closer than the seat. */
 function trySeat(): boolean {
+  if (houseWalk) return true; // Drive239 I1
   // Drive52 w05: tap-prompt dispatch calls trySeat directly,
   // bypassing tryParcel's E-consumed mid-grasp gate — sitting
   // (or standing) mid-grasp fought the step-in for the root.
@@ -1313,6 +1339,58 @@ function trySeat(): boolean {
   return true;
 }
 
+// Drive239 I1: E at a house door = open (if shut) + WALK through
+// the gap on the pickup step-in machinery, one press. Replaces
+// the root teleport + heading snap + speed=0. Own StepIn/
+// AlignTurn instances; seeded from foot velocity so a walking
+// press bleeds momentum instead of freezing.
+let houseWalk: { x: number; z: number; heading: number;
+  doorId: string; sayLine: string; startDist: number;
+  waitS: number; cancelArmed: boolean } | null = null;
+const houseStepIn = new StepIn();
+const houseTurn = new AlignTurn();
+function updateHouseWalk(dt: number) {
+  if (!houseWalk) return;
+  const hw = houseWalk;
+  if (!onFoot || dlg || entry || riding || sit.seat) {
+    houseWalk = null; return; // verb stolen (hijack/dlg) — release
+  }
+  const door = houseDoors.find(d => d.id === hw.doorId);
+  const leafReady = !door || (door.state.target === 1
+    && door.state.frac > .7);
+  if (!leafReady) {
+    // Leaf still swinging (or sweep-blocked by the hero in its
+    // arc). Wait, but never softlock: stall = control back.
+    hw.waitS += dt;
+    if (hw.waitS > 1.6) { // PROBE
+      houseWalk = null;
+      say('Darwaza atka hai — thoda peeche hato, phir '
+        + enterLbl() + ' dabao');
+    }
+    return;
+  }
+  const dist = Math.hypot(hw.x - v.x, hw.z - v.z);
+  // S cancels before the leaf plane (committed past ~55% of the
+  // walk, PROBE); armed only after S released since the press.
+  if (!(keys.has('KeyS') || keys.has('ArrowDown')))
+    hw.cancelArmed = true;
+  else if (hw.cancelArmed && dist > hw.startDist * .45) {
+    houseWalk = null; v.speed = 0; v.slideX = 0; v.slideZ = 0;
+    say('Ruk gaye — darwaza khula hai, ' + enterLbl() + ' = andar');
+    return;
+  }
+  const p = houseStepIn.step(v.x, v.z, hw.x, hw.z, dt);
+  v.x = p.x; v.z = p.z;
+  v.heading += houseTurn.step(wrapAngle(hw.heading - v.heading), dt);
+  if (dist < .03 && houseStepIn.speed < .1
+      && Math.abs(wrapAngle(hw.heading - v.heading)) < .12) {
+    houseWalk = null;
+    v.speed = 0; v.slideX = 0; v.slideZ = 0;
+    snapHeroFoot(); resetInterp(); // now on arrival, not press
+    chase.reframeBehind(v.heading, chase.baseDist);
+    say(hw.sayLine);
+  }
+}
 /** Drive66 lane04: GLB buildings are enterable only once loaded
  *  (placeholder clay box before, sealed box on load-fail). Haveli
  *  is procedural — no load state, always ready. */
@@ -1323,7 +1401,7 @@ const buildingReady = (id: string) =>
  *  discoverable verb the prompt promises. Gates mirror houseLine. */
 function tryHouse(): boolean {
   if (heightBlocked()) return false; // Drive62 lane12: roof above door != at door
-  if (pickupBusy()) return true;
+  if (pickupBusy() || houseWalk) return true; // Drive239 I1 walk owns root
   if (!onFoot || dlg || entry || riding || sit.seat || opening.active)
     return false;
   const st = houseDoorState(v.x, v.z);
@@ -1351,29 +1429,15 @@ function tryHouse(): boolean {
     say('Dheere! Darwaze pe ruko, phir ' + enterLbl() + ' dabao');
     return true; }
   const door = houseDoors.find(d => d.id === doorId);
-  const doorOpen = !!door && door.state.target === 1
-    && door.state.frac > .7;
-  if (!doorOpen) { // Drive63 lane10: shut leaf is solid — E/tap opens
-    if (door && door.state.target === 0) {
-      toggleDoor(door.state);
-      say(door.label + ' khul raha hai — phir ' + enterLbl() + ' = andar');
-    } else say('Darwaza khul raha hai — ek pal ruko');
-    return true;
-  }
-  const t = st?.atDoor ? houseStepThrough(v.x, v.z, doorOpen)
-    : lm?.atDoor ? landmarkStepThrough(v.x, v.z, doorOpen)
-    : hutStepThrough(v.x, v.z, doorOpen);
+  // Drive239 I1: target computed with doorOpen forced true (all
+  // three step-through fns refuse a shut leaf); leaf toggled
+  // open below, walk waits for frac>.7. One press, walk it.
+  const t = st?.atDoor ? houseStepThrough(v.x, v.z, true)
+    : lm?.atDoor ? landmarkStepThrough(v.x, v.z, true)
+    : hutStepThrough(v.x, v.z, true);
   if (!t) return false;
-  v.x = t.x; v.z = t.z; v.heading = t.heading;
-  v.speed = 0; v.slideX = 0; v.slideZ = 0;
-  // Drive78 lane03: reframe behind the hero through the door.
-  // alignTo() is inert on foot, so chase yaw kept the inside
-  // heading and orbited the exit (haveli E-exit: lens dragged to
-  // top-down, hero cropped — Drive76 tester). The interior lens
-  // still glides to the now-stable chase pose, no visible pop.
-  snapHeroFoot(); resetInterp();
-  chase.reframeBehind(v.heading, chase.baseDist);
-  say(t.entering
+  if (door && door.state.target === 0) toggleDoor(door.state);
+  const sayLine = t.entering
     ? (doorId === 'dakghar' ? 'Dakghar ke andar aa gaye'
       : doorId === 'haveli' ? 'Haveli ke andar aa gaye'
       : hut?.atDoor ? 'Jhopdi ke andar aa gaye'
@@ -1381,7 +1445,16 @@ function tryHouse(): boolean {
       + ' — darwaze pe ' + enterLbl() + ' = bahar niklo'
     : st?.atDoor ? (st.door === 'front'
         ? 'Porch pe bahar aa gaye' : 'Veranda pe bahar aa gaye')
-      : 'Bahar aa gaye');
+      : 'Bahar aa gaye';
+  houseWalk = { x: t.x, z: t.z, heading: t.heading, doorId,
+    sayLine, startDist: Math.hypot(t.x - v.x, t.z - v.z),
+    waitS: 0, cancelArmed: !(keys.has('KeyS')
+      || keys.has('ArrowDown')) };
+  // Seed like seedStepIn: momentum kept, no freeze.
+  houseStepIn.reset(Math.sin(v.heading) * v.speed + v.slideX,
+    Math.cos(v.heading) * v.speed + v.slideZ);
+  houseTurn.reset(b5YawRate); b5YawRate = 0;
+  v.speed = 0; v.slideX = 0; v.slideZ = 0;
   return true;
 }
 // Drive58 w02: rideable horse. riding = animal id while mounted;
@@ -1416,7 +1489,7 @@ function dismountHorse() {
  *  False = E falls through to vehicle enter. Carrying blocks
  *  mounting (both hands hold the parcel, reins need hands). */
 function tryHorse(): boolean {
-  if (pickupBusy()) return true;
+  if (pickupBusy() || houseWalk) return true; // Drive239 I1
   if (riding) { dismountHorse(); return true; } // dismount exempt from height gate
   if (heightBlocked()) return false; // Drive62 lane12: no roof mount teleport
   if (!onFoot || dlg || entry || sit.seat) return false;
@@ -1627,7 +1700,7 @@ const touch = mountTouch(keys, {
     else if (code === 'KeyC') pressC(); // Drive63 lane02 jhuko / camera-prev
     else if (code === 'TouchCam') cycleCam(1); // Drive63 lane02 camera-next (touch V is gaadi)
     else if (code === 'Space' && riding) jumpQueued = true; // Drive64 lane15: touch ◉ = horse kood (was gated !riding, prompt taught dead Space)
-    else if (code === 'Space' && onFoot && !riding && !entry) { if (!tryMantle()) pressJump(heroJump); } // Drive60 jump + wF mantle
+    else if (code === 'Space' && onFoot && !riding && !entry && !houseWalk) { if (!tryMantle()) pressJump(heroJump); } // Drive60 + Drive239 I1
     else if (code === 'KeyH') honk(); else if (code === 'KeyR') tryTow(); }, // drive18: touch ◉ 'baat' on foot (driving: held handbrake via keys, dlg is foot-only)
 });
 let shor = savedShor, saveT = 0, msg = '', msgT = 0, msgPrioT = 0;
@@ -1680,6 +1753,7 @@ let settings: Settings = sanitizeSettings(savedMission?.settings, OS_REDUCED); /
 // keeps E/F: the touch buttons are labelled E/F and emit canonical
 // codes regardless of the keyboard remap (touch.ts/settings.ts).
 const enterLbl = () => COARSE ? 'E' : bindingLabel(settings, 'enter');
+const dropLbl = () => COARSE ? 'Y' : bindingLabel(settings, 'drop'); // Drive239 I2
 const exitLbl = () => COARSE ? 'F' : bindingLabel(settings, 'exit');
 let diary: Diary; // constructed after cast/rank exist; key handler guards
 // Drive12: one save writer — 2s timer below plus immediate saves on
@@ -1700,6 +1774,8 @@ function saveNow() {
     x: v.x, z: v.z, heading: v.heading, id: v.id, shor, rupees, missionIdx, carrying, onFoot,
     footOffset: onFoot && !riding ? Math.max(0, Math.min(9, foot.offset)) : 0, // Drive62 lane12 roof/climb height rides with XZ
     izzat, deliveries, streak, missionT, parcelDist, missionKind, doorIdx, missionSeq, parcelKind,
+    parcelDropped, pickupRest: parcelDropped ? pickupRest : null,
+    pickupVisualYaw,
     // Drive71 lane16: cast + grass carriers (indices stable, drivers
     // append after and are culled) — slice(0,6) dropped carrier
     // talked, so Kamla/Rajbala/Balwan replayed intros every reload
@@ -1776,12 +1852,13 @@ addEventListener('keydown', e => { void audio.resume();
   // Drive60 w08: Space on foot = jump (driving Space stays handbrake,
   // dialogue Space advances above). Buffer/coyote in heroActions;
   // stepHeroActions gates takeoff (dlg/entry/sit/ride/heavy parcel).
-  if (code === 'Space' && onFoot && !riding && !entry && !tryMantle()) pressJump(heroJump);
+  if (code === 'Space' && onFoot && !riding && !entry && !houseWalk && !tryMantle()) pressJump(heroJump); // Drive239 I1
   if (code === 'KeyC') pressC(); // Drive63 lane02 shared with touch C (jhuko foot / camera-prev driving)
   if (code === 'KeyB') tryDoorToggle(); // Drive60 w08 darwaza kholo/band
   if (code === 'KeyV') cycleCam(1); // Drive63 lane02 + Drive68 lane12 foot distance (riding gated inside)
   if (code === 'KeyQ') tryShove();
   if (code === 'KeyX') tryPunch(); // Drive79 laneP punch combo
+  if (code === 'KeyY') tryDrop(); // Drive239 I2 parcel rakho
   if (code === 'KeyR') tryTow(); // B26 tow-rope attach/detach
   if (code === 'KeyH') honk();
   if (code === 'KeyU') { hudExpanded = !hudExpanded; // Drive77 HUD collapse toggle
@@ -2898,6 +2975,14 @@ type Line = [who: 'npc' | 'hero', text: string];
 interface Npc { person: Person; x: number; z: number; vx: number; vz: number; state: string; t: number; home: [number, number];
   name: string; role: string; lines: Line[]; again: Line[]; talked: number; yaw: number; phase: number; strollT: number; tx: number; tz: number }
 const npcs: Npc[] = [];
+// Drive239 W1: one sampler bundle for npcGround pure laws.
+const npcGroundSamplers = {
+  obbDist: buildingObbDist, waterDepth: waterDepthAt,
+  kind: (x: number, z: number) => surfaceAt(x, z).kind,
+};
+const npcFactorAt = (n: Npc) => npcGroundFactor(
+  surfaceAt(n.x, n.z).kind, waterDepthAt(n.x, n.z),
+  mudDepthAt(n.x, n.z), !!(n as any).carryLoaded);
 {
   const cast: [string, number, number, string, string, Line[], Line[]][] = [
     ['assets/npc-farmer.glb', -8, 56, 'Tau Ramphal', 'Kisan', [
@@ -3903,6 +3988,7 @@ promptEl.addEventListener('pointerdown', e => { e.stopPropagation();
   else if (promptAction === 'sit') { if (!trySeat() && !tryLadder()) tryEnter(); }
   else if (promptAction === 'exit') toggleFoot();
   else if (promptAction === 'door') tryDoorToggle(); // Drive60 w08
+  else if (promptAction === 'drop') tryDrop(); // Drive239 I2 tap-drop
 });
 
 // Talk life (hour10): the Person rig/breathing layer lives in assets.ts and
@@ -4061,7 +4147,7 @@ const pickEnter = () =>
 const climb = new LadderClimb();
 let falling = false, fallVy = 0;
 function tryLadder(): boolean {
-  if (pickupBusy()) return true;
+  if (pickupBusy() || houseWalk) return true; // Drive239 I1
   if (climb.active) {
     const p = climb.pose(); climb.detach();
     if (p && p.y > .55) { falling = true; fallVy = 0; say('Seedhi chhod di — sambhal ke!'); }
@@ -4094,7 +4180,7 @@ function tryEnter() {
   // E-consumed gate and mounted the staged cycle mid-grasp
   // (vehPrompt shows at the Dakghar stance); updatePickup then
   // resetPickup()d out of the FSM. Keyboard E was already safe.
-  if (dlg || entry || pickupBusy()) return; // Drive24: not mid-transition
+  if (dlg || entry || pickupBusy() || houseWalk) return; // Drive24 + Drive239 I1
   if (!onFoot) { say(COARSE ? 'Pehle F dabake bahar niklo' : 'Press ' + exitLbl() + ' to get out first'); return; }
   if (riding) { say('Pehle ghode se utro (' + (COARSE ? 'E' : exitLbl()) + '), phir gaadi mein baitho'); return; } // Drive59 w03 + Drive64 lane15 touch E
   if (heightBlocked()) { say('Chhat pe ho — seedhi se utro pehle'); return; } // Drive62 lane12: no roof enter teleport (tryLadder already had E)
@@ -4193,7 +4279,7 @@ let shoveCd = 0;
  *  is a heading ease during windup (stepPunchMain), never a snap. */
 function tryPunch() {
   const legal = onFoot && !dlg && !riding && !entry && !sit.seat
-    && !climb.active && !pickupBusy() && !heroJump.air;
+    && !climb.active && !pickupBusy() && !houseWalk && !heroJump.air; // Drive239 I1
   if (!legal) return;
   if (carrying) { say('Parcel haath mein hai — pehle rakho, phir mukka'); return; }
   const r = pressPunch(heroPunch, true);
@@ -4532,7 +4618,7 @@ function completeDelivery() { // shared: NPC dialogue + doorstep arrival
 // E/tap only, on foot, slow — same range/speed gates as before.
 function tryParcel(): boolean {
   if (heightBlocked()) return false; // Drive62 lane12: E detaches/drops; roof parcel no
-  if (pickupBusy()) return true; // Drive38 P01: E consumed mid-grasp
+  if (pickupBusy() || houseWalk) return true; // Drive38 P01 + Drive239 I1
   // Drive64 lane15: parcel FSM owns the root — mounted/seated E
   // must dismount/stand first (tryHorse/trySeat), not start a grasp.
   if (dlg || entry || !onFoot || riding || sit.seat || Math.abs(v.speed) >= 2.2) return false;
@@ -4542,11 +4628,14 @@ function tryParcel(): boolean {
     // natural stance south of the step — Drive39 capture staged
     // 2.37m and E fell through to tryEnter; align step-in closes to
     // stance anyway), was instant flip at 3.2m with no object/reach.
-    const d = Math.hypot(DAKGHAR_PARCEL.x - v.x, DAKGHAR_PARCEL.z - v.z);
+    // Drive239 I2: dropped live parcel is picked up where it lies.
+    const rest = parcelDropped
+      ? { x: pickupRest[0], z: pickupRest[2] } : DAKGHAR_PARCEL;
+    const d = Math.hypot(rest.x - v.x, rest.z - v.z);
     if (d >= 2.6) return false;
-    if (facingDegTo(DAKGHAR_PARCEL.x, DAKGHAR_PARCEL.z) > 70) {
+    if (facingDegTo(rest.x, rest.z) > 70) {
       say('Parcel ki taraf dekho, phir uthao'); return true; }
-    if (losBlocked(v.x, v.z, DAKGHAR_PARCEL.x, DAKGHAR_PARCEL.z)) {
+    if (losBlocked(v.x, v.z, rest.x, rest.z)) {
       say('Deewar beech mein hai — parcel tak paidal jao'); return true; }
     beginPickup(); return true;
   }
@@ -4565,6 +4654,28 @@ function tryParcel(): boolean {
     beginPutDown(false, mp); return true; // P01 lower/release/withdraw
   }
   return false;
+}
+// Drive239 I2: put the live parcel down where you stand. Reuses
+// the doorstep put-down FSM with no target spot: beginPutDown
+// plants it .55m ahead of the feet. Unscored; dropPending stops
+// 'released' paying. Mission stays live, clock keeps running.
+function tryDrop(): boolean {
+  if (!carrying || pickupBusy() || houseWalk || !onFoot || dlg || entry
+      || riding || sit.seat || heroJump.air || heightBlocked()
+      || opening.active) return false;
+  if (Math.abs(v.speed) >= 2.2) {
+    say('Ruko pehle — phir ' + dropLbl() + ' se parcel rakho');
+    return true;
+  }
+  const spot = { x: v.x + Math.sin(v.heading) * .55,
+    z: v.z + Math.cos(v.heading) * .55 };
+  if (depthAt(spot.x, spot.z) > .25) { // PROBE depth
+    say('Paani mein parcel nahi rakhenge — sookhi jagah dekho');
+    return true;
+  }
+  dropPending = true;
+  beginPutDown(false); // no `at`: plants at spot, stance = here
+  return true;
 }
 if (carrying) parcelDist = missionHomeDist(); // w58: route dist; also migrates pre-w58 straight-line saves
 // Drive28 B5: parcel carried in BOTH hands in front of the belly (was
@@ -4644,12 +4755,33 @@ const kindScale = () => parcelKind === 'heavy' ? 1.18
 const parcelHalf = (): Vec3 => [.17 * pickupScale, .12 * pickupScale,
   .06 * pickupScale];
 function pickupBusy() { return pickupMode !== null; }
+// Drive239 I2: live mission parcel put down by the player (Y).
+// Never re-homes/despawns, clock keeps running, E re-picks it up
+// where it lies. dropPending marks the put-down FSM run as a
+// drop so its 'released' does not pay (see updatePickup).
+let parcelDropped = false;
+let dropPending = false;
+let repickup = false; // current pickup run is a re-pickup, not fresh
+// Save restore: dropped parcel survives reload at its spot.
+if (!carrying && savedMission?.parcelDropped
+    && Array.isArray(savedMission.pickupRest)
+    && savedMission.pickupRest.every((n: unknown) =>
+      typeof n === 'number' && isFinite(n))) {
+  parcelDropped = true; pickupRestHome = false;
+  pickupRest = savedMission.pickupRest as Vec3;
+  if (isFinite(savedMission.pickupVisualYaw)) {
+    pickupVisualYaw = savedMission.pickupVisualYaw;
+    pickupRestYaw = pickupVisualYaw;
+  }
+  pickupCls = parcelClass(parcelKind); pickupScale = kindScale();
+}
 function resetPickup() {
   // Drive42 w19: carrying survives the interrupt (doorstep put-down
   // cut by 1-6/gaadi switch) — recover() re-arms to 'carry', else the
   // retry putDown() no-ops from idle and soft-locks the hero.
   pickupFsm.recover(carrying);
   pickupMode = null; pickupScored = false; pickupFrame = null;
+  dropPending = false; repickup = false; // Drive239 I2 stall/cancel safety
   pickupStepIn.reset(); pickupTurn.reset(); pickupStall.reset(); // w17 + Drive52 w09
   // Recovered carry is steady carry: never replay the hoist.
   pickupHandoffT = 1; regripFrom = null;
@@ -4666,19 +4798,25 @@ function beginPickup() {
   // spare BEFORE rest/scale are overwritten, and render the grasped
   // parcel at the step rest yaw (was stale put-down yaw + 4.33m
   // one-frame teleport after a near-Dakghar delivery).
-  spareParcel = spareParcelOnPickup(pickupRestHome, pickupRest,
-    pickupVisualYaw, pickupScale, spareParcel); // Drive55 w05: keep left-behind spare on re-press
-  pickupVisualYaw = Math.PI;
+  repickup = parcelDropped; // Drive239 I2
+  if (!repickup) {
+    spareParcel = spareParcelOnPickup(pickupRestHome, pickupRest,
+      pickupVisualYaw, pickupScale, spareParcel); // Drive55 w05: keep left-behind spare on re-press
+    pickupVisualYaw = Math.PI;
+  } // re-pickup: parcel already renders at pickupRest/pickupVisualYaw
   pickupCls = parcelClass(parcelKind); pickupScale = kindScale();
   const half = parcelHalf();
-  pickupRest = [DAKGHAR_PARCEL.x, DAKGHAR_PARCEL.topY + half[1],
-    DAKGHAR_PARCEL.z];
+  if (!repickup) pickupRest = [DAKGHAR_PARCEL.x,
+    DAKGHAR_PARCEL.topY + half[1], DAKGHAR_PARCEL.z];
+  else pickupRest[1] = heightAt(pickupRest[0], pickupRest[2])
+    + half[1]; // re-seat on support, keep x/z where it was dropped
   const st = stancePoint([v.x, 0, v.z], pickupRest, pickupCls);
   pickupStance = { x: st.pos[0], z: st.pos[2], yaw: st.yaw };
   // Drive43 w02: pickupRestYaw is only the lift TARGET; the box
   // keeps rendering at pickupVisualYaw until grasp-close.
   pickupRestYaw = st.yaw; pickupMode = 'pickup'; pickupScored = false;
-  pickupRestHome = true; regripFrom = null;
+  if (!repickup) pickupRestHome = true;
+  regripFrom = null;
   seedStepIn(true); // w17: before zeroing foot vel (momentum kept)
   // Drive126 M3 note: momentum already bleeds via seedStepIn (root
   // step-in seeded with foot velocity) — adding slide bleed here
@@ -4719,7 +4857,14 @@ function beginPutDown(scored: boolean, at?: { x: number; z: number }) {
   pickupFsm.putDown(pickupGripHeightM);
 }
 function onParcelLifted() { // FSM 'lifted': the old instant-flip payload
-  carrying = true; parcelDist = missionHomeDist(); missionT = 0;
+  carrying = true;
+  if (repickup) { // Drive239 I2: same mission, clock/dist untouched
+    repickup = false; parcelDropped = false; pickupRestHome = true;
+    say('Parcel phir utha liya — chalo, ' + missionPoint().name
+      + ' intezaar kar raha hai', true);
+    saveNow(); return;
+  }
+  parcelDist = missionHomeDist(); missionT = 0;
   const mp = missionPoint(), q = quotePay(missionSpec(), shor);
   audio.reward(0);
   say(opening.active && deliveries === 0
@@ -4742,7 +4887,7 @@ function updatePickup(rawDt: number) {
   const dt = pickupDt(rawDt);
   if (!pickupMode) { // steady carry: FSM clock for strain/readjust
     if (pickupFsm.state === 'carry') pickupFrame = pickupFsm.update(dt);
-    else if (!carrying && !pickupRestHome
+    else if (!carrying && !pickupRestHome && !parcelDropped // Drive239 I2 never re-homes
         // Drive56 w06: not while it is still in front of the hero
         // (was distance-only: vanished at 7m under his gaze).
         && parcelDespawnOk(pickupRest[0] - v.x,
@@ -4847,9 +4992,17 @@ function updatePickup(rawDt: number) {
     pickupStepIn.reset(); pickupTurn.reset(); // planted by now (w17)
     onParcelLifted();
   } else if (pickupFrame.event === 'released'
+      && pickupMode === 'putdown' && dropPending) {
+    // Drive239 I2: drop, not delivery — no pay, no nextMission.
+    dropPending = false; carrying = false; parcelDropped = true;
+    say('Parcel yahi rakha hai — ' + enterLbl()
+      + ' se phir uthao, ghadi chal rahi hai', true);
+    saveNow();
+  } else if (pickupFrame.event === 'released'
       && pickupMode === 'putdown' && !pickupScored) {
     pickupScored = true; completeDelivery(); // pays on release, not press
   } else if (pickupFrame.event === 'aborted') {
+    repickup = false; // Drive239 I2: parcel stays dropped, E retries
     // Withdraw done. Put-down parcel stays where it was left until
     // the hero walks off (updatePickup idle branch re-homes it).
     if (pickupMode === 'putdown') pickupRestHome = false;
@@ -4997,8 +5150,8 @@ function updateParcelMesh() {
   // return so it never freezes on screen while driving away.
   if (spareParcel && parcelDespawnOk(spareParcel.pos[0] - v.x,
       spareParcel.pos[2] - v.z, v.heading)) spareParcel = null;
-  const waiting = waitingParcelVisible(carrying, pickupMode,
-    pickupRestHome);
+  const waiting = !parcelDropped && waitingParcelVisible(carrying,
+    pickupMode, pickupRestHome); // Drive239 I2 no Dakghar duplicate
   spareParcelMesh.visible = waiting || !!spareParcel;
   if (waiting) {
     spareParcelMesh.scale.setScalar(kindScale());
@@ -6195,6 +6348,7 @@ let acc = 0, last = performance.now(), fps = 0, frames = 0, fpsT = 0, simT = 0, 
 let vramCache: VramReport | null = null, vramAt = -99; // Drive30 w05
 let readout: Readout = { yawDeg: 0, kmh: 0, latG: 0, lean: 0, wheelDeg: 0, gear: 1, rpm: 0, rpmFrac: 0, shifting: false, accel: 0 };
 
+let footRefYaw: number | null = null; // Drive239 movement P0-1 latched ref
 function stepFoot(dt: number, input: { throttle: number; steer: number }) {
   // Drive28 B5: heavy = slower walk + no sprint, fragile = capped sprint.
   const shift = keys.has('ShiftLeft') || keys.has('ShiftRight'); // drive16: right Shift too
@@ -6208,7 +6362,7 @@ function stepFoot(dt: number, input: { throttle: number; steer: number }) {
   // 3.6 (careful hands), everything else reads the one table in
   // pickup.ts (carryWalkMps/carrySprintMps).
   const cap0 = shift ? 5.0 : 1.6;
-  const cap1 = pickupBusy() ? 0
+  const cap1 = pickupBusy() || houseWalk ? 0 // Drive239 I1
     : carrying ? (parcelKind === 'fragile' && shift ? 3.6
                   : carrySpeed(pickupCls, shift)) : cap0;
   // Drive60 w08: crouch-walk cap (no sprint jhuk ke); airborne keeps
@@ -6229,9 +6383,22 @@ function stepFoot(dt: number, input: { throttle: number; steer: number }) {
   // B5 yaw rate ramps (was instant turntable); Drive37 W02 turnCap
   // by speed (rest 1.9 / walk 2.2 / sprint 1.35 rad/s) + asymmetric
   // yaw accel (ease in 7, stop 16: release overshoot 16.5->6.5deg).
-  const yawWant = pickupBusy() || punchBusy(heroPunch) ? 0
-    : input.steer * turnCap(v.speed) * (0.45 + 0.55 * wF)
-      * (heroJump.air ? .45 : 1); // P01 lock; Drive60 w08 air turn is weak
+  // Drive239 movement P0-1: tank -> camera-relative 8-way. Latch
+  // reference yaw (refresh idle/dragging, slew <=.35 rad/s moving)
+  // so chase want=heading+turnLead cannot chase its own tail.
+  const moving = input.throttle > 0.05 || Math.abs(input.steer) > 0.05;
+  if (!moving || chase.isDragging) footRefYaw = chase.viewYaw;
+  else if (footRefYaw !== null) {           // slow recentre
+    const d = wrapAngle(chase.viewYaw - footRefYaw);
+    footRefYaw += Math.max(-.35 * dt, Math.min(.35 * dt, d));
+  }
+  const wantHead = moving && footRefYaw !== null
+    ? footRefYaw + Math.atan2(input.steer, Math.max(input.throttle, 0))
+    : v.heading;
+  const headErr = wrapAngle(wantHead - v.heading);
+  const yawWant = pickupBusy() || houseWalk || punchBusy(heroPunch) ? 0
+    : Math.max(-1, Math.min(1, headErr * 4)) * turnCap(v.speed)
+      * (0.45 + 0.55 * wF) * (heroJump.air ? .45 : 1);
   const yawAcc = yawAccelCap(b5YawRate, yawWant);
   b5YawRate += Math.max(-yawAcc * dt, Math.min(yawAcc * dt, yawWant - b5YawRate));
   v.heading += b5YawRate * dt;
@@ -6244,8 +6411,14 @@ function stepFoot(dt: number, input: { throttle: number; steer: number }) {
     if (Math.abs(dh) < 2.2)
       v.heading += Math.max(-2.8 * dt, Math.min(2.8 * dt, dh));
   }
-  const target = pickupBusy() ? 0
-    : (input.throttle < 0 ? -1.2 : input.throttle * capRoof) * wF; // no backwards sprint; Drive61 wE roof cap
+  // Alignment-scaled speed: no full-speed slide turning 90° into a
+  // strafe; floor .35 keeps the turn itself moving. S alone keeps
+  // backpedal -1.2; analog throttle (P0-2) scales magnitude.
+  const alignF = moving ? Math.max(.35, Math.cos(headErr)) : 1;
+  const mag = Math.min(1, Math.hypot(input.throttle, input.steer));
+  const target = pickupBusy() || houseWalk ? 0
+    : (input.throttle < 0 && !input.steer ? -1.2
+       : moving ? capRoof * alignF * mag : 0) * wF;
   // Drive37 W02 footAccelCap: start 5.5, stop 6/7.5 (final plant,
   // was 9 m/s2 freeze); heavy parcel laboured.
   const accelCap = footAccelCap(v.speed, target,
@@ -7236,7 +7409,8 @@ function stepRecovery(dt: number) {
       const d = Math.hypot(abandonedRef.x - v.x, abandonedRef.z - v.z);
       const verdict = abandonVerdict(d, carrying, abandonFailed);
       if (verdict === 'failed') {
-        abandonFailed = true; carrying = false; streak = 0; resetPickup(); // P01
+        abandonFailed = true; carrying = false; parcelDropped = false;
+        streak = 0; resetPickup(); // P01 + Drive239 I2
         izzat = Math.max(0, izzat - 3);
         say('Parcel bheeg gaya, mission gaya — par ' + abandonedRef.id
           + ' wahi khadi hai, tractor rassi se ab bhi niklegi', true);
@@ -7276,6 +7450,7 @@ function frameBody(now: number) {
   const dt = AUTO ? 0.5 : Math.max(0, Math.min(.1, rawDt)); // AUTO: fast-forward proof drive
   acc += dt; simT += dt;
   updatePickup(dt); // Drive38 P01 FSM + align step-in, before substeps
+  updateHouseWalk(dt); // Drive239 I1 door walk, same frame slot
   frames++; totalFrames++; fpsT += rawDt;
   if (fpsT >= .5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
   // Drive177 governor feed: RAW frame ms. AUTO proof mode, tab-hide
@@ -7326,6 +7501,18 @@ function frameBody(now: number) {
           && !keys.has('ShiftLeft') && !keys.has('ShiftRight')
           ? { brakeDepth: touchBrakeDepth } : {}),
       };
+  // Drive239 movement P0-2: binary -> ramped analog input. Bypass AUTO
+  // and burnout; cycle tap reads keydown (not throttle), touch brake
+  // depth is a separate channel, so neither is double-smoothed.
+  if (!AUTO && !(input as { burnout?: boolean }).burnout) {
+    // Attack slower than release: tip-in graded, lift-off honest.
+    // PROBE: throttle 2.2/s up, 5/s down; steer 3.0/s, 6/s centre.
+    thrSm = slewTo(thrSm, input.throttle,
+      Math.abs(input.throttle) > Math.abs(thrSm) ? 2.2 : 5.0, dt);
+    steerSm = slewTo(steerSm, input.steer,
+      Math.abs(input.steer) > Math.abs(steerSm) ? 3.0 : 6.0, dt);
+    input = { ...input, throttle: thrSm, steer: steerSm };
+  } else { thrSm = input.throttle; steerSm = input.steer; }
   if (entry) input = { throttle: 0, steer: 0, brake: true, handbrake: false }; // Drive24: hands busy climbing in/out
   // Drive32 v06 player sit: move keys / fast closing gaadi stand you up;
   // while claimed the foot sim is locked and v eases onto the seat
@@ -8087,7 +8274,9 @@ function frameBody(now: number) {
     // Approach rounds corners and eases into the pause; a loaded
     // carrier accelerates slower than an empty one.
     const dx = step.tx - n.x, dz = step.tz - n.z, d = Math.hypot(dx, dz) || 1;
-    let wx = dx / d * step.speed, wz = dz / d * step.speed;
+    // Drive239 W1: route cruise feels crop/mud/water; loaded x.92 soft.
+    const gF = npcFactorAt(n);
+    let wx = dx / d * step.speed * gF, wz = dz / d * step.speed * gF;
     let accel = step.loaded ? NPC_ACCEL_CARRY : NPC_ACCEL_CARRY_EMPTY;
     if (step.speed <= 0) { wx = 0; wz = 0; accel = NPC_ACCEL_CARRY_EMPTY; }
     // Gaadi/horse bearing down: sidestep off the lane, route resumes
@@ -8096,14 +8285,23 @@ function frameBody(now: number) {
     // dropping (speed 0, timer-based pause) in the path is a standing
     // villager and steps aside the same; route resumes after.
     if (corridor !== null && shouldDodge(n.x, n.z, v.x, v.z, v.heading, v.speed, corridor)) {
-      const dv = dodgeVelocity(n.x, n.z, v.x, v.z, v.heading, v.speed, 1.6,
+      // Drive239 W1: never sidestep a loaded carrier into the canal
+      // or a baad fence — flip side once, else brace (stop, face gaadi).
+      let dv = dodgeVelocity(n.x, n.z, v.x, v.z, v.heading, v.speed, 1.6,
         Math.sin(n.phase) >= 0 ? 1 : -1);
+      if (!npcSidestepOk(n.x, n.z, dv.vx, dv.vz, npcGroundSamplers)) {
+        const flip = dodgeVelocity(n.x, n.z, v.x, v.z, v.heading, v.speed, 1.6,
+          Math.sin(n.phase) >= 0 ? -1 : 1);
+        dv = npcSidestepOk(n.x, n.z, flip.vx, flip.vz, npcGroundSamplers)
+          ? flip : { vx: 0, vz: 0 }; // braced: both sides bad
+      }
       wx += dv.vx; wz += dv.vz;
       accel = NPC_ACCEL_SIDESTEP;
     } else if (corridor !== null) { // Drive61 wB low-speed sidestep
       const av = lowSpeedAvoid(n.x, n.z, v.x, v.z, v.heading, v.speed,
         Math.sin(n.phase) >= 0 ? 1 : -1, Math.min(1.7, corridor));
-      if (av) { wx += av.vx; wz += av.vz; accel = NPC_ACCEL_SIDESTEP; }
+      if (av && npcSidestepOk(n.x, n.z, av.vx, av.vz, npcGroundSamplers))
+        { wx += av.vx; wz += av.vz; accel = NPC_ACCEL_SIDESTEP; }
     }
     ({ vx: n.vx, vz: n.vz } = approachVelocity(n.vx, n.vz, wx, wz, accel, dt));
     // Drive32 w04 statue/skate glide: route cruise (1.05/1.25) + the
@@ -8154,6 +8352,7 @@ function frameBody(now: number) {
   }
 
   nearNpc = null;
+  let npcSplashBudget = 2; // Drive239 W1: nearest-2 splash cap/frame
   for (const n of npcs) {
     const dx = n.x - v.x, dz = n.z - v.z, d = Math.hypot(dx, dz);
     const talking = dlg?.npc === n;
@@ -8164,6 +8363,9 @@ function frameBody(now: number) {
         !losBlocked(v.x, v.z, n.x, n.z) &&
         (!nearNpc || d < Math.hypot(nearNpc.x - v.x, nearNpc.z - v.z))) nearNpc = n;
     const isDadi = /Phoolwati/.test(n.name);
+    // Drive239 W1: ground factor once per NPC per frame.
+    const gF = npcFactorAt(n);
+    (n as any).gF = gF; // __state probe
     if (!isDadi && (n.state === 'idle' || n.state === 'scold') && !talking
         && corridor !== null
         && !shouldDodge(n.x, n.z, v.x, v.z, v.heading, v.speed, corridor)) {
@@ -8186,7 +8388,7 @@ function frameBody(now: number) {
       // scales with speed, bystanders behind/beside no longer
       // scatter, and a scolding villager no longer stands in the
       // road to be hit.
-      const cap = canWalkNpc(n) ? NPC_DODGE_SPEED : NPC_LEANHOP_SPEED;
+      const cap = canWalkNpc(n) ? npcDodgeCap(NPC_DODGE_SPEED, gF) : NPC_LEANHOP_SPEED;
       const dv = dodgeVelocity(n.x, n.z, v.x, v.z, v.heading, v.speed, cap,
         Math.sin(n.phase) >= 0 ? 1 : -1);
       n.state = 'dodge'; n.t = .8; n.vx = dv.vx; n.vz = dv.vz;
@@ -8221,8 +8423,17 @@ function frameBody(now: number) {
       n.strollT -= dt;
       if (!waitForPlayer && n.strollT <= 0) {
         n.strollT = stroll.pauseMin + Math.random() * stroll.pauseSpan;
-        const a = Math.random() * Math.PI * 2, r = Math.random() * stroll.radius;
-        n.tx = n.home[0] + Math.sin(a) * r; n.tz = n.home[1] + Math.cos(a) * r;
+        // Drive239 W1: validated target — never inside a house OBB,
+        // deep water or johad; <=4 resamples, else stay put.
+        for (let tries = 0; tries < 4; tries++) {
+          const a = Math.random() * Math.PI * 2, r = Math.random() * stroll.radius;
+          const tx = n.home[0] + Math.sin(a) * r;
+          const tz = n.home[1] + Math.cos(a) * r;
+          const okT = npcTargetOk(tx, tz, npcGroundSamplers);
+          if (okT || tries === 3) {
+            n.tx = okT ? tx : n.x; n.tz = okT ? tz : n.z; break;
+          }
+        }
       }
       const sx = n.tx - n.x, sz = n.tz - n.z, sd = Math.hypot(sx, sz);
       // Drive37 W03: seek cruise eases inside 1 m + accel cap, so the
@@ -8231,7 +8442,7 @@ function frameBody(now: number) {
       // at 3.22 m, still walking 5.6 s). Cruise .95 vs idle damp
       // equilibrium ~.85 m/s = 1.33 steps/s amble.
       if (!waitForPlayer && sd > .12) {
-        const want = seekVelocity(n.x, n.z, n.tx, n.tz, stroll.cruise);
+        const want = seekVelocity(n.x, n.z, n.tx, n.tz, stroll.cruise * gF);
         ({ vx: n.vx, vz: n.vz } = approachVelocity(
           n.vx, n.vz, want.vx, want.vz, NPC_ACCEL_STROLL, dt));
       }
@@ -8251,12 +8462,12 @@ function frameBody(now: number) {
     if (canWalkNpc(n) && n.state === 'idle' && !talking && n !== helperNpc &&
         !(n.name === 'Ramesh' && opening.suppressHud && opening.beat !== 'ride') &&
         homeDist > homeReturnThreshold(n.name)) {
-      const want = seekVelocity(n.x, n.z, n.home[0], n.home[1], NPC_HOME_SPEED);
+      const want = seekVelocity(n.x, n.z, (n as any).detour?.tx ?? n.home[0], (n as any).detour?.tz ?? n.home[1], NPC_HOME_SPEED * gF);
       ({ vx: n.vx, vz: n.vz } = approachVelocity(
         n.vx, n.vz, want.vx, want.vz, NPC_ACCEL_HOME, dt)); // W03
     }
     if (n.state === 'flee') {
-      const want = seekVelocity(n.x, n.z, n.home[0], n.home[1], NPC_DODGE_SPEED);
+      const want = seekVelocity(n.x, n.z, (n as any).detour?.tx ?? n.home[0], (n as any).detour?.tz ?? n.home[1], npcDodgeCap(NPC_DODGE_SPEED, gF));
       ({ vx: n.vx, vz: n.vz } = approachVelocity(
         n.vx, n.vz, want.vx, want.vz, NPC_ACCEL_FLEE, dt)); // W03: was exp steer, 6 m/s^2 peak
       ({ vx: n.vx, vz: n.vz } = capVelocity(n.vx, n.vz, NPC_DODGE_SPEED));
@@ -8301,6 +8512,24 @@ function frameBody(now: number) {
       if (!push) break;
       n.x += push.nx * push.pen; n.z += push.nz * push.pen;
     }
+    // Drive239 W1: stuck detector (commanded intent proxy vs actual
+    // displacement after collider push); detour overrides stroll
+    // target, home/flee read (n as any).detour in their seek calls.
+    {
+      const st = ((n as any).stuck ??= npcStuckInit());
+      const actual = dt > 0 ? Math.hypot(n.x - ((n as any).px0 ?? n.x),
+        n.z - ((n as any).pz0 ?? n.z)) / dt : 0;
+      const commanded = (n.state === 'idle' || n.state === 'flee'
+        || n.state === 'carry') ? Math.hypot(n.vx, n.vz) : 0;
+      const goal = n.state === 'flee'
+        || homeDist > homeReturnThreshold(n.name)
+        ? { tx: n.home[0], tz: n.home[1] } : { tx: n.tx, tz: n.tz };
+      const det = (talking || isDadi || (n as any).crush) ? null
+        : npcStuckStep(st, dt, n.x, n.z, goal.tx, goal.tz,
+            commanded, actual, n.phase);
+      (n as any).detour = det;
+      if (det && n.state === 'idle') { n.tx = det.tx; n.tz = det.tz; }
+    }
     // Drive32 w04: Dadi re-pin AFTER collider push — the pin above ran
     // before integration/push, so a push slid her seated pose off the
     // charpai for a frame, then next frame's pin snapped her back
@@ -8319,6 +8548,18 @@ function frameBody(now: number) {
     const evx = dt > 0 ? (n.x - ((n as any).px0 ?? n.x)) / dt : 0;
     const evz = dt > 0 ? (n.z - ((n as any).pz0 ?? n.z)) / dt : 0;
     const sp = Math.hypot(evx, evz);
+    // Drive239 W1: wading splash, hero dust pool water variant.
+    // Cap 2 NPCs/frame; rate 4/s each. Wet darkening NOT wired.
+    const nDepth = waterDepthAt(n.x, n.z);
+    if (nDepth > .04 && sp > .3 && !isDadi && npcSplashBudget > 0) {
+      (n as any).splashAcc = ((n as any).splashAcc ?? 0) + dt * 4;
+      while ((n as any).splashAcc >= 1) {
+        (n as any).splashAcc -= 1; npcSplashBudget--;
+        spawnDust(n.x, heightAt(n.x, n.z) + nDepth, n.z,
+          -evx, -evz, 0.5, true, 1);
+        if (npcSplashBudget <= 0) break;
+      }
+    }
     // Smooth facing: movement dir, else turn to a nearby on-foot player,
     // else slow look-around drift. No more snap-facing at any distance.
     // Drive10 clock-spin fix companion: idle look-around was ±0.5 rad
@@ -8423,8 +8664,20 @@ function frameBody(now: number) {
     if (isDadiEarly) n.person.setBlobGroundOffset(
       heightAt(n.x, n.z) * dadiSeatNpc.lift - dadiLiftY, -.42); // w55 absolute seat datum
     const cPose = (n as any).crush ? crushPose((n as any).crush) : null;
+    // Drive239 W1: slope pose — body leans with bund/bank gradient,
+    // feet ride max stride sample (no furrow pop), eased.
+    const slope = (isDadiEarly || cPose) ? null
+      : npcSlopePose(heightAt, n.x, n.z, n.yaw);
+    const spPrev = (n as any).slopePose ?? { pitch: 0, roll: 0 };
+    if (slope) {
+      const k = Math.min(1, dt * 6);
+      spPrev.pitch += (slope.pitch - spPrev.pitch) * k;
+      spPrev.roll += (slope.roll - spPrev.roll) * k;
+      (n as any).slopePose = spPrev;
+    }
     n.person.group.position.set(n.x,
-      heightAt(n.x, n.z) * (isDadiEarly ? 1 - dadiSeatNpc.lift : 1)
+      (slope ? slope.feetY : heightAt(n.x, n.z))
+        * (isDadiEarly ? 1 - dadiSeatNpc.lift : 1)
         + bob + dadiLiftY + (isDadiEarly ? 0 : ((n as any).lift ?? 0))
         + (cPose ? cPose.yOff : 0),
       n.z + (isDadiEarly ? -.42 : 0));
@@ -8439,11 +8692,14 @@ function frameBody(now: number) {
     // ~4deg) — upright-at-2 m/s reads as gliding on a travelator.
     n.person.group.rotation.x = cPose ? cPose.pitch
       : walking && !isDadiEarly
-      ? Math.min(.07, gsp * .03) * Math.max(0, fwdDot) : lean * fwdDot;
+      ? Math.min(.07, gsp * .03) * Math.max(0, fwdDot) + spPrev.pitch
+      : lean * fwdDot + (isDadiEarly ? 0 : spPrev.pitch);
     n.person.group.rotation.z = cPose ? cPose.roll
       : walking
       ? Math.sin((n as any).gaitPhase) * .018 * Math.min(1, gsp / .8)
-      : lean ? -lean * sideDot : Math.sin(simT * .8 + n.phase) * .008;
+        + spPrev.roll
+      : lean ? -lean * sideDot : Math.sin(simT * .8 + n.phase) * .008
+        + (isDadiEarly ? 0 : spPrev.roll);
     // Drive10 shipped clips: RamRam greeting on talk start, talking loop
     // in dialogue, idle life (farmer watering / Seth pouring chai) when
     // standing about; setAnim falls back to Idle_Loop for missing clips
@@ -8593,7 +8849,7 @@ function frameBody(now: number) {
   const houseLine = houseSt?.atDoor || lmSt?.atDoor || hutSt?.atDoor
     ? !enterReady ? ''
       : (COARSE ? 'Tap — ' : enterLbl() + '/B — ')
-        + (houseDoorShut ? 'darwaza kholo (band hai)'
+        + (houseDoorShut ? 'darwaza kholo, andar jao' // Drive239 I1 one press walks in
           : houseSt?.inside ? 'bahar niklo (veranda)'
           : lmSt?.inside || hutSt?.inside ? 'bahar niklo'
           : lmSt?.id === 'dakghar' ? 'Dakghar ke andar jao'
@@ -8638,8 +8894,10 @@ function frameBody(now: number) {
   // facing away. LOS/facing computed only inside press range —
   // losBlocked samples every .4m, a far target would cost hundreds
   // of collider checks per frame for a press dist already refuses.
-  const parcelTx = carrying ? mpP.x : DAKGHAR_PARCEL.x;
-  const parcelTz = carrying ? mpP.z : DAKGHAR_PARCEL.z;
+  const parcelTx = carrying ? mpP.x
+    : parcelDropped ? pickupRest[0] : DAKGHAR_PARCEL.x;
+  const parcelTz = carrying ? mpP.z
+    : parcelDropped ? pickupRest[2] : DAKGHAR_PARCEL.z;
   const parcelDistP = Math.hypot(parcelTx - v.x, parcelTz - v.z);
   const parcelInRange = parcelDistP < (carrying ? 3.2 : 2.6);
   const parcelNear = onFoot && !riding && !sit.seat && !entry && !dlg && !pickupBusy() && !heightBlocked() // Drive62 lane12 + Drive64 lane15 mounted/seated E dismounts/stands first
@@ -8650,7 +8908,8 @@ function frameBody(now: number) {
   // w21: camera-relative bearing for the prompt arrow (HUD arrow is
   // suppressed all ride); talk-to-Amro is legal at any foot speed
   // (nearNpc has no speed gate), parcel press is not.
-  const oTx = carrying ? mpP.x : DAKGHAR.x, oTz = carrying ? mpP.z : DAKGHAR.z;
+  const oTx = carrying ? mpP.x : parcelDropped ? pickupRest[0] : DAKGHAR.x;
+  const oTz = carrying ? mpP.z : parcelDropped ? pickupRest[2] : DAKGHAR.z;
   const oRel = Math.atan2(oTx - v.x, oTz - v.z) - chase.viewYaw;
   const openingNear = parcelNear || (carrying && missionKind === 'npc'
     && onFoot && Math.hypot(mpP.x - v.x, mpP.z - v.z) < 3.2);
@@ -8669,6 +8928,10 @@ function frameBody(now: number) {
   // Outside the opening, parcel press still needs its prompt.
   const parcelLine = !openingOwnsPrompt && parcelNear
     ? (COARSE ? 'Tap — ' : enterLbl() + ' — ') + (carrying ? 'parcel darwaze par do' : 'parcel uthao') : '';
+  // Drive239 I2: carrying with no doorstep prompt — teach drop.
+  const dropLine = !openingOwnsPrompt && carrying && onFoot && !entry
+    && !riding && !sit.seat && !pickupBusy() && !parcelLine
+    ? (COARSE ? 'Tap' : dropLbl()) + ' — parcel rakho (phir utha sakte ho)' : '';
   // w21: tap acts only on the beat that teaches it; v06: tap sits
   // outside opening (seatLine after parcel/npc priority).
   const nearLadder = onFoot && !dlg && !entry && !carrying && !pickupBusy() && !opening.active && !riding && !sit.seat && !climb.active && !falling && Math.abs(v.speed) <= 1.2
@@ -8691,12 +8954,13 @@ function frameBody(now: number) {
     sit: seatLine, ladder: nearLadder ? ladderLine : '',
     door: doorLine,
     enter: vehAction === 'enter' ? vehPrompt : '',
-    exit: vehAction === 'exit' ? vehPrompt : '' };
+    exit: vehAction === 'exit' ? vehPrompt : '', drop: dropLine };
   const orderedActions = promptOrder({
     parcel: !!parcelLine, horse: !!horseLine,
     house: !!actionLines.house, talk: !!npcLine, sit: !!seatLine,
     ladder: !!actionLines.ladder, door: !!doorLine,
     enter: vehAction === 'enter', exit: vehAction === 'exit',
+    drop: !!dropLine,
     enterBeatsHorse: vehAction === 'enter' && !!nearHorse
       && enterDist < nearHorse.dist - .4,
     enterBeatsSit: vehAction === 'enter' && !!nearSeat
@@ -9013,7 +9277,7 @@ function frameBody(now: number) {
         if (t) t.speed = Math.max(t.speed, 2.2); }
     }
   }
-  if (carrying && !dlg && !diary?.open) missionT += dt; // W26+w23
+  if ((carrying || parcelDropped) && !dlg && !diary?.open) missionT += dt; // W26+w23 + Drive239 I2 no pause exploit
   // Drive32 w28 passing-traffic engine pan/doppler: driver gaadis
   // only (hijacked/parked stay silent), pose the player SEES
   // (knocked) + total velocity (road + knock slide) for doppler,

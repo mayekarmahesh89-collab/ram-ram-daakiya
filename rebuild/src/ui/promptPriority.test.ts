@@ -7,7 +7,7 @@ let n = 0; const ok = (c: boolean, m: string) => { n++;
   if (!c) throw new Error('FAIL ' + m); };
 const none: PromptCandidates = { parcel: false, horse: false,
   house: false, talk: false, sit: false, ladder: false,
-  door: false, enter: false, exit: false };
+  door: false, enter: false, exit: false, drop: false };
 const ord = (c: Partial<PromptCandidates>) =>
   promptOrder({ ...none, ...c }).join('>');
 // E dispatch order is the canonical order (talk=T, door=B slotted).
@@ -17,6 +17,9 @@ ok(ord({ parcel: true, horse: true, house: true, talk: true,
   'full stack = E order with talk/door slotted');
 // The P0-2 cases: a legal gaadi no longer steals the tap from the
 // displayed horse/house/talk/seat/ladder/door line above it.
+ok(ord({ parcel: true, drop: true }) === 'parcel>drop',
+  'Drive239 I2 drop sorts last below parcel');
+ok(ord({ drop: true }) === 'drop', 'Drive239 I2 drop alone is tap target');
 ok(ord({ horse: true, enter: true }) === 'horse>enter',
   'horse line top, tap mounts (was tap=enter)');
 ok(ord({ house: true, enter: true }) === 'house>enter',

@@ -516,7 +516,18 @@ for (const id of ['pickup', 'truck'] as const) {
   const mesh = new THREE.Group();
   updateSteerVisual(mesh, id, 0);
   const tub = mesh.userData.contactProps as THREE.Mesh[];
-  const top = new THREE.Box3().setFromObject(tub[0]).max.y;
+  // Drive239 fleet F5: tub is ONE vertex-coloured mesh; backrest top
+  // = max y among vinyl-coloured (0x6b5a48) vertices, same pin.
+  ok(tub.length === 1, `${id} interiorTub 1 mesh/draw (Drive239 F5)`);
+  const pos = tub[0].geometry.attributes.position;
+  const col = tub[0].geometry.attributes.color;
+  const vinyl = new THREE.Color(0x6b5a48);
+  let top = -Infinity;
+  for (let i = 0; i < pos.count; i++)
+    if (Math.abs(col.getX(i) - vinyl.r) < 1e-6
+        && Math.abs(col.getY(i) - vinyl.g) < 1e-6
+        && Math.abs(col.getZ(i) - vinyl.b) < 1e-6)
+      top = Math.max(top, pos.getY(i));
   const seatY = SEAT[id].seat[1];
   ok(top <= seatY + .46 && top >= seatY + .40,
     `${id} tub backrest top ${top.toFixed(3)} = seatY+${(top - seatY).toFixed(3)} in [.40,.46] (Drive49 w15)`);
